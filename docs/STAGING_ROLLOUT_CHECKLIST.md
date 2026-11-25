@@ -38,6 +38,11 @@ tests and notes: the "RELEASE BATCH" table in `TASKS.md`. Rows are listed in com
 | 16 | `de8dec2` | feat(staff,projects): real held / scheduled counts | no |
 | 17 | `0663c5b` | feat(backfill): local rehearsal script (not part of the deployed app) | no |
 | 18 | f5040a0 | docs: this checklist | no |
+| 19 | `034890f` | fix(security): a Team Lead's inactive project membership no longer grants access (shared helper `src/lib/lead-scope.ts`; event, site-report, work-time, staff services) | no |
+| 20 | `9b27c66` | fix(security): unexpected errors from the check-in route are masked; known business errors keep their message | no |
+| 21 | `dfc42d0` | fix(security): meeting links accepted only as http(s) (server on create / edit) and rendered only if they pass | no |
+| 22 | `477e6cd` | fix(security): "Quick Login (Dev Only)" and its hard-coded credentials removed from the platform-admin login page | no |
+| 23 | `b3766c4` | fix(security): the meeting expense note is removed from Staff payloads (Admin and Team Lead keep it) | no |
 
 Hash-recording commits (`40763ca`, `847b2da`, `2ff5b9a`, `faeac6b`, `ee7d7aa`, `8593b53`, `b803a3b`, `90fe967`) change `TASKS.md` only.
 
@@ -70,8 +75,16 @@ Gates marked **[APPROVAL]** are hard stops: do not continue without the owner's 
    `test_event_person_counts` 19, `test_event_backfill_run` 32, `test_attendance_late_checkin` 66, `test_checkin_with_task` 85,
    `test_staff_project_stats` 31, `test_project_work_time_by_user` 28, `test_staff_profile_lead_scope` 22 (plus the regression list in `TASKS.md`).
    Expected, pre-existing failure: `test_phase2a_scope` (see (f)).
-4. Resolve every finding the owner marks "fix" from the security review (see the review report) as its own commit *before* freezing.
+4. The findings the owner approved from the security review are done (rows 19-23). Open follow-ups are listed in "Pre-deploy security steps" below; resolve or explicitly accept each before freezing.
 5. Update the batch table; the frozen hash goes into the approval request.
+
+### 0a. Pre-deploy security steps (owner actions; nothing here is run by Claude)
+These come from the security review of this batch and must be completed **before** the approval request in step 4.
+1. **Rotate the platform-admin (super-admin) password** on every environment where that account exists (local, staging, production). Reason: the platform-admin login page used to ship a "Quick Login (Dev Only)" button whose email and password were in the client bundle of every build that included it (it was not gated by environment), so the old password must be treated as exposed wherever it was valid. Removing the button (row 22, `477e6cd`) does not un-expose it. The owner changes the password; afterwards confirm the old one is rejected and the new one works, and that no other account shares it.
+2. **Confirm the removal is in the build being deployed**: the deployed login page source / bundle contains no "Quick Login" text and no embedded email or password (the guard test `test_no_hardcoded_login.ts` covers the source; check the built output too).
+3. **Firm login page quick-login (OPEN, owner decision):** `src/app/[firmSlug]/login/page.tsx` still has a "Quick Login (Dev Only)" panel with four account emails and one shared literal password, rendered in every environment. It was reported, **not changed** (outside the approved list). Decide before deploy: remove it, or gate it so it cannot render in a production build. If those accounts or that password exist on staging / production, rotate them as well.
+4. **Older services still use the unfiltered Team Lead membership filter** (row 19 fixed only event, site-report, work-time and staff services): `task.service`, `project.service`, `log.service`, `category.service`, `bootstrap.service`, `attendance.service`, `client-revision.service`, `work-session-resolution.service`. A Team Lead taken off a project can still open that project's page shell and may keep access in those areas. Decide whether to apply `src/lib/lead-scope.ts` there before the release or accept and schedule it.
+5. Search of `src/` and `prisma/` for other hard-coded passwords, tokens, keys and credentialed connection strings found **only** the firm-login item above (values not recorded here). Root-level and `scripts/` one-off deploy / audit scripts that embed server credentials are untracked or gitignored; do not commit them, and do not reuse them as templates.
 
 ### 1. Read-only inspection of staging **[APPROVAL to connect]**
 Read-only queries only (no writes, no `migrate deploy`):
@@ -228,6 +241,8 @@ Pre-existing, **not** caused by this batch and not fixed:
 - Staff profile shows the label "Assigned" for blocked / in-review tasks; "1 tasks" plural.
 - Kanban grouping by project is not built. Lint errors in `projects/[projectId]/page.tsx` and several `any` casts remain (`CalendarTab`: 1 `any`, 3 hook warnings).
 - Other modules are still Zustand mock (finance, CRM, RFI, change requests, variation orders, files, chat, punch list) and the client / contractor portals are demo-only.
+- Firm login page quick-login panel and the unfiltered Team Lead membership filter in older services: see "Pre-deploy security steps" (0a).
+- The check-in route's masked error means an unexpected failure now shows a generic message to the user; the detail is in the server log only.
 - Repository scripts at the root (`deploy*.js` and others) and some in `scripts/` contain embedded credentials or connection strings. This predates the batch; see the security review report. Do not copy them into new tooling.
 - No scheduled ARCH OS backups exist (`INFRASTRUCTURE_FACTS.md` §8, roadmap P0).
 
