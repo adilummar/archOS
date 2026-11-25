@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { cancelScheduledEventsForProjectTx, projectHasEventRecordsTx } from "./event.service";
 import { withAuthTx } from "@/lib/db-tx";
 import { assertNoStaleOrAmbiguousSessionsTx, closeSpecificWorkSessionTx, closeOpenSessionsTx, assertNoOpenSessionsBlockingRemovalTx } from "@/lib/work-session-coordinator";
 import { randomUUID } from "crypto";
@@ -1762,6 +1763,9 @@ export async function deleteProject(ctx: AuthContext, projectId: string) {
     if (hasWorkSessions) {
       throw new Error("Cannot hard-delete project with recorded work session history; cancel it instead.");
     }
+    if (await projectHasEventRecordsTx(tx, projectId)) {
+      throw new Error("Cannot hard-delete a project that has meetings, site visits or site reports; cancel it instead.");
+    }
 
     return tx.project.delete({
       where: { id: projectId },
@@ -1810,6 +1814,9 @@ export async function cancelProject(
     const trimmedReason = reason.trim();
     const now = new Date();
     const cancelledAtIso = now.toISOString();
+
+    // Scheduled meetings and site visits of a cancelled project are cancelled with it (so scheduled counts do not linger).
+    await cancelScheduledEventsForProjectTx(tx, ctx, projectId, trimmedReason);
 
     // Close live active sessions cleanly at now
     for (const sess of activeSessions) {

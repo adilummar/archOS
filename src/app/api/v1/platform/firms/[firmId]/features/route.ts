@@ -22,7 +22,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ fi
     }
     
     // Explicitly validate keys to prevent arbitrary string injection
-    const VALID_FEATURES = ["DASHBOARD", "PROJECTS", "TASKS", "STAFF", "ATTENDANCE", "CRM", "FINANCE", "DOCUMENTS", "RFI", "MEETINGS", "LEAVE", "TIME", "VARIATION_ORDERS"];
+    const VALID_FEATURES = ["DASHBOARD", "PROJECTS", "TASKS", "STAFF", "ATTENDANCE", "CRM", "FINANCE", "DOCUMENTS", "RFI", "MEETINGS", "SITE_REPORTS", "LEAVE", "TIME", "VARIATION_ORDERS"];
     const uniqueFeatures = Array.from(new Set(body.enabledFeatures)); // Remove duplicates
     for (const key of uniqueFeatures) {
       if (typeof key !== 'string' || !VALID_FEATURES.includes(key)) {
