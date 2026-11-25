@@ -83,6 +83,11 @@ model User {
   reviewedDeclarations          TaskWorkSessionDeclaration[]  @relation("DeclarationReviewer")
   attendanceCorrections         AttendanceCorrectionRequest[] @relation("AttendanceCorrectionRequester")
   reviewedAttendanceCorrections AttendanceCorrectionRequest[] @relation("AttendanceCorrectionReviewer")
+  createdMeetings               Meeting[]                     @relation("MeetingCreator")
+  meetingAttendances            MeetingAttendee[]             @relation("MeetingAttendeeUser")
+  createdSiteVisits             SiteVisit[]                   @relation("SiteVisitCreator")
+  siteVisitAttendances          SiteVisitAttendee[]           @relation("SiteVisitAttendeeUser")
+  siteReports                   SiteReport[]                  @relation("SiteReportAuthor")
 
   @@index([firmId])
 }
@@ -146,6 +151,9 @@ model Project {
 
   categoryId String?
   category   ProjectCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  meetings    Meeting[]
+  siteVisits  SiteVisit[]
+  siteReports SiteReport[]
 
   @@index([firmId])
   @@index([status])
@@ -861,6 +869,169 @@ model FirmHoliday {
   @@unique([firmId, date])
   @@index([firmId])
   @@index([firmId, date])
+}
+
+// ─── MEETINGS, SITE VISITS, SITE REPORTS ────────────────────────────────────
+// Meetings and site visits are SEPARATE records. Both can be scheduled in advance: scheduled -> held | cancelled (final).
+// date / time are the firm-local wall clock (firm timezone); startsAt is the derived UTC instant used for ordering and
+// overdue checks. A held record is history (never deleted, only its notes can be amended); a cancelled record keeps its reason
+// and stays visible. Every reschedule appends a row to the *ScheduleChange history. Constraints, guard triggers, RLS and
+// grants live in migration 20261126_meetings_site_visits. Meeting expenses stay a text note until Finance has a DB model.
+model Meeting {
+  id              String    @id @default(uuid())
+  firmId          String
+  projectId       String
+  project         Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  title           String
+  date            String // YYYY-MM-DD, firm-local
+  time            String // HH:MM, firm-local
+  startsAt        DateTime // UTC instant of date+time in the firm timezone
+  durationMinutes Int       @default(60)
+  mode            String // in_person | phone | google_meet | teams
+  location        String?
+  meetingLink     String?
+  clientAttending Boolean   @default(false)
+  agenda          String?
+  outcome         String? // what was decided (written when held; may be amended afterwards)
+  expenseNote     String? // text only
+  status          String    @default("scheduled") // scheduled | held | cancelled
+  heldAt          DateTime?
+  heldById        String?
+  cancelledAt     DateTime?
+  cancelledById   String?
+  cancelReason    String?
+  createdById     String
+  createdBy       User      @relation("MeetingCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  sourceRef       String? // provenance of backfilled rows, e.g. activitylog:<id>; unique per firm
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  attendees       MeetingAttendee[]
+  scheduleChanges MeetingScheduleChange[]
+
+  @@index([firmId, projectId, date])
+  @@index([firmId, status, date])
+}
+
+model MeetingAttendee {
+  meetingId String
+  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation("MeetingAttendeeUser", fields: [userId], references: [id], onDelete: Restrict)
+  attended  Boolean? // null until the meeting is marked held; the organiser then confirms who attended
+  createdAt DateTime @default(now())
+
+  @@id([meetingId, userId])
+  @@index([userId])
+}
+
+model MeetingScheduleChange {
+  id           String   @id @default(uuid())
+  firmId       String
+  meetingId    String
+  meeting      Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  fromDate     String
+  fromTime     String
+  fromDuration Int
+  toDate       String
+  toTime       String
+  toDuration   Int
+  reason       String?
+  changedById  String
+  changedAt    DateTime @default(now())
+
+  @@index([meetingId])
+  @@index([firmId])
+}
+
+model SiteVisit {
+  id              String    @id @default(uuid())
+  firmId          String
+  projectId       String
+  project         Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  purpose         String
+  date            String
+  time            String
+  startsAt        DateTime
+  durationMinutes Int       @default(120)
+  location        String?
+  clientAttending Boolean   @default(false)
+  agenda          String?
+  observations    String? // what was seen (written when held; may be amended afterwards)
+  status          String    @default("scheduled") // scheduled | held | cancelled
+  heldAt          DateTime?
+  heldById        String?
+  cancelledAt     DateTime?
+  cancelledById   String?
+  cancelReason    String?
+  createdById     String
+  createdBy       User      @relation("SiteVisitCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  sourceRef       String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  attendees       SiteVisitAttendee[]
+  scheduleChanges SiteVisitScheduleChange[]
+  reports         SiteReport[]
+
+  @@index([firmId, projectId, date])
+  @@index([firmId, status, date])
+}
+
+model SiteVisitAttendee {
+  siteVisitId String
+  siteVisit   SiteVisit @relation(fields: [siteVisitId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation("SiteVisitAttendeeUser", fields: [userId], references: [id], onDelete: Restrict)
+  attended    Boolean?
+  createdAt   DateTime  @default(now())
+
+  @@id([siteVisitId, userId])
+  @@index([userId])
+}
+
+model SiteVisitScheduleChange {
+  id           String    @id @default(uuid())
+  firmId       String
+  siteVisitId  String
+  siteVisit    SiteVisit @relation(fields: [siteVisitId], references: [id], onDelete: Cascade)
+  fromDate     String
+  fromTime     String
+  fromDuration Int
+  toDate       String
+  toTime       String
+  toDuration   Int
+  reason       String?
+  changedById  String
+  changedAt    DateTime  @default(now())
+
+  @@index([siteVisitId])
+  @@index([firmId])
+}
+
+// Daily site report (what happened on site). Separate from a site visit; optionally linked to one. A visit that has reports
+// cannot be deleted (ON DELETE RESTRICT).
+model SiteReport {
+  id               String     @id @default(uuid())
+  firmId           String
+  projectId        String
+  project          Project    @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  siteVisitId      String?
+  siteVisit        SiteVisit? @relation(fields: [siteVisitId], references: [id], onDelete: Restrict)
+  date             String // YYYY-MM-DD
+  reportedById     String
+  reportedBy       User       @relation("SiteReportAuthor", fields: [reportedById], references: [id], onDelete: Restrict)
+  weather          String?
+  workCompleted    String
+  mistakesOrIssues String?
+  materialsReceived String?
+  workersPresent   Int?
+  sourceRef        String?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  @@index([firmId, projectId, date])
+  @@index([siteVisitId])
 }
 
 // --- PLATFORM ADMIN ----------------------------------------------------------

@@ -81,3 +81,36 @@ CREATE POLICY "firm_isolation" ON "TaskClientRevision" FOR ALL USING ("firmId" =
 ALTER TABLE "TaskClientRevisionEvent" ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "firm_isolation" ON "TaskClientRevisionEvent";
 CREATE POLICY "firm_isolation" ON "TaskClientRevisionEvent" FOR ALL USING ("firmId" = current_setting('app.current_firm_id', true)) WITH CHECK ("firmId" = current_setting('app.current_firm_id', true));
+
+-- Meetings, site visits, site reports (see migration 20261126_meetings_site_visits)
+ALTER TABLE "Meeting" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "firm_isolation" ON "Meeting";
+CREATE POLICY "firm_isolation" ON "Meeting" FOR ALL USING ("firmId" = current_setting('app.current_firm_id', true)) WITH CHECK ("firmId" = current_setting('app.current_firm_id', true));
+
+ALTER TABLE "SiteVisit" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "firm_isolation" ON "SiteVisit";
+CREATE POLICY "firm_isolation" ON "SiteVisit" FOR ALL USING ("firmId" = current_setting('app.current_firm_id', true)) WITH CHECK ("firmId" = current_setting('app.current_firm_id', true));
+
+ALTER TABLE "MeetingScheduleChange" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "firm_isolation" ON "MeetingScheduleChange";
+CREATE POLICY "firm_isolation" ON "MeetingScheduleChange" FOR ALL USING ("firmId" = current_setting('app.current_firm_id', true)) WITH CHECK ("firmId" = current_setting('app.current_firm_id', true));
+
+ALTER TABLE "SiteVisitScheduleChange" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "firm_isolation" ON "SiteVisitScheduleChange";
+CREATE POLICY "firm_isolation" ON "SiteVisitScheduleChange" FOR ALL USING ("firmId" = current_setting('app.current_firm_id', true)) WITH CHECK ("firmId" = current_setting('app.current_firm_id', true));
+
+ALTER TABLE "SiteReport" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "firm_isolation" ON "SiteReport";
+CREATE POLICY "firm_isolation" ON "SiteReport" FOR ALL USING ("firmId" = current_setting('app.current_firm_id', true)) WITH CHECK ("firmId" = current_setting('app.current_firm_id', true));
+
+ALTER TABLE "MeetingAttendee" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "parent_isolation" ON "MeetingAttendee";
+CREATE POLICY "parent_isolation" ON "MeetingAttendee" FOR ALL
+  USING (EXISTS (SELECT 1 FROM "Meeting" WHERE id = "meetingId" AND "firmId" = current_setting('app.current_firm_id', true)))
+  WITH CHECK (EXISTS (SELECT 1 FROM "Meeting" WHERE id = "meetingId" AND "firmId" = current_setting('app.current_firm_id', true)));
+
+ALTER TABLE "SiteVisitAttendee" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "parent_isolation" ON "SiteVisitAttendee";
+CREATE POLICY "parent_isolation" ON "SiteVisitAttendee" FOR ALL
+  USING (EXISTS (SELECT 1 FROM "SiteVisit" WHERE id = "siteVisitId" AND "firmId" = current_setting('app.current_firm_id', true)))
+  WITH CHECK (EXISTS (SELECT 1 FROM "SiteVisit" WHERE id = "siteVisitId" AND "firmId" = current_setting('app.current_firm_id', true)));
