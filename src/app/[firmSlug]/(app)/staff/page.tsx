@@ -8,7 +8,7 @@ import { useProjects, useStaffWorkTime, formatWorkSeconds } from "@/hooks/usePro
 import { useTasks } from "@/hooks/useTasks";
 import { format } from "date-fns";
 import { toast } from "@/lib/store/toast.store";
-import { getTimeInTimezone, isCheckInLate } from "@/lib/timezone";
+import { getTimeInTimezone } from "@/lib/timezone";
 import { isTaskCompleted } from "@/lib/task-utils";
 import { X, Eye, EyeOff, Search, Download, UserPlus, RotateCcw } from "lucide-react";
 
@@ -94,7 +94,8 @@ export default function StaffPage() {
         const timeInfo = getTimeInTimezone(session.checkInTime, firmTimezone);
         checkInTimeFormatted = timeInfo.formatted;
 
-        const late = isCheckInLate(session.checkInTime, firmTimezone, firmOfficeStartTime).isLate;
+        // Stored at the first check-in of the day; rows from before that existed carry none (no flag).
+        const late = session.lateStatus === "late";
         if (late) {
           status = "late";
           statusLabel = `Late ${timeInfo.formatted}`;

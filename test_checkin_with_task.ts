@@ -136,6 +136,11 @@ async function main() {
   check((await attCount(stu.id)) === 0, "...and the check-in itself was rolled back");
   const staleAfter = await prisma.taskWorkSession.findUnique({ where: { id: stale.id } });
   check(staleAfter!.endedAt === null && staleAfter!.durationSeconds === null && staleAfter!.startedAt.getTime() === stale.startedAt.getTime(), "the stale session was NOT closed, modified or credited");
+  // A stale open session is NOT "working now" for Admin / Team Lead and is not credited (same rule as the staff workspace).
+  const wtStale = await getStaffWorkTime(ctxOf(admin));
+  check(!wtStale.users[stu.id]?.current, "admin: a stale open session is NOT shown as 'working now'");
+  check((wtStale.users[stu.id]?.totalSeconds ?? 0) === 0 && wtStale.users[stu.id]?.projects.every((p) => p.working === false && p.seconds === 0), "admin: the stale session credits no time and is not 'working' on its project");
+  check((await getTaskWorkTimes(ctxOf(admin), { projectId: P6.id })).byTask[staleTask.id] === undefined || (await getTaskWorkTimes(ctxOf(admin), { projectId: P6.id })).byTask[staleTask.id] === 0, "per-task time: the stale session credits nothing");
   const fb6 = await Att.checkIn(ctxOf(stu), {});
   check(fb6?.status === "working" && (await openSessions(stu.id)).length === 1 && (await openSessions(stu.id))[0].id === stale.id, "check-in without a task still works; the stale session is left for declaration / admin resolution");
 

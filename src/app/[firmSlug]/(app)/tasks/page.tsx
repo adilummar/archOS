@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { getDateInTimezone, getTodayInTimezone } from "@/lib/timezone";
 import { useTasks, useUpdateTask, useReviewQueue } from "@/hooks/useTasks";
-import { useTaskWorkTimes } from "@/hooks/useProjects";
+import { useTaskWorkTimes, useStaffWorkTime } from "@/hooks/useProjects";
 import { useProjects } from "@/hooks/useProjects";
 import { useStaff } from "@/hooks/useStaff";
 import { useProjectStore } from "@/lib/store/project.store";
@@ -94,6 +94,9 @@ export default function TasksPage() {
   const { data: tasks = [], isLoading } = useTasks(firm?.id || "");
   // Tracked work time per task (Admin / Accounts / Team Lead only).
   const { data: taskTimes } = useTaskWorkTimes(firm?.id || "", undefined, !!user && user.role !== "staff");
+  // "Working now" per person for the Team Workload table: the same Team Lead-scoped source as the Staff page (a Team Lead
+  // only sees work on projects they lead or belong to; staff never call it).
+  const { data: staffWorkTime } = useStaffWorkTime(firm?.id || "", !!user && user.role !== "staff");
   const { data: apiProjects = [] } = useProjects(firm?.id || "");
   const { data: staffUsers = [] } = useStaff(firm?.id || "");
   const updateTaskMut = useUpdateTask(firm?.id || "", user?.id || "");
@@ -303,10 +306,14 @@ export default function TasksPage() {
       .filter((r) => r.assigneeId && staffById.has(r.assigneeId))
       .map((r) => {
         const s = staffById.get(r.assigneeId as string)!;
-        return { id: s.id, name: s.name, avatarInitials: s.avatarInitials, avatarColor: s.avatarColor, total: r.total, completed: r.completed, inProgress: r.inProgress, overdue: r.overdue };
+        const cur = staffWorkTime?.users?.[s.id]?.current ?? null;
+        return {
+          id: s.id, name: s.name, avatarInitials: s.avatarInitials, avatarColor: s.avatarColor, total: r.total, completed: r.completed, inProgress: r.inProgress, overdue: r.overdue,
+          workingOn: cur ? { projectName: cur.projectName, taskTitle: cur.taskTitle } : null,
+        };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [showWorkload, projectScopedTasks, staffById, firmTimezone, todayLocalStr]);
+  }, [showWorkload, projectScopedTasks, staffById, firmTimezone, todayLocalStr, staffWorkTime]);
 
   // 3. Filtered Tasks with deterministic urgency sorting
   const filteredTasks = useMemo(() => {

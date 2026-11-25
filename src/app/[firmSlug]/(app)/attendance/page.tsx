@@ -17,7 +17,7 @@ import {
   useAttendanceMutations,
 } from "@/hooks/useAttendance";
 import { useLeaveRequests, useLeaveMutations } from "@/hooks/useLeave";
-import { useProjects } from "@/hooks/useProjects";
+import { useProjects, useStaffWorkTime } from "@/hooks/useProjects";
 import { useTasks } from "@/hooks/useTasks";
 import { toast } from "@/lib/store/toast.store";
 import {
@@ -43,7 +43,8 @@ import {
   Search,
   Filter,
 } from "lucide-react";
-import { getTimeInTimezone, isCheckInLate } from "@/lib/timezone";
+import { getTimeInTimezone } from "@/lib/timezone";
+import { describeLate } from "@/hooks/useStaffWorkspace";
 import { formatSeconds } from "@/lib/attendance-timer";
 import { ElapsedTimer, ActiveWorkTimer } from "@/components/attendance/AttendanceTimers";
 
@@ -92,6 +93,9 @@ export default function AttendancePage() {
 
   // ── Queries ──
   const { data: staffList = [], isLoading: staffLoading } = useStaff(firmId);
+  // "Working on" (project derived from the running task timer). Team Lead-scoped server-side: a Team Lead only sees work on
+  // projects they lead or belong to, so this is NOT read from the firm-wide attendance row's currentTaskId.
+  const { data: workTimeData } = useStaffWorkTime(firmId, isPrivileged);
   // Weekly roster and personal history are only rendered in their own tabs, so fetch them when that tab
   // opens rather than on every attendance page load (perf audit F-07).
   const { data: weeklyData = [], isLoading: weeklyLoading } = useWeeklyAttendance(firmId, { enabled: activeTab === "weekly" && isPrivileged });
@@ -185,8 +189,9 @@ export default function AttendancePage() {
         const checkInInfo = getTimeInTimezone(sess.checkInTime, firmTimezone);
         inTime = checkInInfo.formatted;
 
-        const isLate = isCheckInLate(sess.checkInTime, firmTimezone, firmOfficeStartTime).isLate;
-        status = isLate ? "late" : "present";
+        // Lateness is the value stored at the first check-in of the day (start time + grace + working-day / leave rules
+        // applied then). Rows recorded before that existed carry none: no late flag, never guessed.
+        status = sess.lateStatus === "late" ? "late" : "present";
 
         if (sess.checkOutTime) {
           outTime = getTimeInTimezone(sess.checkOutTime, firmTimezone).formatted;
@@ -204,9 +209,10 @@ export default function AttendancePage() {
         outTime,
         hoursWorked,
         session: sess,
+        lateNote: describeLate(sess?.lateStatus ? { status: sess.lateStatus, minutes: sess.lateMinutes ?? 0, reason: sess.lateReason ?? null } : null),
       };
     });
-  }, [staffList, todayStr, firmTimezone, firmOfficeStartTime]);
+  }, [staffList, todayStr, firmTimezone]);
 
   // Derived counts
   const totalStaffCount = staffList.length;
@@ -890,13 +896,14 @@ export default function AttendancePage() {
                         <th style={{ padding: "10px 12px", fontWeight: 500, fontSize: 12 }}>In-time</th>
                         <th style={{ padding: "10px 12px", fontWeight: 500, fontSize: 12 }}>Out-time</th>
                         <th style={{ padding: "10px 12px", fontWeight: 500, fontSize: 12 }}>Total hours</th>
+                        <th style={{ padding: "10px 12px", fontWeight: 500, fontSize: 12 }}>Working on</th>
                         <th style={{ padding: "10px 16px", fontWeight: 500, fontSize: 12, textAlign: "right" }}>Status</th>
                       </tr>
                     </thead>
                     <tbody>
                       {filteredAttendanceStaff.length === 0 ? (
                         <tr>
-                          <td colSpan={5} style={{ padding: 32, textAlign: "center", color: "#8A8580" }}>
+                          <td colSpan={6} style={{ padding: 32, textAlign: "center", color: "#8A8580" }}>
                             No team records found for this filter.
                           </td>
                         </tr>
@@ -941,6 +948,9 @@ export default function AttendancePage() {
                               </td>
                               <td style={{ padding: "12px 12px", color: staff.derivedStatus === "late" ? "#FFC38A" : "#FFFFFF" }}>
                                 {staff.inTime}
+                                {staff.lateNote && (
+                                  <div style={{ fontSize: 11, color: staff.session?.lateStatus === "late" ? "#FFC38A" : "#8A8580" }}>{staff.lateNote}</div>
+                                )}
                               </td>
                               <td style={{ padding: "12px 12px", color: "#CFCAC4" }}>
                                 {staff.outTime}
@@ -953,6 +963,22 @@ export default function AttendancePage() {
                                 ) : (
                                   staff.hoursWorked
                                 )}
+                              </td>
+                              <td style={{ padding: "12px 12px", maxWidth: 240 }}>
+                                {(() => {
+                                  const cur = workTimeData?.users?.[staff.id]?.current;
+                                  return cur ? (
+                                    <span
+                                      title={`${cur.taskTitle} · ${cur.projectName}`}
+                                      style={{ display: "inline-flex", alignItems: "center", gap: 6, maxWidth: "100%", padding: "2px 8px", borderRadius: 99, fontSize: 11, background: "rgba(111, 220, 149, 0.12)", color: "#9FE8B5" }}
+                                    >
+                                      <span aria-hidden style={{ width: 6, height: 6, borderRadius: "50%", background: "#6FDC95", flexShrink: 0 }} />
+                                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cur.projectName} · {cur.taskTitle}</span>
+                                    </span>
+                                  ) : (
+                                    <span style={{ color: "#8A8580", fontSize: 12 }}>{isWorkingNow ? "No task running" : "—"}</span>
+                                  );
+                                })()}
                               </td>
                               <td style={{ padding: "12px 16px", textAlign: "right" }}>
                                 <span

@@ -10,6 +10,7 @@
 import { prisma, check, expectError, summary, ctxOf, mkFirm, mkUser, asRole, uid } from "./test_ws_kit";
 import * as Attendance from "./src/services/attendance.service";
 import * as Settings from "./src/services/settings.service";
+import * as Staff from "./src/services/staff.service";
 import { POST as checkInPost } from "./src/app/api/v1/attendance/check-in/route";
 
 const TZ = "Asia/Kolkata";
@@ -136,6 +137,19 @@ async function main() {
   check(tlView.some((x: any) => x.userId === s2.id && x.lateStatus === "late"), "team lead sees it too");
   const staffView = await Attendance.getFirmAttendance(ctxOf(s2), F.id);
   check(staffView.length === 1 && staffView[0].userId === s2.id && staffView[0].lateStatus === "late", "staff sees only their own row (with their own late status)");
+
+  console.log("\n[10b] The directory rows behind the Attendance / Staff views carry the stored late fields (Admin); colleagues get nothing");
+  if (todayStr() === new Date().toISOString().slice(0, 10)) { // getStaffWithAttendance keys "today" by the UTC date
+    const dirAdmin = await Staff.getStaffWithAttendance(ctxOf(admin), F.id);
+    const rowA: any = dirAdmin.find((x: any) => x.id === s2.id);
+    check(rowA?.attendanceSessions?.[0]?.lateStatus === "late" && rowA.attendanceSessions[0].lateMinutes === exp2, "admin directory row has lateStatus / lateMinutes for s2");
+    const colleague = await mkUser(F.id, "staff");
+    const dirColleague: any[] = await Staff.getStaffWithAttendance(ctxOf(colleague), F.id);
+    const rowC: any = dirColleague.find((x: any) => x.id === s2.id);
+    check(!!rowC && rowC.attendanceSessions.length === 0 && !JSON.stringify(rowC).includes("lateStatus"), "a colleague's directory row has no attendance and no late data");
+    const dirSelf: any[] = await Staff.getStaffWithAttendance(ctxOf(s2), F.id);
+    check((dirSelf.find((x: any) => x.id === s2.id) as any)?.attendanceSessions?.[0]?.lateStatus === "late", "the person's own row keeps their late data");
+  } else console.log("  SKIP (UTC date differs from the firm-local date right now)");
 
   console.log("\n[11] DB CHECK constraint rejects inconsistent late data");
   const raw = (sql: string) => prisma.$executeRawUnsafe(sql);

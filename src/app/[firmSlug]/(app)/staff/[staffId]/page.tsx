@@ -19,7 +19,7 @@ import {
   subMonths,
   addMonths,
 } from "date-fns";
-import { getTimeInTimezone, isCheckInLate, getDateInTimezone } from "@/lib/timezone";
+import { getTimeInTimezone, getDateInTimezone } from "@/lib/timezone";
 import { isTaskInProgress, isTaskCompleted } from "@/lib/task-utils";
 import {
   ChevronLeft,
@@ -171,7 +171,7 @@ export default function StaffDetailPage() {
       return { label: "Absent · Leave", color: "#FF9A8F" };
     }
     if (todaySession && todaySession.checkInTime) {
-      const isLate = isCheckInLate(todaySession.checkInTime, firmTimezone, firmOfficeStartTime).isLate;
+      const isLate = todaySession.lateStatus === "late"; // stored at the first check-in; legacy rows carry none
       if (isLate) {
         return { label: "Late", color: "#FFC38A" };
       }
@@ -1404,7 +1404,7 @@ export default function StaffDetailPage() {
                 <div className="staff-tile">
                   <div className="staff-label-caps" style={{ color: "#CFCAC4" }}>Late</div>
                   <div className="staff-mono" style={{ fontSize: 26, fontWeight: 700, color: "#FFC38A", marginTop: 6, lineHeight: 1 }}>
-                    {attendanceSessions.filter((a: any) => a.checkInTime && isCheckInLate(a.checkInTime, firmTimezone, firmOfficeStartTime).isLate).length}
+                    {attendanceSessions.filter((a: any) => a.lateStatus === "late").length}
                   </div>
                 </div>
 
@@ -1459,7 +1459,7 @@ export default function StaffDetailPage() {
                       attendanceSessions.map((s: any) => {
                         const inTime = s.checkInTime ? getTimeInTimezone(s.checkInTime, firmTimezone).formatted : "—";
                         const outTime = s.checkOutTime ? getTimeInTimezone(s.checkOutTime, firmTimezone).formatted : "—";
-                        const isLate = s.checkInTime ? isCheckInLate(s.checkInTime, firmTimezone, firmOfficeStartTime).isLate : false;
+                        const isLate = s.lateStatus === "late";
                         const isWorking = s.status === "working";
 
                         const pillColor = isWorking || s.status === "checked_out"
