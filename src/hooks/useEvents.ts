@@ -1,0 +1,85 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api-client";
+
+/**
+ * Meetings and site visits (two separate records with the same lifecycle), over the /api/v1 endpoints.
+ * Everything is role-scoped server-side; these hooks only transport. `kind` picks the endpoint family.
+ */
+export type EventKind = "meeting" | "siteVisit";
+export type EventStatus = "scheduled" | "held" | "cancelled";
+
+export const EVENT_PATH: Record<EventKind, string> = { meeting: "meetings", siteVisit: "site-visits" };
+
+export interface EventAttendee { userId: string; name: string; avatarInitials?: string | null; avatarColor?: string | null; attended: boolean | null }
+export interface EventScheduleChange {
+  id: string; fromDate: string; fromTime: string; fromDuration: number; toDate: string; toTime: string; toDuration: number;
+  reason: string | null; changedById: string; changedByName: string | null; changedAt: string;
+}
+export interface EventRecord {
+  id: string; firmId: string; projectId: string; projectName: string | null;
+  /** meeting: title; site visit: purpose */
+  title?: string; purpose?: string;
+  date: string; time: string; startsAt: string; durationMinutes: number;
+  mode?: "in_person" | "phone" | "google_meet" | "teams"; meetingLink?: string | null;
+  location: string | null; clientAttending: boolean; agenda: string | null;
+  /** meeting: outcome; site visit: observations */
+  outcome?: string | null; observations?: string | null; expenseNote?: string | null;
+  status: EventStatus; heldAt: string | null; heldById: string | null;
+  cancelledAt: string | null; cancelledById: string | null; cancelReason: string | null;
+  createdById: string; createdAt: string;
+  attendees: EventAttendee[]; scheduleChanges: EventScheduleChange[];
+  overdue: boolean; canManage: boolean;
+}
+
+export const eventKeys = {
+  all: (kind: EventKind) => ["events", kind] as const,
+  list: (kind: EventKind, firmId: string, projectId: string | "all") => ["events", kind, firmId, projectId] as const,
+  counts: (firmId: string, projectId: string | "all") => ["event-counts", firmId, projectId] as const,
+};
+
+export function titleOf(e: EventRecord): string { return (e.title ?? e.purpose ?? "").toString(); }
+export function notesOf(e: EventRecord): string | null { return (e.outcome ?? e.observations ?? null) as string | null; }
+
+export function useEvents(kind: EventKind, firmId: string, projectId?: string, enabled = true) {
+  const base = EVENT_PATH[kind];
+  return useQuery({
+    queryKey: eventKeys.list(kind, firmId, projectId ?? "all"),
+    queryFn: () => api.get<EventRecord[]>(projectId ? `/api/v1/projects/${projectId}/${base}` : `/api/v1/${base}`),
+    enabled: enabled && !!firmId,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+}
+
+export interface EventCounts { held: number; scheduled: number; overdue: number; cancelled: number }
+export interface EventCountsResult { meetings: EventCounts | null; siteVisits: EventCounts | null; siteReports: number | null }
+
+/** Held / scheduled / overdue / cancelled for one project (or everything in the caller's scope). A kind whose feature is off is null. */
+export function useEventCounts(firmId: string, projectId?: string, enabled = true) {
+  return useQuery({
+    queryKey: eventKeys.counts(firmId, projectId ?? "all"),
+    queryFn: () => api.get<EventCountsResult>(projectId ? `/api/v1/projects/${projectId}/event-counts` : `/api/v1/event-counts`),
+    enabled: enabled && !!firmId,
+    retry: false,
+  });
+}
+
+export function useEventMutations(kind: EventKind) {
+  const qc = useQueryClient();
+  const base = EVENT_PATH[kind];
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: eventKeys.all(kind) });
+    qc.invalidateQueries({ queryKey: ["event-counts"] });
+    qc.invalidateQueries({ queryKey: ["project-logs"] });
+  };
+  const opts = { onSuccess: refresh, onError: refresh }; // on a conflict the list is stale: reload it either way
+  return {
+    create: useMutation({ mutationFn: (v: { projectId: string; data: Record<string, unknown> }) => api.post<EventRecord>(`/api/v1/projects/${v.projectId}/${base}`, v.data), ...opts }),
+    update: useMutation({ mutationFn: (v: { id: string; data: Record<string, unknown> }) => api.patch<EventRecord>(`/api/v1/${base}/${v.id}`, v.data), ...opts }),
+    reschedule: useMutation({ mutationFn: (v: { id: string; data: Record<string, unknown> }) => api.post<EventRecord>(`/api/v1/${base}/${v.id}/reschedule`, v.data), ...opts }),
+    cancel: useMutation({ mutationFn: (v: { id: string; reason: string }) => api.post<EventRecord>(`/api/v1/${base}/${v.id}/cancel`, { reason: v.reason }), ...opts }),
+    held: useMutation({ mutationFn: (v: { id: string; data: Record<string, unknown> }) => api.post<EventRecord>(`/api/v1/${base}/${v.id}/held`, v.data), ...opts }),
+    notes: useMutation({ mutationFn: (v: { id: string; data: Record<string, unknown> }) => api.patch<EventRecord>(`/api/v1/${base}/${v.id}/notes`, v.data), ...opts }),
+    remove: useMutation({ mutationFn: (id: string) => api.delete<{ success: boolean }>(`/api/v1/${base}/${id}`), ...opts }),
+  };
+}
