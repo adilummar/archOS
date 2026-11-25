@@ -37,7 +37,7 @@ tests and notes: the "RELEASE BATCH" table in `TASKS.md`. Rows are listed in com
 | 15 | `60a939d` | feat(site-visits): Site Visits tab, site reports, Calendar on the database; `api-utils` "safe error" flag | no |
 | 16 | `de8dec2` | feat(staff,projects): real held / scheduled counts | no |
 | 17 | `0663c5b` | feat(backfill): local rehearsal script (not part of the deployed app) | no |
-| 18 | (this commit) | docs: this checklist | no |
+| 18 | f5040a0 | docs: this checklist | no |
 
 Hash-recording commits (`40763ca`, `847b2da`, `2ff5b9a`, `faeac6b`, `ee7d7aa`, `8593b53`, `b803a3b`, `90fe967`) change `TASKS.md` only.
 
