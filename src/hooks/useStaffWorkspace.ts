@@ -16,6 +16,44 @@ export interface WorkdayState {
   attendanceSessionId: string | null;
   approvedCorrectionMinutes?: number;
   hasAttendanceToday: boolean;
+  /** Lateness of today's first check-in (null = not recorded: not checked in yet, legacy row, or firm without Attendance). */
+  late?: WorkdayLate | null;
+}
+
+export type LateStatus = "on_time" | "late" | "not_applicable";
+export interface WorkdayLate {
+  status: LateStatus;
+  minutes: number;
+  /** Only for not_applicable. */
+  reason: "weekend" | "holiday" | "approved_leave" | null;
+}
+
+/** Response of POST /api/v1/attendance/check-in (the attendance session plus what was started). */
+export interface CheckInResult {
+  id: string;
+  checkInTime: string;
+  lateStatus: LateStatus | null;
+  lateMinutes: number | null;
+  lateReason: WorkdayLate["reason"];
+  startedTask: { taskId: string; taskTitle: string; projectId: string; projectName: string | null } | null;
+}
+
+const LATE_REASON_LABEL: Record<string, string> = { weekend: "weekly off", holiday: "holiday", approved_leave: "approved leave" };
+
+/** One-line text for a late status ("On time", "Late by 12 min", "Not counted (holiday)"); null when nothing was recorded. */
+export function describeLate(late: { status: LateStatus; minutes: number; reason: string | null } | null | undefined): string | null {
+  if (!late) return null;
+  if (late.status === "on_time") return "On time";
+  if (late.status === "late") return `Late by ${late.minutes} min`;
+  return `Lateness not counted (${LATE_REASON_LABEL[late.reason ?? ""] ?? "non-working day"})`;
+}
+
+function describeCheckIn(res: CheckInResult | undefined): string {
+  const late = res?.lateStatus ? describeLate({ status: res.lateStatus, minutes: res.lateMinutes ?? 0, reason: res.lateReason }) : null;
+  const parts = ["Checked in. Workday timer started."];
+  if (late) parts.push(late + ".");
+  if (res?.startedTask) parts.push(`Working on ${res.startedTask.taskTitle}${res.startedTask.projectName ? ` (${res.startedTask.projectName})` : ""}.`);
+  return parts.join(" ");
 }
 
 export interface ActiveTaskSession {
@@ -112,16 +150,24 @@ export function useStaffWorkspaceMutations() {
     queryClient.invalidateQueries({ queryKey: ["tasks"] });
   };
 
-  // 1. Workday Check-in (D5: Does NOT auto-start task)
+  // 1. Workday check-in. With a taskId the server starts that task in the SAME transaction (project derived server-side;
+  //    all-or-nothing). Without one it starts the workday only.
   const checkInMutation = useMutation({
-    mutationFn: (data?: { projectId?: string; taskId?: string }) =>
-      api.post("/api/v1/attendance/check-in", data || {}),
-    onSuccess: () => {
+    mutationFn: (data?: { taskId?: string }) =>
+      api.post<CheckInResult>("/api/v1/attendance/check-in", data?.taskId ? { taskId: data.taskId } : {}),
+    onSuccess: (res) => {
       invalidate();
-      toast("Studio check-in recorded. Workday timer started.", "success");
+      toast(describeCheckIn(res), res?.lateStatus === "late" ? "warning" : "success");
     },
-    onError: (err: any) => {
-      toast(err.message || "Failed to check in", "error");
+    onError: (err: any, vars) => {
+      // A second click / second tab loses the race harmlessly: the workday IS started, just refresh.
+      if (err?.data?.code === "ALREADY_CHECKED_IN") {
+        invalidate();
+        return;
+      }
+      invalidate();
+      // With a task chosen, the picker shows the reason inline next to the "Check in without a task" fallback.
+      if (!vars?.taskId) toast(err.message || "Failed to check in", "error");
     },
   });
 
@@ -268,6 +314,8 @@ export function useStaffWorkspaceMutations() {
 
   return {
     checkIn: checkInMutation.mutate,
+    /** Resolves on success, rejects with the server error (callers keep the picker open and show it). */
+    checkInAsync: checkInMutation.mutateAsync,
     isCheckingIn: checkInMutation.isPending,
     checkOut: checkOutMutation.mutate,
     isCheckingOut: checkOutMutation.isPending,

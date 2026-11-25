@@ -165,7 +165,8 @@ export default function StaffWorkspacePage() {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 16 }}>
         <WorkdayTimerWidget
           workday={workday}
-          onCheckIn={() => mutations.checkIn()}
+          tasks={data.assignedTasks}
+          onCheckIn={(taskId) => mutations.checkInAsync(taskId ? { taskId } : {})}
           isCheckingIn={mutations.isCheckingIn}
           onCheckOut={() => {
             if (data.workday.hasAttendanceToday) {

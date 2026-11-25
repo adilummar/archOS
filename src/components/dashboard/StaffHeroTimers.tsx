@@ -8,14 +8,16 @@
  *    advanced locally only for display between refetches (re-anchored on every server response, 15 s polling + refresh).
  *  - Active task: the same response -> activeTaskSession.elapsedSeconds, derived server-side from TaskWorkSession.startedAt.
  *    The task timer is never derived from workday time.
- *  - Actions reuse the existing endpoints through useStaffWorkspaceMutations (check-in never starts a task; break closes the
- *    task session and ending it never resumes; start is always an explicit choice of one eligible task).
+ *  - Actions reuse the existing endpoints through useStaffWorkspaceMutations. Check-in starts the workday AND the task chosen
+ *    in the picker (CheckInControl; one server transaction). Break closes the task session and ending it never resumes;
+ *    a later start is always an explicit choice of one eligible task.
  */
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { LogIn, LogOut, Coffee, Play, Pause, AlertTriangle } from "lucide-react";
-import { useStaffWorkspace, useStaffWorkspaceMutations } from "@/hooks/useStaffWorkspace";
+import { LogOut, Coffee, Play, Pause, AlertTriangle } from "lucide-react";
+import { useStaffWorkspace, useStaffWorkspaceMutations, describeLate } from "@/hooks/useStaffWorkspace";
+import { CheckInControl } from "@/components/workspace/CheckInControl";
 
 function fmt(total: number): string {
   const t = Math.max(0, Math.floor(total));
@@ -94,7 +96,8 @@ export function StaffHeroTimers({ firmSlug, compact = false }: { firmSlug: strin
   }
 
   const sessionId = workday.attendanceSessionId;
-  const eligible = data.assignedTasks.filter((t) => t.isEligibleToStart && !t.isCurrentlyActive);
+  const lateText = describeLate(workday.late);
+  const eligible =data.assignedTasks.filter((t) => t.isEligibleToStart && !t.isCurrentlyActive);
   const status = workday.status;
   // A task is never started during a break or after checkout (ending a break must not resume work; start is explicit afterwards).
   const startBlocked = status === "on_break" || status === "checked_out";
@@ -113,8 +116,7 @@ export function StaffHeroTimers({ firmSlug, compact = false }: { firmSlug: strin
         {status === "not_checked_in" ? (
           <>
             <div style={{ ...timerStyle, color: "rgba(255,255,255,0.55)" }}>00:00:00</div>
-            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.75)" }}>Checking in starts your workday only. Tasks are started separately.</div>
-            <div><button type="button" style={btn(true)} disabled={m.isCheckingIn} onClick={() => m.checkIn()}><LogIn size={15} /> Check In</button></div>
+            <CheckInControl tasks={data.assignedTasks} isPending={m.isCheckingIn} buttonStyle={btn(true)} onCheckIn={(taskId) => m.checkInAsync(taskId ? { taskId } : {})} />
           </>
         ) : status === "checked_out" ? (
           <>
@@ -128,7 +130,18 @@ export function StaffHeroTimers({ firmSlug, compact = false }: { firmSlug: strin
             <div style={timerStyle}>{fmt(workday.accumulatedWorkSeconds + dayDrift)}</div>
             <div style={{ fontSize: 12, color: "rgba(255,255,255,0.75)" }}>
               Checked in at {fmtClock(workday.checkInTime)}{status === "on_break" ? " · timer paused during break" : ""}
+              {lateText && (
+                <span style={{ marginLeft: 8, padding: "1px 8px", borderRadius: 999, fontSize: 11, fontWeight: 600, background: "rgba(0,0,0,0.3)", color: workday.late?.status === "late" ? "#FFC38A" : workday.late?.status === "on_time" ? "#9FE8B5" : "rgba(255,255,255,0.75)" }}>
+                  {lateText}
+                </span>
+              )}
             </div>
+            {/* The compact dashboard tile hides the Active task card, so say here what the person is working on (project derived from the task). */}
+            {compact && active && !active.isStale && (
+              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.9)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={`${active.taskTitle} · ${active.projectName}`}>
+                Working on: {active.taskTitle} · {active.projectName}
+              </div>
+            )}
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {status === "working" && (
                 <>
@@ -145,7 +158,7 @@ export function StaffHeroTimers({ firmSlug, compact = false }: { firmSlug: strin
                 <button type="button" style={btn(true)} disabled={!sessionId || m.isEndingBreak} onClick={() => sessionId && m.endBreak(sessionId)}><Play size={15} /> End Break</button>
               )}
               {status === "interim_away" && (
-                <button type="button" style={btn(true)} disabled={m.isCheckingIn} onClick={() => m.checkIn()}><LogIn size={15} /> Check In</button>
+                <CheckInControl tasks={data.assignedTasks} isPending={m.isCheckingIn} buttonStyle={btn(true)} buttonLabel="Check In (return)" onCheckIn={(taskId) => m.checkInAsync(taskId ? { taskId } : {})} />
               )}
             </div>
           </>

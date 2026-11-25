@@ -271,6 +271,10 @@ export async function getStaffWorkspaceData(ctx: AuthContext) {
         // The REAL attendance session id: break / interim departure / check-out are addressed by it (never by a placeholder).
         attendanceSessionId: attendanceSession?.id ?? null,
         hasAttendanceToday: Boolean(attendanceSession),
+        // Lateness of today's FIRST check-in, as stored at check-in time (null for legacy rows / firms without Attendance).
+        late: attendanceSession?.lateStatus
+          ? { status: attendanceSession.lateStatus as "on_time" | "late" | "not_applicable", minutes: attendanceSession.lateMinutes ?? 0, reason: (attendanceSession.lateReason ?? null) as "weekend" | "holiday" | "approved_leave" | null }
+          : null,
       },
       activeTaskSession: activeTaskSession ? { ...activeTaskSession, isStale: activeIsStale } : null,
       assignedTasks: formattedTasks.map(clearActive),

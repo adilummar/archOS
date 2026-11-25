@@ -3,7 +3,7 @@ import { AuthContext } from "./auth.service";
 import { prisma } from "@/lib/db";
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { getTodayInTimezone, localTimeToUtc } from "@/lib/timezone";
-import { closeUserWorkSessionsTx, beginTaskWorkSessionTx } from "@/lib/work-session-coordinator";
+import { closeUserWorkSessionsTx, beginTaskWorkSessionTx, lockUsersForWorkTx } from "@/lib/work-session-coordinator";
 import { withEffectiveMinutesTx } from "./attendance-correction.service";
 import { computeLateness, type LatenessResult } from "@/lib/lateness";
 
@@ -111,7 +111,9 @@ export async function getTodaySession(ctx: AuthContext, userId: string) {
 
 // ── CHECK IN / RESUME WORK INTERVAL ──────────────────────────────────────────
 export async function checkIn(ctx: AuthContext, data?: {
+  /** Ignored: the project is derived from the task. Kept so older clients that still send it do not break. */
   projectId?: string;
+  /** Optional task to start in the same transaction (must be assigned to the caller and startable). */
   taskId?: string;
 }) {
   return withAuthTx(ctx, async tx => {
@@ -124,10 +126,21 @@ export async function checkIn(ctx: AuthContext, data?: {
       throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
     }
 
-    // D5: check-in starts the WORKDAY only. Any project/task in the payload is ignored: no task is validated, no
-    // TaskTimeSegment is created, currentTaskId is not set and no TaskWorkSession opens (staff starts a task explicitly).
-    void data;
-    const validProjectId: string | null = null;
+    // Serialise ALL work-session / attendance mutations of this user for the rest of the transaction (same L0 lock the
+    // coordinator uses). A double-click or two tabs queue here; the loser then sees the session the winner created and
+    // gets 409 ALREADY_CHECKED_IN instead of a unique-constraint 500.
+    await lockUsersForWorkTx(tx, [ctx.userId]);
+
+    // Check-in may start ONE task in the same transaction (reverses the old D5 "workday only" rule, by owner decision).
+    // Only taskId is honoured: the project is DERIVED from the task and any client-sent projectId is ignored.
+    // The task is validated by the coordinator (same firm, assigned to the caller, not archived, startable status,
+    // project not cancelled); any failure rolls back the whole check-in. Without a taskId, check-in starts the workday only.
+    const rawTaskId = data?.taskId as unknown;
+    if (rawTaskId !== undefined && rawTaskId !== null && (typeof rawTaskId !== 'string' || !rawTaskId.trim())) {
+      throw Object.assign(new Error('taskId must be a non-empty string'), { code: 'VALIDATION_ERROR', statusCode: 422 });
+    }
+    const requestedTaskId: string | null = typeof rawTaskId === 'string' ? rawTaskId.trim() : null;
+    const validProjectId: string | null = null; // set from the started task below, never from the payload
     const validTaskId: string | null = null;
 
     const tz = await getFirmTimezone(tx, ctx.firmId);
@@ -189,8 +202,6 @@ export async function checkIn(ctx: AuthContext, data?: {
       }
     });
 
-    // Note: D5 strictly separates workday check-in from task timer. TaskWorkSession is NOT opened on check-in.
-
     let session;
     let nextIntervalIndex = 1;
 
@@ -224,18 +235,26 @@ export async function checkIn(ctx: AuthContext, data?: {
       // Create first daily session. Lateness is decided ONCE here (first check-in of the day) and stored with a snapshot
       // of the start time / grace used; same-day returns (interim departure) never touch it.
       const lateness = await computeCheckInLatenessTx(tx, ctx, now, today);
-      session = await tx.attendanceSession.create({
-        data: {
-          userId: ctx.userId,
-          firmId: ctx.firmId,
-          date: today,
-          status: 'working',
-          currentProjectId: validProjectId,
-          currentTaskId: validTaskId,
-          checkInTime: now,
-          ...(lateness ?? {})
+      try {
+        session = await tx.attendanceSession.create({
+          data: {
+            userId: ctx.userId,
+            firmId: ctx.firmId,
+            date: today,
+            status: 'working',
+            currentProjectId: validProjectId,
+            currentTaskId: validTaskId,
+            checkInTime: now,
+            ...(lateness ?? {})
+          }
+        });
+      } catch (err: any) {
+        // Another writer created today's row outside the work lock: report it as the normal double check-in.
+        if (err?.code === 'P2002') {
+          throw Object.assign(new Error('Staff already has an active attendance session'), { code: 'ALREADY_CHECKED_IN' });
         }
-      });
+        throw err;
+      }
     }
 
     // Atomically create new AttendanceWorkInterval
@@ -248,21 +267,44 @@ export async function checkIn(ctx: AuthContext, data?: {
       }
     });
 
+    // Start the chosen task in THIS transaction through the same coordinator as the "Start task" action, so there is still
+    // exactly one open task session per person and the project/task timers count from this moment.
+    let startedTask: { taskId: string; taskTitle: string; projectId: string; projectName: string | null; workSessionId: string; startedAt: Date } | null = null;
+    if (requestedTaskId) {
+      const started = await beginTaskWorkSessionTx(tx, ctx, requestedTaskId, { autoSwitch: true, forcedEvent: 'checkin', now });
+      const t: any = started.task;
+      if (!started.sessionId) throw Object.assign(new Error('Task session could not be opened'), { code: 'CONFLICT' });
+      const ws = await tx.taskWorkSession.findUnique({ where: { id: started.sessionId }, select: { startedAt: true } });
+      const stamp = ws?.startedAt ?? now;
+      const project = await tx.project.findUnique({ where: { id: t.projectId }, select: { name: true } });
+
+      // Same attendance-side bookkeeping as switchTask: the segment keeps the per-day task breakdown consistent.
+      await tx.taskTimeSegment.create({
+        data: { sessionId: session.id, workIntervalId: workInterval.id, projectId: t.projectId, taskId: t.id, startTime: stamp, status: 'active' }
+      });
+      await tx.attendanceSession.update({ where: { id: session.id }, data: { currentProjectId: t.projectId, currentTaskId: t.id } });
+      startedTask = { taskId: t.id, taskTitle: t.title, projectId: t.projectId, projectName: project?.name ?? null, workSessionId: started.sessionId, startedAt: stamp };
+    }
+
     await tx.activityLog.create({
       data: {
         firmId: ctx.firmId,
         userId: ctx.userId,
-        projectId: validProjectId,
+        projectId: startedTask?.projectId ?? validProjectId,
         entity: 'attendance',
         entityId: session.id,
         action: existingSessionToday ? 'same_day_return' : 'checked_in',
         description: existingSessionToday
           ? `Returned to work (Shift #${nextIntervalIndex})`
-          : 'Checked into studio'
+          : 'Checked into studio',
+        metadata: {
+          ...(startedTask ? { taskId: startedTask.taskId, projectId: startedTask.projectId, workSessionId: startedTask.workSessionId } : { withoutTask: true }),
+          ...(existingSessionToday ? {} : { lateStatus: (session as any).lateStatus ?? null, lateMinutes: (session as any).lateMinutes ?? null }),
+        }
       }
     });
 
-    return tx.attendanceSession.findUnique({
+    const result = await tx.attendanceSession.findUnique({
       where: { id: session.id },
       include: {
         workIntervals: { orderBy: { intervalIndex: "asc" } },
@@ -270,6 +312,7 @@ export async function checkIn(ctx: AuthContext, data?: {
         breakRecords: { orderBy: { startTime: "asc" } }
       }
     });
+    return result ? { ...result, startedTask } : result;
   });
 }
 

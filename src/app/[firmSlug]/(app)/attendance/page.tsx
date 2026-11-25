@@ -277,7 +277,8 @@ export default function AttendancePage() {
     tasks.filter(
       (t: any) =>
         t.projectId === pid &&
-        (isAdmin || t.assigneeId === userId) &&
+        // Own tasks only, for admins too: check-in / switch start the caller's OWN timer (no start-on-behalf, server-enforced).
+        t.assigneeId === userId &&
         ["assigned", "active", "revision_requested", "todo", "in_progress"].includes(t.status)
     );
 

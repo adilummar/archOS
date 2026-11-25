@@ -1,12 +1,32 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LogIn, LogOut, Coffee, ArrowRight, Clock, AlertCircle } from "lucide-react";
-import type { WorkdayState } from "@/hooks/useStaffWorkspace";
+import { LogOut, Coffee, ArrowRight, Clock, AlertCircle } from "lucide-react";
+import type { WorkdayState, AssignedTaskItem } from "@/hooks/useStaffWorkspace";
+import { describeLate } from "@/hooks/useStaffWorkspace";
+import { CheckInControl } from "./CheckInControl";
+
+const checkInButtonStyle: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 8,
+  padding: "10px 18px",
+  borderRadius: 8,
+  background: "#6FDC95",
+  color: "#0B0B0B",
+  border: 0,
+  fontSize: 13,
+  fontWeight: 600,
+  cursor: "pointer",
+  transition: "all 150ms ease",
+};
 
 interface WorkdayTimerWidgetProps {
   workday: WorkdayState;
-  onCheckIn: () => void;
+  /** Assigned tasks of the person (startable ones are offered when checking in). */
+  tasks: AssignedTaskItem[];
+  /** `taskId` = the task to start with the check-in, `null` = check in without a task. Must reject when the server refused. */
+  onCheckIn: (taskId: string | null) => Promise<unknown>;
   isCheckingIn?: boolean;
   onCheckOut: () => void;
   isCheckingOut?: boolean;
@@ -27,6 +47,7 @@ function formatDuration(totalSeconds: number): string {
 
 export function WorkdayTimerWidget({
   workday,
+  tasks,
   onCheckIn,
   isCheckingIn,
   onCheckOut,
@@ -128,6 +149,11 @@ export function WorkdayTimerWidget({
           {formatDuration(seconds)}
         </div>
         <div style={{ fontSize: 12, color: "#8A8580" }}>accumulated workday</div>
+        {describeLate(workday.late) && (
+          <div style={{ fontSize: 12, marginTop: 4, color: workday.late?.status === "late" ? "#FFC38A" : workday.late?.status === "on_time" ? "#9FE8B5" : "#8A8580" }}>
+            Check-in: {describeLate(workday.late)}
+          </div>
+        )}
       </div>
 
       {workday.activeBreak && (
@@ -139,28 +165,7 @@ export function WorkdayTimerWidget({
       {/* Action Buttons */}
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 4 }}>
         {workday.status === "not_checked_in" && (
-          <button
-            type="button"
-            onClick={onCheckIn}
-            disabled={isCheckingIn}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 8,
-              padding: "10px 18px",
-              borderRadius: 8,
-              background: "#6FDC95",
-              color: "#0B0B0B",
-              border: 0,
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: isCheckingIn ? "not-allowed" : "pointer",
-              transition: "all 150ms ease",
-            }}
-          >
-            <LogIn size={15} />
-            {isCheckingIn ? "Checking in..." : "Check In to Studio"}
-          </button>
+          <CheckInControl tasks={tasks} onCheckIn={onCheckIn} isPending={isCheckingIn} buttonLabel="Check In to Studio" buttonStyle={checkInButtonStyle} hintColor="#8A8580" />
         )}
 
         {workday.status === "working" && (
@@ -259,27 +264,7 @@ export function WorkdayTimerWidget({
         )}
 
         {workday.status === "interim_away" && (
-          <button
-            type="button"
-            onClick={onCheckIn}
-            disabled={isCheckingIn}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 8,
-              padding: "10px 18px",
-              borderRadius: 8,
-              background: "#6FDC95",
-              color: "#0B0B0B",
-              border: 0,
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: isCheckingIn ? "not-allowed" : "pointer",
-            }}
-          >
-            <LogIn size={15} />
-            Return to Studio
-          </button>
+          <CheckInControl tasks={tasks} onCheckIn={onCheckIn} isPending={isCheckingIn} buttonLabel="Return to Studio" buttonStyle={checkInButtonStyle} hintColor="#8A8580" />
         )}
 
         {workday.status === "checked_out" && (

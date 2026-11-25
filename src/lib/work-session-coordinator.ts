@@ -491,7 +491,11 @@ export async function beginTaskWorkSessionTx(
 
   // The session, the task start time and the rework stamp share ONE server timestamp (taken under the user lock).
   const stamp = opened.startedAt;
-  const isResume = opened.event !== "start";
+  // A check-in start is a first start only when the task has no earlier session (it carries no start/resume distinction itself).
+  const isResume =
+    opened.event === "checkin"
+      ? (await tx.taskWorkSession.count({ where: { taskId, firmId: ctx.firmId, clientRevisionId: null, id: { not: opened.sessionId } } })) > 0
+      : opened.event !== "start";
   if (task.status !== "in_progress" || !task.startedAt) {
     await tx.task.update({ where: { id: task.id }, data: { status: "in_progress", startedAt: task.startedAt ?? stamp } });
   }
