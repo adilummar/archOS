@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
+import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { projectTasksHref } from "@/lib/project-links";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useStaffProfile, useUpdateStaff } from "@/hooks/useStaff";
 import { useLeaveMutations } from "@/hooks/useLeave";
@@ -1200,7 +1202,25 @@ export default function StaffDetailPage() {
                         }}
                       >
                         <div style={{ fontWeight: 500, color: "#F5F2EB" }}>{task.title}</div>
-                        <div style={{ fontSize: 12, color: "#8C877D" }}>{task.project?.name || "Project"}</div>
+                        <div style={{ fontSize: 12, color: "#8C877D", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {(() => {
+                            const href = projectTasksHref(params.firmSlug, task.project?.id ?? task.projectId);
+                            const name = task.project?.name || "Project";
+                            return href ? (
+                              <Link
+                                href={href}
+                                onClick={(e) => e.stopPropagation()}
+                                title={`Open ${name} tasks`}
+                                className="hover:underline"
+                                style={{ color: "#9FE8B5", textDecoration: "none" }}
+                              >
+                                {name}
+                              </Link>
+                            ) : (
+                              name
+                            );
+                          })()}
+                        </div>
                         <div className="staff-mono" style={{ fontSize: 12, color: "#8C877D" }}>
                           {task.dueDate ? format(parseISO(task.dueDate), "MMM d") : "—"}
                         </div>
@@ -1308,7 +1328,16 @@ export default function StaffDetailPage() {
                 {filteredProjects.map((p: any) => (
                   <div key={p.id} className="staff-card" style={{ padding: "20px 22px" }}>
                     <div style={{ fontSize: 16, fontWeight: 700, color: "#F5F2EB", marginBottom: 4, display: "flex", alignItems: "center", gap: 8 }}>
-                      {p.name}
+                      {(() => {
+                        const href = projectTasksHref(params.firmSlug, p.id);
+                        return href ? (
+                          <Link href={href} title={`Open ${p.name} tasks`} className="hover:underline" style={{ color: "#F5F2EB", textDecoration: "none" }}>
+                            {p.name}
+                          </Link>
+                        ) : (
+                          p.name
+                        );
+                      })()}
                       {timeByProject.get(p.id)?.working && (
                         <span className="staff-pill" style={{ color: "#6FDC95", borderColor: "rgba(111,220,149,0.33)", background: "rgba(111,220,149,0.12)", padding: "2px 8px", fontSize: 10, minHeight: 22 }}>● Working now</span>
                       )}
