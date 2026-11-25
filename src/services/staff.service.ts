@@ -382,6 +382,23 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
       }
     }
 
+    // A Team Lead looking at SOMEONE ELSE only gets what belongs to projects they lead or are a member of: the person's other
+    // projects (names, stages, every colleague's task titles), their tasks / activity on those, and the counts derived from them
+    // stay out of the payload. Admin, Accounts and the person themselves are unchanged. (Existence is already hidden above.)
+    let leadScopeIds: string[] | null = null;
+    if (ctx.role === "team_lead" && userId !== ctx.userId) {
+      const [mine, led] = await Promise.all([
+        tx.projectStaff.findMany({ where: { userId: ctx.userId }, select: { projectId: true } }),
+        tx.project.findMany({ where: { firmId: ctx.firmId, teamLeadId: ctx.userId }, select: { id: true } }),
+      ]);
+      leadScopeIds = Array.from(new Set([...mine.map((m: any) => m.projectId as string), ...led.map((pr: any) => pr.id as string)]));
+      const inScope = new Set(leadScopeIds);
+      user.projectStaff = user.projectStaff.filter((ps: any) => inScope.has(ps.project.id));
+      user.projectsAsLead = user.projectsAsLead.filter((pr: any) => inScope.has(pr.id));
+    }
+    const scopeIds = leadScopeIds;
+    const taskProjectScope = scopeIds ? { projectId: { in: scopeIds } } : {};
+
     const today = new Date().toISOString().slice(0, 10);
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
@@ -413,6 +430,7 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
           assigneeId: userId,
           isArchived: false,
           status: { not: "cancelled" },
+          ...taskProjectScope,
         },
         include: {
           project: {
@@ -439,7 +457,8 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
       // All activity logs across the historical period
       tx.activityLog.findMany({
         where: {
-          userId
+          userId,
+          ...(scopeIds ? { OR: [{ projectId: null }, { projectId: { in: scopeIds } }] } : {}),
         },
         include: {
           project: {
@@ -471,7 +490,8 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
           firmId: ctx.firmId,
           assigneeId: userId,
           isArchived: false,
-          status: "done"
+          status: "done",
+          ...taskProjectScope,
         }
       }),
       tx.task.count({
@@ -481,7 +501,8 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
           isArchived: false,
           status: {
             notIn: ["done", "cancelled"]
-          }
+          },
+          ...taskProjectScope,
         }
       }),
       tx.leaveRequest.findMany({
@@ -511,7 +532,15 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
       ctx.role === "accounts" && userId !== ctx.userId
         ? { ...a, taskSegments: [], breakRecords: [], currentTaskId: null, currentProjectId: null, flaggedReason: null, resolutionNote: null }
         : a;
-    const visibleAttendance = attendance.map(redactAttendance);
+    // Team Lead viewing someone else: task segments and the current task/project that point outside their own projects are dropped.
+    const scopeAttendance = (a: any) => {
+      if (!scopeIds) return a;
+      const inScope = new Set(scopeIds);
+      const segments = (a.taskSegments ?? []).filter((sg: any) => inScope.has(sg.projectId));
+      const projectHidden = a.currentProjectId && !inScope.has(a.currentProjectId);
+      return { ...a, taskSegments: segments, ...(projectHidden ? { currentProjectId: null, currentTaskId: null } : {}) };
+    };
+    const visibleAttendance = attendance.map(redactAttendance).map(scopeAttendance);
     const { passwordHash: _hash, ...safeUser } = user as any;
     void _hash;
 
