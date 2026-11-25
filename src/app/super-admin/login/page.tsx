@@ -42,35 +42,6 @@ export default function SuperAdminLogin() {
         <button type="submit" className="mt-4 w-full p-2 bg-accent text-white rounded font-medium hover:bg-accent-muted transition-colors">
           Sign In
         </button>
-      
-        {/* Quick Login - DEV ONLY */}
-        <div className="mt-4 pt-4 border-t border-border">
-          <p className="text-[10px] text-muted mb-2 text-center uppercase tracking-widest">
-            Quick Login (Dev Only)
-          </p>
-          <button
-            type="button"
-            onClick={(e) => {
-              setEmail("super@archos.com");
-              setPassword("supersecret123");
-              // Form submit will need to be manually triggered or just call handleLogin
-              // To be safe we set state and simulate event or just wait for user to click sign in.
-              // We can wrap it in an IIFE.
-              e.preventDefault();
-              fetch("/api/auth/super-admin/login", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ email: "super@archos.com", password: "supersecret123" })
-              }).then(res => {
-                if (res.ok) router.push("/super-admin");
-                else setError("Invalid credentials");
-              });
-            }}
-            className="w-full p-2 bg-canvas border border-border rounded text-xs font-medium text-primary hover:bg-surface transition-colors"
-          >
-            super@archos.com
-          </button>
-        </div>
       </form>
     </div>
   );
