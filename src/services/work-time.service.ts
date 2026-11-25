@@ -1,6 +1,7 @@
 import type { AuthContext } from "./auth.service";
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { classifySessionsTx } from "@/lib/work-session-coordinator";
+import { isTaskCompleted } from "@/lib/task-utils";
 
 /**
  * Tracked work time, read from TaskWorkSession (the same source as the per-task history and the project total):
@@ -12,7 +13,7 @@ import { classifySessionsTx } from "@/lib/work-session-coordinator";
  */
 
 /** Ids of the OPEN sessions in `sessions` that are stale or ambiguous (read-only). */
-async function staleOpenSessionIds(
+export async function staleOpenSessionIds(
   tx: AuthTx,
   ctx: AuthContext,
   sessions: Array<{ id: string; userId: string; taskId: string; firmId: string; startedAt: Date; endedAt: Date | null; clientRevisionId: string | null }>
@@ -34,7 +35,7 @@ function assertViewer(ctx: AuthContext) {
 }
 
 /** SQL fragment scope: Team Leads see only projects they lead or are a member of. */
-const LEAD_SCOPE = (userId: string) => ({
+export const LEAD_SCOPE = (userId: string) => ({
   OR: [{ teamLeadId: userId }, { staffMembers: { some: { userId } } }],
 });
 
@@ -135,5 +136,107 @@ export async function getTaskWorkTimes(ctx: AuthContext, opts?: { projectId?: st
       byTask[s.taskId] = (byTask[s.taskId] ?? 0) + secs;
     }
     return { byTask, serverNow: new Date(now) };
+  });
+}
+
+/**
+ * Seconds a session credits: closed = stored duration; open = up to `nowMs`; a stale / ambiguous OPEN session credits nothing
+ * (see the header comment). Shared by every work-time view so the numbers always agree.
+ */
+export function creditedSeconds(
+  s: { id: string; startedAt: Date; endedAt: Date | null; durationSeconds: number | null },
+  staleIds: Set<string>,
+  nowMs: number
+): number {
+  if (s.endedAt) return s.durationSeconds ?? 0;
+  if (staleIds.has(s.id)) return 0;
+  return Math.max(0, Math.round((nowMs - s.startedAt.getTime()) / 1000));
+}
+
+// ─── PER-PROJECT STATS OF ONE PERSON (Staff profile, Projects tab) ───────────
+
+export interface StaffProjectStat {
+  projectId: string;
+  /** Non-archived, non-cancelled tasks assigned to this person on the project, and how many of those are finished. */
+  myTasks: number;
+  myDoneTasks: number;
+  /** Same counts for every assignee (and unassigned) on the project. */
+  projectTasks: number;
+  projectDoneTasks: number;
+  /** Time THIS person has spent on the project: all their task work sessions on it (client-revision work included, as in the
+   *  project total); open sessions count up to now, stale / ambiguous open sessions are ignored. */
+  mySeconds: number;
+  /** A live (non-stale) timer of this person is running on the project right now. */
+  working: boolean;
+}
+
+/**
+ * Per-project numbers for the Staff profile. Access:
+ *  - Admin / Accounts: any person in the firm (Accounts: summary numbers only, as elsewhere).
+ *  - Team Lead: only projects they lead or belong to; a person who shares none of them is "not found" (same as the profile).
+ *  - Staff and any other role: only themselves (their own time per project, nothing about anyone else).
+ * Tenant scoped through withAuthTx (RLS + explicit firm filters); no bare prisma.
+ */
+export async function getStaffProjectStats(ctx: AuthContext, userId: string) {
+  return withAuthTx(ctx, async (tx) => {
+    const isSelf = ctx.userId === userId;
+    const isFull = ctx.role === "admin" || ctx.role === "super_admin" || ctx.role === "accounts";
+    const isLead = ctx.role === "team_lead";
+    if (!isSelf && !isFull && !isLead) throw httpError("Staff member not found", 404);
+
+    const target = await tx.user.findFirst({ where: { id: userId, firmId: ctx.firmId }, select: { id: true } });
+    if (!target) throw httpError("Staff member not found", 404);
+
+    const scoped = isLead && !isSelf; // a Team Lead looking at someone else only sees their own projects
+    if (scoped) {
+      const shared = await tx.project.count({
+        where: { firmId: ctx.firmId, status: "active", staffMembers: { some: { userId } }, ...LEAD_SCOPE(ctx.userId) },
+      });
+      if (shared === 0) throw httpError("Staff member not found", 404);
+    }
+    const projectScope = scoped ? LEAD_SCOPE(ctx.userId) : {};
+
+    const [memberships, sessions] = await Promise.all([
+      tx.projectStaff.findMany({ where: { userId, project: { firmId: ctx.firmId, ...projectScope } }, select: { projectId: true } }),
+      tx.taskWorkSession.findMany({
+        where: { firmId: ctx.firmId, userId, task: { project: { firmId: ctx.firmId, ...projectScope } } },
+        select: { id: true, firmId: true, userId: true, taskId: true, clientRevisionId: true, startedAt: true, endedAt: true, durationSeconds: true, task: { select: { projectId: true } } },
+      }),
+    ]);
+
+    const taskWhere = { firmId: ctx.firmId, isArchived: false, status: { not: "cancelled" }, project: { firmId: ctx.firmId, ...projectScope } };
+    const [mineByStatus, allByStatus] = await Promise.all([
+      tx.task.groupBy({ by: ["projectId", "status"], where: { ...taskWhere, assigneeId: userId }, _count: { _all: true } }),
+      tx.task.groupBy({ by: ["projectId", "status"], where: taskWhere, _count: { _all: true } }),
+    ]);
+
+    const ids = new Set<string>();
+    memberships.forEach((m) => ids.add(m.projectId));
+    sessions.forEach((s) => ids.add(s.task.projectId));
+    mineByStatus.forEach((g) => ids.add(g.projectId));
+    // For a Team Lead / everyone: the explicit project filter above already confined every source; also keep only projects of this firm.
+    const projects = await tx.project.findMany({ where: { id: { in: Array.from(ids) }, firmId: ctx.firmId, ...projectScope }, select: { id: true } });
+    const allowed = new Set(projects.map((p) => p.id));
+
+    const stat = new Map<string, StaffProjectStat>();
+    const get = (projectId: string) => {
+      let s = stat.get(projectId);
+      if (!s) { s = { projectId, myTasks: 0, myDoneTasks: 0, projectTasks: 0, projectDoneTasks: 0, mySeconds: 0, working: false }; stat.set(projectId, s); }
+      return s;
+    };
+    for (const id of allowed) get(id);
+    for (const g of mineByStatus) if (allowed.has(g.projectId)) { const s = get(g.projectId); s.myTasks += g._count._all; if (isTaskCompleted(g.status)) s.myDoneTasks += g._count._all; }
+    for (const g of allByStatus) if (allowed.has(g.projectId)) { const s = get(g.projectId); s.projectTasks += g._count._all; if (isTaskCompleted(g.status)) s.projectDoneTasks += g._count._all; }
+
+    const staleIds = await staleOpenSessionIds(tx, ctx, sessions);
+    const now = Date.now();
+    for (const s of sessions) {
+      if (!allowed.has(s.task.projectId)) continue;
+      const row = get(s.task.projectId);
+      row.mySeconds += creditedSeconds(s, staleIds, now);
+      if (!s.endedAt && !staleIds.has(s.id)) row.working = true;
+    }
+
+    return { userId, projects: Array.from(stat.values()), serverNow: new Date(now) };
   });
 }

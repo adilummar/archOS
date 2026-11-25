@@ -8,7 +8,7 @@ import { useAuthStore } from "@/lib/store/auth.store";
 import { useStaffProfile, useUpdateStaff } from "@/hooks/useStaff";
 import { useLeaveMutations } from "@/hooks/useLeave";
 import { useTasks } from "@/hooks/useTasks";
-import { useStaffWorkTime, formatWorkSeconds } from "@/hooks/useProjects";
+import { useStaffWorkTime, useStaffProjectStats, formatWorkSeconds } from "@/hooks/useProjects";
 import { toast } from "@/lib/store/toast.store";
 import {
   format,
@@ -79,7 +79,10 @@ export default function StaffDetailPage() {
   // Tracked work time of this team member, per project (Admin / Accounts / Team Lead only).
   const { data: workTimeData } = useStaffWorkTime(firmId, !!currentUser && currentUser.role !== "staff");
   const staffWorkTime = workTimeData?.users?.[staffId] ?? null;
-  const timeByProject = useMemo(() => new Map((staffWorkTime?.projects ?? []).map((pt) => [pt.projectId, pt])), [staffWorkTime]);
+  // Per-project numbers of this person (tasks theirs / project, their time, working now). Role-scoped server-side: Admin / Accounts
+  // anyone, Team Lead their own projects only, Staff only their own profile.
+  const { data: projectStatsData } = useStaffProjectStats(firmId, staffId);
+  const projectStatsById = useMemo(() => new Map((projectStatsData?.projects ?? []).map((ps) => [ps.projectId, ps])), [projectStatsData]);
   const leaveMutations = useLeaveMutations(firmId);
   const updateStaffMutation = useUpdateStaff(firmId);
   const isAdmin = currentUser?.role === "admin";
@@ -1338,7 +1341,7 @@ export default function StaffDetailPage() {
                           p.name
                         );
                       })()}
-                      {timeByProject.get(p.id)?.working && (
+                      {projectStatsById.get(p.id)?.working && (
                         <span className="staff-pill" style={{ color: "#6FDC95", borderColor: "rgba(111,220,149,0.33)", background: "rgba(111,220,149,0.12)", padding: "2px 8px", fontSize: 10, minHeight: 22 }}>● Working now</span>
                       )}
                     </div>
@@ -1362,25 +1365,33 @@ export default function StaffDetailPage() {
                     <div
                       className="staff-grid"
                       style={{
-                        gridTemplateColumns: "1fr 1fr 1fr",
+                        gridTemplateColumns: "1fr 1fr 1fr 1fr",
                         gap: 8,
                         borderTop: "1px solid #2B2B2B",
                         paddingTop: 14,
                       }}
                     >
                       <div>
-                        <div className="staff-mono" style={{ fontSize: 18, fontWeight: 700, color: "#F5F2EB" }}>{p.totalTasks}</div>
-                        <div className="staff-label-caps" style={{ color: "#8C877D" }}>Tasks</div>
+                        <div className="staff-mono" style={{ fontSize: 18, fontWeight: 700, color: "#F5F2EB" }} title="This person's tasks / all tasks on the project (cancelled and archived excluded)" data-testid="project-task-counts">
+                          {projectStatsById.get(p.id) ? `${projectStatsById.get(p.id)!.myTasks} / ${projectStatsById.get(p.id)!.projectTasks}` : "—"}
+                        </div>
+                        <div className="staff-label-caps" style={{ color: "#8C877D" }}>Tasks (theirs / project)</div>
                       </div>
                       <div>
-                        <div className="staff-mono" style={{ fontSize: 18, fontWeight: 700, color: "#8C877D" }}>—</div>
+                        <div className="staff-mono" style={{ fontSize: 18, fontWeight: 700, color: "#8C877D" }} title="Site visits are not stored in the database yet, so there is no real count to show">—</div>
                         <div className="staff-label-caps" style={{ color: "#8C877D" }}>Site visits</div>
+                        <div style={{ fontSize: 10, color: "#6F6B63" }}>not tracked yet</div>
                       </div>
                       <div>
                         <div className="staff-mono" style={{ fontSize: 18, fontWeight: 700, color: "#9FE8B5" }}>
-                          {formatWorkSeconds(timeByProject.get(p.id)?.seconds ?? 0)}
+                          {projectStatsById.get(p.id) ? formatWorkSeconds(projectStatsById.get(p.id)!.mySeconds) : "—"}
                         </div>
                         <div className="staff-label-caps" style={{ color: "#8C877D" }}>Time on project</div>
+                      </div>
+                      <div>
+                        <div className="staff-mono" style={{ fontSize: 18, fontWeight: 700, color: "#8C877D" }} title="Meetings are not stored in the database yet, so there is no real count to show">—</div>
+                        <div className="staff-label-caps" style={{ color: "#8C877D" }}>Meetings</div>
+                        <div style={{ fontSize: 10, color: "#6F6B63" }}>not tracked yet</div>
                       </div>
                     </div>
 

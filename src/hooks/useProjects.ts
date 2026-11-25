@@ -186,3 +186,24 @@ export function formatWorkSeconds(secs: number): string {
   const m = Math.floor(Math.max(0, secs) / 60);
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
 }
+
+export interface StaffProjectStat {
+  projectId: string;
+  myTasks: number;
+  myDoneTasks: number;
+  projectTasks: number;
+  projectDoneTasks: number;
+  mySeconds: number;
+  working: boolean;
+}
+
+/** Per-project numbers of one person (tasks theirs / project, their time). Scoped server-side by role. */
+export function useStaffProjectStats(firmId: string, staffId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['staff-project-stats', firmId, staffId] as const,
+    queryFn: () => api.get<{ userId: string; projects: StaffProjectStat[] }>(`/api/v1/staff/${staffId}/project-stats`, { firmId }),
+    enabled: enabled && !!firmId && !!staffId,
+    refetchInterval: 30000,
+    retry: false,
+  });
+}
