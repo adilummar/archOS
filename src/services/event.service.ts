@@ -133,7 +133,10 @@ async function assertAttendees(tx: AuthTx, ctx: AuthContext, project: Awaited<Re
 }
 
 // ─── Serialisation ───────────────────────────────────────────────────────────────────────────────────────────────────
-async function present(tx: AuthTx, cfg: KindConfig, rows: any[], scope: Scope, now: Date) {
+/** Expense notes are finance-flavoured free text: only Admin and Team Lead payloads carry them (Staff get the field removed). */
+const mayReadExpenseNote = (ctx: AuthContext) => isAdminRole(ctx) || ctx.role === "team_lead";
+
+async function present(tx: AuthTx, cfg: KindConfig, rows: any[], scope: Scope, now: Date, ctx: AuthContext) {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
   const [attendees, changes, projects] = await Promise.all([
@@ -145,8 +148,10 @@ async function present(tx: AuthTx, cfg: KindConfig, rows: any[], scope: Scope, n
   const changerIds = Array.from(new Set(changes.map((c: any) => c.changedById)));
   const changers = changerIds.length ? await tx.user.findMany({ where: { id: { in: changerIds as string[] } }, select: { id: true, name: true } }) : [];
   const cname = new Map(changers.map((u) => [u.id, u.name]));
+  const seeExpense = mayReadExpenseNote(ctx);
   return rows.map((r) => ({
     ...r,
+    ...(seeExpense ? {} : { expenseNote: undefined }),
     projectName: pname.get(r.projectId) ?? null,
     attendees: attendees.filter((a: any) => a[cfg.fk] === r.id).map((a: any) => ({ userId: a.userId, name: a.user.name, avatarInitials: a.user.avatarInitials, avatarColor: a.user.avatarColor, attended: a.attended })),
     scheduleChanges: changes.filter((c: any) => c[cfg.fk] === r.id).map((c: any) => ({ ...c, changedByName: cname.get(c.changedById) ?? null })),
@@ -190,7 +195,7 @@ export function makeEventService(kind: EventKind) {
       if (opts.status) where.status = opts.status;
       if (opts.from || opts.to) where.date = { ...(opts.from ? { gte: validDate(opts.from, "from") } : {}), ...(opts.to ? { lte: validDate(opts.to, "to") } : {}) };
       const rows = await d(tx, cfg).findMany({ where, orderBy: [{ date: "asc" }, { time: "asc" }], take: 1000 });
-      return present(tx, cfg, rows, scope, new Date());
+      return present(tx, cfg, rows, scope, new Date(), ctx);
     });
   }
 
@@ -198,7 +203,7 @@ export function makeEventService(kind: EventKind) {
     return withAuthTx(ctx, async (tx) => {
       const scope = await scopeOf(tx, ctx);
       const row = await loadRow(tx, ctx, cfg, id, scope);
-      return (await present(tx, cfg, [row], scope, new Date()))[0];
+      return (await present(tx, cfg, [row], scope, new Date(), ctx))[0];
     });
   }
 
@@ -229,7 +234,7 @@ export function makeEventService(kind: EventKind) {
       if (attendeeIds.length) await (tx as any)[cfg.attendee].createMany({ data: attendeeIds.map((userId) => ({ [cfg.fk]: row.id, userId })) });
       await logActivity(tx, ctx, cfg, projectId, row.id, "scheduled", `${cfg.label} scheduled: ${title} on ${date} ${time}`, { date, time, attendees: attendeeIds.length });
       const scopeNow = await scopeOf(tx, ctx);
-      return (await present(tx, cfg, [row], scopeNow, new Date()))[0];
+      return (await present(tx, cfg, [row], scopeNow, new Date(), ctx))[0];
     }));
   }
 
@@ -266,7 +271,7 @@ export function makeEventService(kind: EventKind) {
       }
       const updated = Object.keys(data).length ? await d(tx, cfg).update({ where: { id }, data }) : row;
       await logActivity(tx, ctx, cfg, row.projectId, id, "updated", `${cfg.label} updated: ${updated[cfg.titleField]}`, { fields: Object.keys(data), attendeesChanged: !!attendeeIds });
-      return (await present(tx, cfg, [updated], scope, new Date()))[0];
+      return (await present(tx, cfg, [updated], scope, new Date(), ctx))[0];
     }));
   }
 
@@ -287,7 +292,7 @@ export function makeEventService(kind: EventKind) {
       await (tx as any)[cfg.change].create({ data: { firmId: ctx.firmId, [cfg.fk]: id, fromDate: row.date, fromTime: row.time, fromDuration: row.durationMinutes, toDate: date, toTime: time, toDuration: duration, reason, changedById: ctx.userId } });
       const updated = await d(tx, cfg).update({ where: { id }, data: { date, time, durationMinutes: duration, startsAt: localTimeToUtc(date, time, tz) } });
       await logActivity(tx, ctx, cfg, row.projectId, id, "rescheduled", `${cfg.label} rescheduled from ${row.date} ${row.time} to ${date} ${time}`, { from: { date: row.date, time: row.time, durationMinutes: row.durationMinutes }, to: { date, time, durationMinutes: duration }, reason });
-      return (await present(tx, cfg, [updated], scope, new Date()))[0];
+      return (await present(tx, cfg, [updated], scope, new Date(), ctx))[0];
     }));
   }
 
@@ -303,7 +308,7 @@ export function makeEventService(kind: EventKind) {
       assertScheduled(cfg, row, "cancelled");
       const updated = await d(tx, cfg).update({ where: { id }, data: { status: "cancelled", cancelledAt: new Date(), cancelledById: ctx.userId, cancelReason: reason } });
       await logActivity(tx, ctx, cfg, row.projectId, id, "cancelled", `${cfg.label} cancelled: ${row[cfg.titleField]}`, { reason });
-      return (await present(tx, cfg, [updated], scope, new Date()))[0];
+      return (await present(tx, cfg, [updated], scope, new Date(), ctx))[0];
     }));
   }
 
@@ -326,7 +331,7 @@ export function makeEventService(kind: EventKind) {
       for (const userId of invited) await (tx as any)[cfg.attendee].update({ where: { [`${cfg.fk}_userId`]: { [cfg.fk]: id, userId } }, data: { attended: attended.includes(userId) } });
       const updated = await d(tx, cfg).update({ where: { id }, data: { status: "held", heldAt: new Date(), heldById: ctx.userId, ...(notes !== undefined ? { [cfg.notesField]: notes } : {}) } });
       await logActivity(tx, ctx, cfg, row.projectId, id, "held", `${cfg.label} held: ${row[cfg.titleField]}`, { attended: attended.length, invited: invited.length });
-      return (await present(tx, cfg, [updated], scope, new Date()))[0];
+      return (await present(tx, cfg, [updated], scope, new Date(), ctx))[0];
     }));
   }
 
@@ -343,7 +348,7 @@ export function makeEventService(kind: EventKind) {
       if (!Object.keys(data).length) throw httpError("Nothing to amend", 422);
       const updated = await d(tx, cfg).update({ where: { id }, data });
       await logActivity(tx, ctx, cfg, row.projectId, id, "notes_amended", `${cfg.label} notes amended: ${row[cfg.titleField]}`, { fields: Object.keys(data) });
-      return (await present(tx, cfg, [updated], scope, new Date()))[0];
+      return (await present(tx, cfg, [updated], scope, new Date(), ctx))[0];
     }));
   }
 
