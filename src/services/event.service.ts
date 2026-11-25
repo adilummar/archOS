@@ -13,6 +13,7 @@ import type { AuthContext } from "./auth.service";
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { getTodayInTimezone, localTimeToUtc } from "@/lib/timezone";
 import { translateWorkSessionDbError } from "@/lib/work-session-coordinator";
+import { leadProjectScope } from "@/lib/lead-scope";
 
 export type EventKind = "meeting" | "siteVisit";
 
@@ -50,7 +51,7 @@ async function scopeOf(tx: AuthTx, ctx: AuthContext): Promise<Scope> {
   if (isAdminRole(ctx)) return { all: true, viewIds: new Set(), manageIds: new Set() };
   if (ctx.role === "team_lead") {
     const rows = await tx.project.findMany({
-      where: { firmId: ctx.firmId, OR: [{ teamLeadId: ctx.userId }, { staffMembers: { some: { userId: ctx.userId } } }] },
+      where: { firmId: ctx.firmId, ...leadProjectScope(ctx.userId) },
       select: { id: true },
     });
     const ids = new Set(rows.map((r) => r.id));

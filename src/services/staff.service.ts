@@ -1,4 +1,5 @@
 import { withAuthTx } from "@/lib/db-tx";
+import { leadProjectScope, activeMembership } from "@/lib/lead-scope";
 import { AuthContext } from "./auth.service";
 import { prisma } from "@/lib/db";
 import { withEffectiveMinutesTx } from "./attendance-correction.service";
@@ -207,7 +208,7 @@ export async function getTeamLeadStaffWithAttendance(ctx: AuthContext, leadId: s
         // Find all projects this lead manages
         const ledProjects = await tx.project.findMany({
           where: {
-            OR: [{ teamLeadId: realLeadId }, { staffMembers: { some: { userId: realLeadId } } }],
+            ...leadProjectScope(realLeadId),
             status: "active"
           },
           include: {
@@ -372,7 +373,7 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
     }
 
     if (ctx.role === "team_lead" && userId !== ctx.userId) {
-      const myMemberships = await tx.projectStaff.findMany({ where: { userId: ctx.userId }, select: { projectId: true } });
+      const myMemberships = await tx.projectStaff.findMany({ where: activeMembership(ctx.userId), select: { projectId: true } });
       const myProjectIds = new Set(myMemberships.map((m: any) => m.projectId));
       const isInViewScope = user.projectStaff.some(
         (ps: any) => ps.project.status === "active" && (ps.project.teamLeadId === ctx.userId || myProjectIds.has(ps.project.id))
@@ -388,7 +389,7 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
     let leadScopeIds: string[] | null = null;
     if (ctx.role === "team_lead" && userId !== ctx.userId) {
       const [mine, led] = await Promise.all([
-        tx.projectStaff.findMany({ where: { userId: ctx.userId }, select: { projectId: true } }),
+        tx.projectStaff.findMany({ where: activeMembership(ctx.userId), select: { projectId: true } }),
         tx.project.findMany({ where: { firmId: ctx.firmId, teamLeadId: ctx.userId }, select: { id: true } }),
       ]);
       leadScopeIds = Array.from(new Set([...mine.map((m: any) => m.projectId as string), ...led.map((pr: any) => pr.id as string)]));

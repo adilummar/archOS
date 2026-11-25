@@ -7,6 +7,7 @@ import type { AuthContext } from "./auth.service";
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { translateWorkSessionDbError } from "@/lib/work-session-coordinator";
 import { httpError } from "./event.service";
+import { leadProjectScope } from "@/lib/lead-scope";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const isAdminRole = (ctx: AuthContext) => ctx.role === "admin" || ctx.role === "super_admin";
@@ -78,7 +79,7 @@ export async function listSiteReports(ctx: AuthContext, opts: { projectId?: stri
       if (ctx.role !== "team_lead" && ctx.role !== "staff") throw httpError("Forbidden", 403);
       const ids = ctx.role === "staff"
         ? (await tx.projectStaff.findMany({ where: { userId: ctx.userId, status: "active", project: { firmId: ctx.firmId } }, select: { projectId: true } })).map((r) => r.projectId)
-        : (await tx.project.findMany({ where: { firmId: ctx.firmId, OR: [{ teamLeadId: ctx.userId }, { staffMembers: { some: { userId: ctx.userId } } }] }, select: { id: true } })).map((r) => r.id);
+        : (await tx.project.findMany({ where: { firmId: ctx.firmId, ...leadProjectScope(ctx.userId) }, select: { id: true } })).map((r) => r.id);
       where.projectId = { in: ids };
     }
     if (opts.siteVisitId) where.siteVisitId = opts.siteVisitId;

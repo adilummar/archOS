@@ -1,4 +1,5 @@
 import type { AuthContext } from "./auth.service";
+import { leadProjectScope } from "@/lib/lead-scope";
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { classifySessionsTx } from "@/lib/work-session-coordinator";
 import { isTaskCompleted } from "@/lib/task-utils";
@@ -35,9 +36,7 @@ function assertViewer(ctx: AuthContext) {
 }
 
 /** SQL fragment scope: Team Leads see only projects they lead or are a member of. */
-export const LEAD_SCOPE = (userId: string) => ({
-  OR: [{ teamLeadId: userId }, { staffMembers: { some: { userId } } }],
-});
+export const LEAD_SCOPE = leadProjectScope; // active memberships only (see lib/lead-scope.ts)
 
 export interface StaffProjectTime {
   projectId: string;
