@@ -5,6 +5,7 @@
  * Role matrix (enforced by the API; the UI only mirrors it): Admin everything; Team Lead on their own projects; Staff view only;
  * Accounts see counts only. A record that is still scheduled but whose time has passed is flagged overdue.
  */
+import { isHttpUrl } from "@/lib/safe-link";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { format, parseISO } from "date-fns";
@@ -228,7 +229,7 @@ function EventCard({ kind, event: e, firmSlug, showProject, today, isAdmin, open
 
       {open && (
         <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${C.line}`, display: "grid", gap: 10, fontSize: 12, color: C.text }}>
-          {kind === "meeting" && e.meetingLink && <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><Link2 size={12} color={C.muted} /> <a href={e.meetingLink} target="_blank" rel="noopener noreferrer" style={{ color: C.blue }}>{e.meetingLink}</a></div>}
+          {kind === "meeting" && isHttpUrl(e.meetingLink) && <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><Link2 size={12} color={C.muted} /> <a href={e.meetingLink} target="_blank" rel="noopener noreferrer" style={{ color: C.blue }}>{e.meetingLink}</a></div>}
           {e.agenda && <Detail label="Agenda" value={e.agenda} />}
           {e.clientAttending && <Detail label="Client" value="Client attending" />}
           {e.attendees.length > 0 && (

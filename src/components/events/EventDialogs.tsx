@@ -1,5 +1,6 @@
 "use client";
 
+import { isHttpUrl } from "@/lib/safe-link";
 import React, { useEffect, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import type { EventKind, EventRecord } from "@/hooks/useEvents";
@@ -88,7 +89,9 @@ export function ScheduleDialog({ kind, existing, projects, members, defaultProje
   const [chosen, setChosen] = useState<string[]>(existing?.attendees.map((a) => a.userId) ?? []);
   const people = projectId ? members(projectId) : [];
   const dur = Number(duration);
-  const valid = !!projectId && title.trim().length > 0 && /^\d{4}-\d{2}-\d{2}$/.test(date) && /^([01]\d|2[0-3]):[0-5]\d$/.test(time) && Number.isInteger(dur) && dur >= 5 && dur <= 1440;
+  // a meeting link must be an absolute http(s) address (the server enforces it too)
+  const linkOk = kind !== "meeting" || !link.trim() || isHttpUrl(link);
+  const valid = !!projectId && title.trim().length > 0 && /^\d{4}-\d{2}-\d{2}$/.test(date) && /^([01]\d|2[0-3]):[0-5]\d$/.test(time) && Number.isInteger(dur) && dur >= 5 && dur <= 1440 && linkOk;
   const { busy, error, run } = useSubmit(() => onSubmit({
     projectId,
     data: {
@@ -124,7 +127,7 @@ export function ScheduleDialog({ kind, existing, projects, members, defaultProje
                 <select id="ev-mode" style={input} value={mode} onChange={(e) => setMode(e.target.value as typeof mode)} disabled={busy}>
                   {Object.entries(MODE_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select></div>
-              <div><label style={label} htmlFor="ev-link">Meeting link</label><input id="ev-link" style={input} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" disabled={busy} /></div>
+              <div><label style={label} htmlFor="ev-link">Meeting link</label><input id="ev-link" style={input} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" disabled={busy} aria-invalid={!linkOk} />{!linkOk && <div data-testid="link-error" style={{ color: "#F87171", fontSize: 11, marginTop: 4 }}>Enter a web address starting with http:// or https://</div>}</div>
             </div>
           )}
           <div><label style={label} htmlFor="ev-loc">Location</label><input id="ev-loc" style={input} value={location} onChange={(e) => setLocation(e.target.value)} maxLength={500} disabled={busy} /></div>

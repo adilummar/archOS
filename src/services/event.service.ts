@@ -14,6 +14,7 @@ import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { getTodayInTimezone, localTimeToUtc } from "@/lib/timezone";
 import { translateWorkSessionDbError } from "@/lib/work-session-coordinator";
 import { leadProjectScope } from "@/lib/lead-scope";
+import { isHttpUrl } from "@/lib/safe-link";
 
 export type EventKind = "meeting" | "siteVisit";
 
@@ -102,6 +103,13 @@ function optText(v: unknown, label: string, max = 4000): string | null | undefin
   const t = v.trim();
   if (t.length > max) throw httpError(`${label} is too long`, 422);
   return t === "" ? null : t;
+}
+/** Meeting link: empty / null clears it; anything else must be an absolute http:// or https:// URL (never javascript:, data: ...). */
+function linkText(v: unknown): string | null | undefined {
+  const t = optText(v, "Meeting link", 1000);
+  if (t === undefined || t === null) return t;
+  if (!isHttpUrl(t)) throw httpError("Meeting link must be a web address starting with http:// or https://", 422);
+  return t;
 }
 function reasonText(v: unknown): string {
   if (typeof v !== "string" || nonSpace(v) < 10) throw httpError("A reason of at least 10 characters is required", 422);
@@ -215,7 +223,7 @@ export function makeEventService(kind: EventKind) {
       if (kind === "meeting") {
         if (!MEETING_MODES.includes(input.mode)) throw httpError("Invalid meeting mode", 422);
         data.mode = input.mode;
-        data.meetingLink = optText(input.meetingLink, "Meeting link", 1000) ?? null;
+        data.meetingLink = linkText(input.meetingLink) ?? null;
       }
       const row = await d(tx, cfg).create({ data });
       if (attendeeIds.length) await (tx as any)[cfg.attendee].createMany({ data: attendeeIds.map((userId) => ({ [cfg.fk]: row.id, userId })) });
@@ -245,7 +253,7 @@ export function makeEventService(kind: EventKind) {
       if (input.clientAttending !== undefined) data.clientAttending = input.clientAttending === true;
       if (kind === "meeting") {
         if (input.mode !== undefined) { if (!MEETING_MODES.includes(input.mode)) throw httpError("Invalid meeting mode", 422); data.mode = input.mode; }
-        const l = optText(input.meetingLink, "Meeting link", 1000); if (l !== undefined) data.meetingLink = l;
+        const l = linkText(input.meetingLink); if (l !== undefined) data.meetingLink = l;
       }
       const attendeeIds = idList(input.attendeeIds);
       if (attendeeIds) {
