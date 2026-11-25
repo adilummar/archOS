@@ -11,3 +11,12 @@ export const leadProjectScope = (userId: string) => ({
 
 /** Prisma `ProjectStaff` filter: the active memberships of `userId`. */
 export const activeMembership = (userId: string) => ({ userId, status: "active" });
+
+export interface MemberLike { userId: string; status: string }
+
+/** True when `userId` appears in `members` with status "active" (an inactive row is not a membership). */
+export const isActiveMember = (members: MemberLike[], userId: string): boolean => members.some((m) => m.userId === userId && m.status === "active");
+
+/** In-memory form of leadProjectScope: the project's lead, or an ACTIVE member. `status` must be selected with the members. */
+export const isLeadOfProject = (p: { teamLeadId: string | null; staffMembers: MemberLike[] }, userId: string): boolean =>
+  p.teamLeadId === userId || isActiveMember(p.staffMembers, userId);

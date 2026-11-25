@@ -1,4 +1,5 @@
 import type { AuthContext } from "./auth.service";
+import { leadProjectScope, isLeadOfProject } from "@/lib/lead-scope";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
@@ -84,10 +85,7 @@ export async function getTasksByProject(ctx: AuthContext, projectId: string) {
     if (ctx.role === "admin" || ctx.role === "super_admin" || ctx.role === "accounts") {
       // Admin: firm-scoped access
     } else if (ctx.role === "team_lead") {
-      projectWhere.OR = [
-        { teamLeadId: ctx.userId },
-        { staffMembers: { some: { userId: ctx.userId } } }
-      ];
+      projectWhere.OR = leadProjectScope(ctx.userId).OR;
     } else if (ctx.role === "staff") {
       projectWhere.staffMembers = { some: { userId: ctx.userId } };
     } else {
@@ -147,10 +145,7 @@ export async function getAllTasksByFirm(ctx: AuthContext, firmId: string, option
           { assigneeId: ctx.userId },
           {
             project: {
-              OR: [
-                { teamLeadId: ctx.userId },
-                { staffMembers: { some: { userId: ctx.userId } } }
-              ]
+              OR: leadProjectScope(ctx.userId).OR
             }
           }
         ]
@@ -793,7 +788,7 @@ export async function getTaskById(ctx: AuthContext, taskId: string) {
             name: true,
             firmId: true,
             teamLeadId: true,
-            staffMembers: { select: { userId: true } },
+            staffMembers: { select: { userId: true, status: true } },
             stages: { select: { id: true, name: true, order: true } },
           },
         },
@@ -811,7 +806,7 @@ export async function getTaskById(ctx: AuthContext, taskId: string) {
 
     // Role-based scoping
     const isAdmin = ctx.role === "admin" || ctx.role === "super_admin" || ctx.role === "accounts";
-    const isLead = ctx.role === "team_lead" && (task.project.teamLeadId === ctx.userId || task.project.staffMembers.some((sm: any) => sm.userId === ctx.userId));
+    const isLead = ctx.role === "team_lead" && (isLeadOfProject(task.project, ctx.userId));
     const isStaffMember = ctx.role === "staff" && (task.assigneeId === ctx.userId || task.project.staffMembers.some((sm: any) => sm.userId === ctx.userId));
 
     if (!isAdmin && !isLead && !isStaffMember) {
@@ -912,9 +907,10 @@ export async function toggleSubtask(ctx: AuthContext, subtaskId: string, complet
 
     // Role-based authorization
     const isAdmin = ctx.role === "admin" || ctx.role === "super_admin";
-    const isLead = ctx.role === "team_lead" && (subtask.task.project.teamLeadId === ctx.userId || subtask.task.project.staffMembers.some((sm: any) => sm.userId === ctx.userId));
+    const isLead = ctx.role === "team_lead" && (isLeadOfProject(subtask.task.project, ctx.userId));
     const isAssignee = subtask.task.assigneeId === ctx.userId;
-    const isProjectStaff = subtask.task.project.staffMembers.some((sm: any) => sm.userId === ctx.userId);
+    // a Team Lead is covered by isLead above (active membership only); an inactive member row must not grant access through this path
+  const isProjectStaff = ctx.role !== "team_lead" && subtask.task.project.staffMembers.some((sm: any) => sm.userId === ctx.userId);
 
     if (!isAdmin && !isLead && !isAssignee && !isProjectStaff) {
       throw Object.assign(new Error("Unauthorized"), { statusCode: 403 });
@@ -956,7 +952,7 @@ export async function deleteSubtask(ctx: AuthContext, subtaskId: string) {
 
     // Role-based authorization: Admin, Team Lead of the project, Task Assignee, or Subtask Creator
     const isAdmin = ctx.role === "admin" || ctx.role === "super_admin";
-    const isLead = ctx.role === "team_lead" && (subtask.task.project.teamLeadId === ctx.userId || subtask.task.project.staffMembers.some((sm: any) => sm.userId === ctx.userId));
+    const isLead = ctx.role === "team_lead" && (isLeadOfProject(subtask.task.project, ctx.userId));
     const isAssignee = subtask.task.assigneeId === ctx.userId;
     const isCreator = subtask.createdById === ctx.userId;
 
@@ -1785,11 +1781,11 @@ export async function getTaskHistory(ctx: AuthContext, taskId: string) {
   return withAuthTx(ctx, async (tx) => {
     const task = await tx.task.findFirst({
       where: { id: taskId, firmId: ctx.firmId },
-      include: { project: { select: { teamLeadId: true, staffMembers: { select: { userId: true } } } } },
+      include: { project: { select: { teamLeadId: true, staffMembers: { select: { userId: true, status: true } } } } },
     });
     const isAdmin = ctx.role === 'admin' || ctx.role === 'super_admin' || ctx.role === 'accounts';
     const isLead = ctx.role === 'team_lead' && !!task &&
-      (task.project.teamLeadId === ctx.userId || task.project.staffMembers.some((m: { userId: string }) => m.userId === ctx.userId));
+      (isLeadOfProject(task.project, ctx.userId));
     const isAssignee = ctx.role === 'staff' && !!task && task.assigneeId === ctx.userId;
     // Staff assigned to a post-completion CLIENT REVISION of this task (but not its original assignee) may open it, and
     // see only the client-revision events of the revisions they are/were assigned to (never the original task's history).
@@ -1998,7 +1994,7 @@ export async function getProjectWorkTime(ctx: AuthContext, projectId: string) {
       select: { id: true, teamLeadId: true, staffMembers: { select: { userId: true, status: true } } },
     });
     if (!project) throw Object.assign(new Error("Project not found"), { statusCode: 404 });
-    if (isLeadRole && project.teamLeadId !== ctx.userId && !project.staffMembers.some((m: { userId: string }) => m.userId === ctx.userId)) {
+    if (isLeadRole && !isLeadOfProject(project, ctx.userId)) {
       throw Object.assign(new Error("Project not found"), { statusCode: 404 });
     }
 

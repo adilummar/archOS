@@ -1,4 +1,5 @@
 import { getSession } from "@/lib/session";
+import { leadProjectScope } from "@/lib/lead-scope";
 import { AuthContext } from "./auth.service";
 import { prisma } from "@/lib/db";
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
@@ -1126,7 +1127,7 @@ export async function getAttendanceHistory(ctx: AuthContext, userId: string, lim
       if (ctx.role === "staff" || ctx.role === "accounts") throw Object.assign(new Error("Not found"), { code: "NOT_FOUND", statusCode: 404 });
       if (ctx.role === "team_lead") {
         const shared = await tx.projectStaff.findFirst({
-          where: { userId, project: { firmId: ctx.firmId, OR: [{ teamLeadId: ctx.userId }, { staffMembers: { some: { userId: ctx.userId } } }] } },
+          where: { userId, project: { firmId: ctx.firmId, OR: leadProjectScope(ctx.userId).OR } },
           select: { userId: true },
         });
         if (!shared) throw Object.assign(new Error("Not found"), { code: "NOT_FOUND", statusCode: 404 });
@@ -1199,7 +1200,7 @@ export async function getTaskTimeBreakdown(ctx: AuthContext, sessionId: string) 
       if (ctx.role === "staff" || ctx.role === "accounts") throw Object.assign(new Error("Not found"), { code: "NOT_FOUND", statusCode: 404 });
       if (ctx.role === "team_lead") {
         const shared = await tx.projectStaff.findFirst({
-          where: { userId: owner.userId, project: { firmId: ctx.firmId, OR: [{ teamLeadId: ctx.userId }, { staffMembers: { some: { userId: ctx.userId } } }] } },
+          where: { userId: owner.userId, project: { firmId: ctx.firmId, OR: leadProjectScope(ctx.userId).OR } },
           select: { userId: true },
         });
         if (!shared) throw Object.assign(new Error("Not found"), { code: "NOT_FOUND", statusCode: 404 });

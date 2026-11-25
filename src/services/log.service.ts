@@ -1,4 +1,5 @@
 import { withAuthTx } from "@/lib/db-tx";
+import { leadProjectScope } from "@/lib/lead-scope";
 import { AuthContext } from "./auth.service";
 import { prisma } from "@/lib/db";
 
@@ -48,12 +49,7 @@ export async function getProjectLogs(ctx: AuthContext, projectId: string, limit 
         ...(ctx.role === "admin" || ctx.role === "super_admin" || ctx.role === "accounts"
           ? {}
           : ctx.role === "team_lead"
-          ? {
-              OR: [
-                { teamLeadId: ctx.userId },
-                { staffMembers: { some: { userId: ctx.userId } } },
-              ],
-            }
+          ? leadProjectScope(ctx.userId)
           : {
               staffMembers: { some: { userId: ctx.userId } },
             }),

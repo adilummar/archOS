@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { leadProjectScope } from "@/lib/lead-scope";
 import { cancelScheduledEventsForProjectTx, projectHasEventRecordsTx } from "./event.service";
 import { withAuthTx } from "@/lib/db-tx";
 import { assertNoStaleOrAmbiguousSessionsTx, closeSpecificWorkSessionTx, closeOpenSessionsTx, assertNoOpenSessionsBlockingRemovalTx } from "@/lib/work-session-coordinator";
@@ -58,10 +59,7 @@ export async function getProjects(ctx: AuthContext, firmId: string) {
   return withAuthTx(ctx, async tx => {
     let where: any = { firmId };
     if (ctx.role === "team_lead") {
-      where.OR = [
-        { teamLeadId: ctx.userId },
-        { staffMembers: { some: { userId: ctx.userId } } }
-      ];
+      where.OR = leadProjectScope(ctx.userId).OR;
     } else if (ctx.role === "staff") {
       where.staffMembers = { some: { userId: ctx.userId } };
     }
@@ -132,10 +130,7 @@ export async function getProject(ctx: AuthContext, projectId: string) {
     if (ctx.role === "admin" || ctx.role === "super_admin" || ctx.role === "accounts") {
       // Admin: firm-scoped access
     } else if (ctx.role === "team_lead") {
-      where.OR = [
-        { teamLeadId: ctx.userId },
-        { staffMembers: { some: { userId: ctx.userId } } }
-      ];
+      where.OR = leadProjectScope(ctx.userId).OR;
     } else if (ctx.role === "staff") {
       where.staffMembers = { some: { userId: ctx.userId } };
     } else {
@@ -698,10 +693,7 @@ export async function getProjectStages(ctx: AuthContext, projectId: string) {
     if (ctx.role === "admin" || ctx.role === "super_admin" || ctx.role === "accounts") {
       // Admin: firm-scoped access
     } else if (ctx.role === "team_lead") {
-      where.OR = [
-        { teamLeadId: ctx.userId },
-        { staffMembers: { some: { userId: ctx.userId } } }
-      ];
+      where.OR = leadProjectScope(ctx.userId).OR;
     } else if (ctx.role === "staff") {
       where.staffMembers = { some: { userId: ctx.userId } };
     } else {

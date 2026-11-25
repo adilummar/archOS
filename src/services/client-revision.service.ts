@@ -9,6 +9,7 @@
  * deadlock cycle with approve/submit) → re-check status → status-guarded UPDATE (must hit exactly one row, else 409)
  * → append an event + an ActivityLog row, all in ONE transaction.
  */
+import { leadProjectScope, isLeadOfProject } from "@/lib/lead-scope";
 import type { AuthContext } from "./auth.service";
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { openWorkSessionTx, closeRevisionSessionsTx } from "@/lib/work-session-coordinator";
@@ -525,10 +526,10 @@ export async function getTaskClientRevisions(ctx: AuthContext, taskId: string) {
   return withAuthTx(ctx, async (tx) => {
     const task = await tx.task.findFirst({
       where: { id: taskId, firmId: ctx.firmId },
-      include: { project: { select: { id: true, status: true, teamLeadId: true, staffMembers: { select: { userId: true } } } } },
+      include: { project: { select: { id: true, status: true, teamLeadId: true, staffMembers: { select: { userId: true, status: true } } } } },
     });
     const all = !!task && (READ_ALL_ROLES.includes(ctx.role) ||
-      (ctx.role === "team_lead" && (task.project.teamLeadId === ctx.userId || task.project.staffMembers.some((m) => m.userId === ctx.userId))));
+      (ctx.role === "team_lead" && (isLeadOfProject(task.project, ctx.userId))));
     if (!task || (!all && ctx.role !== "staff")) throw httpError("Task not found", 404);
 
     const serverNow = new Date();
@@ -612,7 +613,7 @@ export async function getMyClientRevisions(ctx: AuthContext) {
 export async function getClientRevisionOverlay(ctx: AuthContext) {
   return withAuthTx(ctx, async (tx) => {
     let scope: Record<string, unknown> = {};
-    if (ctx.role === "team_lead") scope = { task: { project: { OR: [{ teamLeadId: ctx.userId }, { staffMembers: { some: { userId: ctx.userId } } }] } } };
+    if (ctx.role === "team_lead") scope = { task: { project: { OR: leadProjectScope(ctx.userId).OR } } };
     else if (!READ_ALL_ROLES.includes(ctx.role)) scope = { assigneeId: ctx.userId };
     const revs = await tx.taskClientRevision.findMany({
       where: { firmId: ctx.firmId, status: { in: OPEN }, ...scope },

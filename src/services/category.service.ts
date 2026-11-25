@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { leadProjectScope } from "@/lib/lead-scope";
 import { withAuthTx } from "@/lib/db-tx";
 import type { AuthContext } from "./auth.service";
 
@@ -83,12 +84,7 @@ export async function getCategories(
                 ],
               }
             : ctx.role === "team_lead"
-            ? {
-                OR: [
-                  { teamLeadId: ctx.userId },
-                  { staffMembers: { some: { userId: ctx.userId } } },
-                ],
-              }
+            ? leadProjectScope(ctx.userId)
             : {}),
         },
       };

@@ -15,6 +15,7 @@
  *  - D1/D2: Admin self-resolution / self-review is permitted and ALWAYS flagged (isSelfResolution / isSelfReview).
  */
 
+import { leadProjectScope } from "@/lib/lead-scope";
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import type { AuthContext } from "@/services/auth.service";
 import {
@@ -79,7 +80,7 @@ async function firmHasAttendance(tx: AuthTx, firmId: string): Promise<boolean> {
 
 /** Visibility predicate shared with project/task visibility: lead OR member. Review authority is stricter (lead only). */
 function teamLeadViewScope(userId: string): Prisma.ProjectWhereInput {
-  return { OR: [{ teamLeadId: userId }, { staffMembers: { some: { userId } } }] };
+  return { OR: leadProjectScope(userId).OR };
 }
 
 // ─── LIST (read-only) ────────────────────────────────────────────────────────
