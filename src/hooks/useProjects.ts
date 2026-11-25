@@ -198,6 +198,9 @@ export interface StaffProjectStat {
   projectDoneTasks: number;
   mySeconds: number;
   working: boolean;
+  /** held (attended) / scheduled (invited, overdue included); null = the feature is off for the firm */
+  meetings: { held: number; scheduled: number } | null;
+  siteVisits: { held: number; scheduled: number } | null;
 }
 
 /** Per-project numbers of one person (tasks theirs / project, their time). Scoped server-side by role. */

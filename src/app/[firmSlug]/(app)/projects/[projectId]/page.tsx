@@ -10,6 +10,8 @@ import { useAuthStore } from "@/lib/store/auth.store";
 import { useProjectStore } from "@/lib/store/project.store";
 import { useFirmStore } from "@/lib/store/firm.store";
 import { useProjects, useProject, useProjectWorkTime } from "@/hooks/useProjects";
+import { useEventCounts } from "@/hooks/useEvents";
+import { formatHeldScheduled, describeCounts } from "@/lib/event-counts-format";
 import { useStaff } from "@/hooks/useStaff";
 import { useTasks } from "@/hooks/useTasks";
 import { StatusBadge } from "@/components/shared/StatusBadge";
@@ -173,6 +175,11 @@ export default function ProjectDetailPage() {
   const { data: tasks = [] } = useTasks(firm?.id || "", { enabled: Boolean(projectError) });
 
   // Total tracked work time (sum of all task work sessions). Admin / Accounts / Team Lead only; hidden for Staff.
+  // Meeting / site visit totals of THIS project (held and scheduled separately; cancelled not counted; a kind whose flag is off is not shown).
+  // Role scoping lives in the API: staff only get their own projects, Team Leads theirs, Accounts counts only.
+  const { data: counts } = useEventCounts(firm?.id || "", projectId || "");
+  const meetingTotals = formatHeldScheduled(counts?.meetings);
+  const visitTotals = formatHeldScheduled(counts?.siteVisits);
   const canSeeWorkTime = user?.role === "admin" || user?.role === "accounts" || user?.role === "team_lead";
   const { data: workTime } = useProjectWorkTime(firm?.id || "", projectId || "", canSeeWorkTime);
   const formatWorkTime = (secs: number) => {
@@ -592,6 +599,22 @@ export default function ProjectDetailPage() {
             <div className="pw-sub" style={{ marginTop: 6, fontSize: 13 }}>
               Client: {project.clientName || client?.name || "—"} &nbsp;·&nbsp;{" "}
               {project.location || "—"}
+              {meetingTotals && (
+                <>
+                  &nbsp;·&nbsp;
+                  <span data-testid="project-meeting-counts" title={describeCounts(counts?.meetings)!}>
+                    Meetings: <strong style={{ color: "#6FDC95", fontWeight: 600 }}>{meetingTotals}</strong>
+                  </span>
+                </>
+              )}
+              {visitTotals && (
+                <>
+                  &nbsp;·&nbsp;
+                  <span data-testid="project-visit-counts" title={describeCounts(counts?.siteVisits)!}>
+                    Site visits: <strong style={{ color: "#6FDC95", fontWeight: 600 }}>{visitTotals}</strong>
+                  </span>
+                </>
+              )}
               {workTime && (
                 <>
                   &nbsp;·&nbsp;

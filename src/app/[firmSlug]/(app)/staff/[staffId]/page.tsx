@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { projectTasksHref } from "@/lib/project-links";
+import { formatHeldScheduled } from "@/lib/event-counts-format";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useStaffProfile, useUpdateStaff } from "@/hooks/useStaff";
 import { useLeaveMutations } from "@/hooks/useLeave";
@@ -1361,39 +1362,25 @@ export default function StaffDetailPage() {
                       Stage: <span style={{ color: "#CFCAC4" }}>{p.currentStage}</span>
                     </div>
 
-                    {/* 3 Stats Grid */}
-                    <div
-                      className="staff-grid"
-                      style={{
-                        gridTemplateColumns: "1fr 1fr 1fr 1fr",
-                        gap: 8,
-                        borderTop: "1px solid #2B2B2B",
-                        paddingTop: 14,
-                      }}
-                    >
-                      <div>
-                        <div className="staff-mono" style={{ fontSize: 18, fontWeight: 700, color: "#F5F2EB" }} title="This person's tasks / all tasks on the project (cancelled and archived excluded)" data-testid="project-task-counts">
-                          {projectStatsById.get(p.id) ? `${projectStatsById.get(p.id)!.myTasks} / ${projectStatsById.get(p.id)!.projectTasks}` : "—"}
+                    {/* Stats: tasks, time, and the meetings / site visits this person attended (held) or is invited to (scheduled). A kind whose
+                        feature flag is off is not shown at all. */}
+                    {(() => {
+                      const st = projectStatsById.get(p.id);
+                      const cell = (label: string, value: React.ReactNode, testId: string, title?: string) => (
+                        <div data-testid={testId} title={title} style={{ minWidth: 0 }}>
+                          <div className="staff-mono" style={{ fontSize: 15, fontWeight: 700, color: "#F5F2EB" }}>{value}</div>
+                          <div className="staff-label-caps" style={{ color: "#8C877D" }}>{label}</div>
                         </div>
-                        <div className="staff-label-caps" style={{ color: "#8C877D" }}>Tasks (theirs / project)</div>
-                      </div>
-                      <div>
-                        <div className="staff-mono" style={{ fontSize: 18, fontWeight: 700, color: "#8C877D" }} title="Site visits are not stored in the database yet, so there is no real count to show">—</div>
-                        <div className="staff-label-caps" style={{ color: "#8C877D" }}>Site visits</div>
-                        <div style={{ fontSize: 10, color: "#6F6B63" }}>not tracked yet</div>
-                      </div>
-                      <div>
-                        <div className="staff-mono" style={{ fontSize: 18, fontWeight: 700, color: "#9FE8B5" }}>
-                          {projectStatsById.get(p.id) ? formatWorkSeconds(projectStatsById.get(p.id)!.mySeconds) : "—"}
+                      );
+                      return (
+                        <div className="staff-grid" style={{ gridTemplateColumns: "1fr 1fr", gap: 12, borderTop: "1px solid #2B2B2B", paddingTop: 14 }}>
+                          {cell("Tasks (theirs / project)", st ? `${st.myTasks} / ${st.projectTasks}` : "—", "project-task-counts", "This person's tasks / all tasks on the project (cancelled and archived excluded)")}
+                          {cell("Time on project", <span style={{ color: "#9FE8B5" }}>{st ? formatWorkSeconds(st.mySeconds) : "—"}</span>, "project-time")}
+                          {st?.meetings && cell("Meetings", formatHeldScheduled(st.meetings), "project-meeting-counts", "Meetings this person attended (held) or is invited to (scheduled; overdue included). Cancelled are not counted.")}
+                          {st?.siteVisits && cell("Site visits", formatHeldScheduled(st.siteVisits), "project-visit-counts", "Site visits this person attended (held) or is invited to (scheduled; overdue included). Cancelled are not counted.")}
                         </div>
-                        <div className="staff-label-caps" style={{ color: "#8C877D" }}>Time on project</div>
-                      </div>
-                      <div>
-                        <div className="staff-mono" style={{ fontSize: 18, fontWeight: 700, color: "#8C877D" }} title="Meetings are not stored in the database yet, so there is no real count to show">—</div>
-                        <div className="staff-label-caps" style={{ color: "#8C877D" }}>Meetings</div>
-                        <div style={{ fontSize: 10, color: "#6F6B63" }}>not tracked yet</div>
-                      </div>
-                    </div>
+                      );
+                    })()}
 
                     {/* Next Deadline */}
                     {p.nextDeadline && (
