@@ -6,6 +6,7 @@ import { isWorkingDay } from "@/lib/working-days";
 import { embedTaskMeta, extractTaskMeta } from "@/lib/task-meta";
 import { hasOpenClientRevisionTx } from "./client-revision.service";
 import { computeSequenceBlocker } from "@/lib/task-sequence";
+import { staleOpenSessionIds, creditedSeconds } from "./work-time.service";
 import { beginTaskWorkSessionTx, assertNoStaleOrAmbiguousSessionsTx, closeTaskSessionsTx, lockUsersForWorkTx } from "@/lib/work-session-coordinator";
 
 /** Convert "YYYY-MM-DD" strings to a full Date object. Passes through Date objects unchanged. */
@@ -1977,41 +1978,52 @@ export async function getRevisionMetrics(ctx: AuthContext) {
 
 // ─── PROJECT WORK TIME ───────────────────────────────────────────────────────
 /**
- * Total tracked work time of a project: the sum of every task work session of its tasks (the same TaskWorkSession data
- * the per-task history uses). Closed sessions use their stored duration; a still-open session counts up to now.
- * Work on post-completion client revisions is reported separately and included in the total.
+ * Total tracked work time of a project and the per-person breakdown: the sum of every task work session of its tasks (the
+ * same TaskWorkSession data the per-task history uses). Closed sessions use their stored duration; a still-open session counts
+ * up to now, EXCEPT a stale / ambiguous open session, which credits nothing until it is resolved (same rule as the staff
+ * workspace and every other work-time view, via work-time.service). Work on post-completion client revisions is reported
+ * separately and included in the total.
+ * byUser lists everyone who logged time PLUS every current member and the team lead with 0 s, so "who has not worked here" is
+ * visible; its seconds add up to totalSeconds exactly.
  * Authorized: Admin / Accounts, and Team Leads who lead or belong to the project. Staff get 403. Tenant scoped.
  */
 export async function getProjectWorkTime(ctx: AuthContext, projectId: string) {
   return withAuthTx(ctx, async (tx) => {
-    const isAdmin = ctx.role === 'admin' || ctx.role === 'super_admin' || ctx.role === 'accounts';
-    const isLeadRole = ctx.role === 'team_lead';
-    if (!isAdmin && !isLeadRole) throw Object.assign(new Error('Forbidden'), { statusCode: 403 });
+    const isAdmin = ctx.role === "admin" || ctx.role === "super_admin" || ctx.role === "accounts";
+    const isLeadRole = ctx.role === "team_lead";
+    if (!isAdmin && !isLeadRole) throw Object.assign(new Error("Forbidden"), { statusCode: 403 });
 
     const project = await tx.project.findFirst({
       where: { id: projectId, firmId: ctx.firmId },
-      select: { id: true, teamLeadId: true, staffMembers: { select: { userId: true } } },
+      select: { id: true, teamLeadId: true, staffMembers: { select: { userId: true, status: true } } },
     });
-    if (!project) throw Object.assign(new Error('Project not found'), { statusCode: 404 });
+    if (!project) throw Object.assign(new Error("Project not found"), { statusCode: 404 });
     if (isLeadRole && project.teamLeadId !== ctx.userId && !project.staffMembers.some((m: { userId: string }) => m.userId === ctx.userId)) {
-      throw Object.assign(new Error('Project not found'), { statusCode: 404 });
+      throw Object.assign(new Error("Project not found"), { statusCode: 404 });
     }
 
     const sessions = await tx.taskWorkSession.findMany({
       where: { firmId: ctx.firmId, task: { projectId } },
-      select: { taskId: true, userId: true, startedAt: true, endedAt: true, durationSeconds: true, clientRevisionId: true },
+      select: { id: true, firmId: true, taskId: true, userId: true, startedAt: true, endedAt: true, durationSeconds: true, clientRevisionId: true },
     });
+    const staleIds = await staleOpenSessionIds(tx, ctx, sessions);
     const now = Date.now();
     let taskSeconds = 0;
     let revisionSeconds = 0;
     const taskIds = new Set<string>();
     const perUser = new Map<string, number>();
     for (const s of sessions) {
-      const secs = s.endedAt ? s.durationSeconds ?? 0 : Math.max(0, Math.round((now - s.startedAt.getTime()) / 1000));
+      const secs = creditedSeconds(s, staleIds, now);
       if (s.clientRevisionId) revisionSeconds += secs; else taskSeconds += secs;
       taskIds.add(s.taskId);
       perUser.set(s.userId, (perUser.get(s.userId) ?? 0) + secs);
     }
+
+    const memberIds = new Set<string>(project.staffMembers.filter((m: { status: string }) => m.status === "active").map((m: { userId: string }) => m.userId));
+    if (project.teamLeadId) memberIds.add(project.teamLeadId);
+    const everyone = new Set<string>([...perUser.keys(), ...memberIds]);
+    const users: { id: string; name: string }[] = await tx.user.findMany({ where: { id: { in: Array.from(everyone) }, firmId: ctx.firmId }, select: { id: true, name: true } });
+
     return {
       projectId,
       totalSeconds: taskSeconds + revisionSeconds,
@@ -2019,9 +2031,13 @@ export async function getProjectWorkTime(ctx: AuthContext, projectId: string) {
       revisionSeconds,
       sessionCount: sessions.length,
       taskCount: taskIds.size,
-      hasOpenSession: sessions.some((s) => !s.endedAt),
-      byUser: await tx.user.findMany({ where: { id: { in: Array.from(perUser.keys()) }, firmId: ctx.firmId }, select: { id: true, name: true } })
-        .then((us: { id: string; name: string }[]) => us.map((u) => ({ userId: u.id, name: u.name, seconds: perUser.get(u.id) ?? 0 })).sort((a, b) => b.seconds - a.seconds)),
+      // A LIVE timer only: a stale open session is not a running timer.
+      hasOpenSession: sessions.some((s) => !s.endedAt && !staleIds.has(s.id)),
+      // Stale / ambiguous open sessions left out of every number above (they need a declaration or an Admin resolution).
+      ignoredStaleSessions: sessions.filter((s) => !s.endedAt && staleIds.has(s.id)).length,
+      byUser: users
+        .map((u) => ({ userId: u.id, name: u.name, seconds: perUser.get(u.id) ?? 0, isMember: memberIds.has(u.id) }))
+        .sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name)),
       serverNow: new Date(now),
     };
   });

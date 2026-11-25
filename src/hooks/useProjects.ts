@@ -137,7 +137,10 @@ export interface ProjectWorkTime {
   sessionCount: number;
   taskCount: number;
   hasOpenSession: boolean;
-  byUser: { userId: string; name: string; seconds: number }[];
+  /** Everyone who logged time plus every current member and the team lead (0 s); seconds add up to totalSeconds. */
+  byUser: { userId: string; name: string; seconds: number; isMember: boolean }[];
+  /** Stale / ambiguous open timers left out of every number (they need a declaration or an Admin resolution). */
+  ignoredStaleSessions: number;
 }
 
 /** Total tracked work time of a project (Admin / Accounts / Team Lead only; Staff get 403, so the query is disabled). */

@@ -6,7 +6,8 @@ import { AlertCircle, RefreshCw, Clock, Calendar, CheckCircle2 } from "lucide-re
 import { useFirmStore } from "@/lib/store/firm.store";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useTasks } from "@/hooks/useTasks";
-import { useProjectLogs } from "@/hooks/useProjects";
+import { useProjectLogs, useProjectWorkTime, formatWorkSeconds } from "@/hooks/useProjects";
+import { formatTimeShare } from "@/lib/project-time-share";
 import { calculateProjectDuration } from "@/lib/project-duration";
 import { getDateInTimezone } from "@/lib/timezone";
 import { isTaskCompleted } from "@/lib/task-utils";
@@ -158,6 +159,17 @@ export function OverviewTab({ project, tasks: propTasks }: OverviewTabProps) {
       };
     });
   }, [project.staffIds, users, tasks, totalTasks]);
+
+  // Time per person (Admin / Accounts / Team Lead only; Staff never see anyone's time, the API answers 403 so the query is off).
+  const canSeeTime = user?.role === "admin" || user?.role === "accounts" || user?.role === "team_lead";
+  const { data: workTime } = useProjectWorkTime(project.firmId, project.id, canSeeTime);
+  const timeByUser = useMemo(() => new Map((workTime?.byUser ?? []).map((u) => [u.userId, u.seconds])), [workTime]);
+  // Former members / the team lead who logged time but are not in the member list still belong in the breakdown, so it adds up.
+  const extraTimeRows = useMemo(() => {
+    if (!workTime) return [];
+    const listed = new Set(teamWorkload.map((w) => w.member.id));
+    return workTime.byUser.filter((u) => !listed.has(u.userId) && (u.seconds > 0 || u.isMember));
+  }, [workTime, teamWorkload]);
 
   return (
     <div style={{ marginTop: 20, display: "flex", flexDirection: "column", gap: 16 }}>
@@ -707,7 +719,7 @@ export function OverviewTab({ project, tasks: propTasks }: OverviewTabProps) {
 
           {/* Independently scrollable workload list */}
           <div className="pw-card-scroll" style={{ flex: 1, minHeight: 0 }}>
-            {teamWorkload.length === 0 ? (
+            {teamWorkload.length === 0 && !(workTime && extraTimeRows.length > 0) ? (
               <div
                 style={{
                   height: "100%",
@@ -742,12 +754,55 @@ export function OverviewTab({ project, tasks: propTasks }: OverviewTabProps) {
                         <i style={{ width: `${percentage}%` }} />
                       </div>
                     </div>
-                    <span className="pw-sub">{tasksCount} tasks</span>
+                    <div style={{ textAlign: "right", flexShrink: 0 }}>
+                      <span className="pw-sub">{tasksCount} tasks</span>
+                      {workTime && (
+                        <div
+                          data-testid="member-time"
+                          style={{ fontSize: 12, color: (timeByUser.get(member.id) ?? 0) > 0 ? "#9FE8B5" : "#8C8580", marginTop: 2, fontVariantNumeric: "tabular-nums" }}
+                          title="Time this person has spent on the project (share of the project total)"
+                        >
+                          {(timeByUser.get(member.id) ?? 0) > 0 ? `${formatWorkSeconds(timeByUser.get(member.id) ?? 0)} · ${formatTimeShare(timeByUser.get(member.id) ?? 0, workTime.totalSeconds)}` : "—"}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })
             )}
+
+            {/* Former members / the team lead with logged time, so the breakdown always adds up to the project total. */}
+            {workTime && extraTimeRows.map((u) => (
+              <div key={u.userId} className="pw-row">
+                <div className="pw-av">{u.name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase()}</div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ fontSize: 14, color: "#FFFFFF" }}>{u.name}</span>
+                  {!u.isMember && <span className="pw-sub" style={{ marginLeft: 8 }}>no longer on the project</span>}
+                </div>
+                <div style={{ textAlign: "right", flexShrink: 0 }}>
+                  <span className="pw-sub">{tasks.filter((t) => t.assigneeId === u.userId).length} tasks</span>
+                  <div data-testid="member-time" style={{ fontSize: 12, marginTop: 2, color: u.seconds > 0 ? "#9FE8B5" : "#8C8580", fontVariantNumeric: "tabular-nums" }}>
+                    {u.seconds > 0 ? `${formatWorkSeconds(u.seconds)} · ${formatTimeShare(u.seconds, workTime.totalSeconds)}` : "—"}
+                  </div>
+                </div>
+              </div>
+            ))}
           </div>
+
+          {workTime && (
+            <div
+              data-testid="project-time-total"
+              style={{ flexShrink: 0, borderTop: "1px solid #1D1D1D", padding: "10px 18px", display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap", fontSize: 12, color: "#8C8580" }}
+            >
+              <span>Total tracked time</span>
+              <span style={{ color: "#9FE8B5", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{formatWorkSeconds(workTime.totalSeconds)}</span>
+              {workTime.ignoredStaleSessions > 0 && (
+                <span style={{ flexBasis: "100%", color: "#FFC38A" }}>
+                  {workTime.ignoredStaleSessions} stale timer{workTime.ignoredStaleSessions === 1 ? "" : "s"} left running from an earlier day {workTime.ignoredStaleSessions === 1 ? "is" : "are"} not counted until resolved.
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </section>
     </div>

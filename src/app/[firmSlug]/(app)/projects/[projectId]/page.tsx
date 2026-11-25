@@ -597,7 +597,7 @@ export default function ProjectDetailPage() {
                   &nbsp;·&nbsp;
                   <span
                     data-testid="project-total-work-time"
-                    title={`${workTime.byUser?.length ? workTime.byUser.map((u) => `${u.name} ${formatWorkTime(u.seconds)}`).join(" · ") + " — " : ""}${workTime.taskCount} task${workTime.taskCount === 1 ? "" : "s"} · ${workTime.sessionCount} work session${workTime.sessionCount === 1 ? "" : "s"}${workTime.revisionSeconds > 0 ? ` · incl. ${formatWorkTime(workTime.revisionSeconds)} on client revisions` : ""}${workTime.hasOpenSession ? " · a timer is running" : ""}`}
+                    title={`${workTime.byUser?.some((u) => u.seconds > 0) ? workTime.byUser.filter((u) => u.seconds > 0).map((u) => `${u.name} ${formatWorkTime(u.seconds)}`).join(" · ") + " — " : ""}${workTime.taskCount} task${workTime.taskCount === 1 ? "" : "s"} · ${workTime.sessionCount} work session${workTime.sessionCount === 1 ? "" : "s"}${workTime.revisionSeconds > 0 ? ` · incl. ${formatWorkTime(workTime.revisionSeconds)} on client revisions` : ""}${workTime.hasOpenSession ? " · a timer is running" : ""}`}
                   >
                     Total work time: <strong style={{ color: "#6FDC95", fontWeight: 600 }}>{formatWorkTime(workTime.totalSeconds)}</strong>
                   </span>
