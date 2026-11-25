@@ -315,46 +315,6 @@ export default function LoginPage() {
                 {loading ? "Signing in…" : "Sign in"}
               </button>
             </form>
-            
-            {/* Quick Login - DEV ONLY */}
-            <div style={{ marginTop: 32, paddingTop: 24, borderTop: "1px dashed var(--color-border)" }}>
-              <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", marginBottom: 12, textTransform: "uppercase", letterSpacing: "0.05em", textAlign: "center" }}>
-                Quick Login (Dev Only)
-              </p>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                {[
-                  { label: "Admin", email: "adil@coastaldesign.in" },
-                  { label: "Team Lead", email: "priya@coastaldesign.in" },
-                  { label: "Team", email: "rahul@coastaldesign.in" },
-                  { label: "Accounts", email: "sanjay@coastaldesign.in" },
-                ].map((account) => (
-                  <button
-                    key={account.email}
-                    type="button"
-                    disabled={loading}
-                    onClick={() => {
-                      setEmail(account.email);
-                      setPassword("archos@2024");
-                      doLogin(account.email, "archos@2024");
-                    }}
-                    style={{
-                      padding: "8px 12px",
-                      background: "var(--color-bg-input)",
-                      border: "1px solid var(--color-border)",
-                      borderRadius: "var(--radius-sm)",
-                      fontSize: "var(--text-xs)",
-                      color: "var(--color-text-primary)",
-                      cursor: "pointer",
-                      transition: "background var(--duration-fast)",
-                    }}
-                    onMouseOver={(e) => (e.currentTarget.style.background = "var(--color-bg-card-hover)")}
-                    onMouseOut={(e) => (e.currentTarget.style.background = "var(--color-bg-input)")}
-                  >
-                    {account.label}
-                  </button>
-                ))}
-              </div>
-            </div>
           </div>
         </motion.div>
 
