@@ -20,7 +20,8 @@ import {
   addMonths,
 } from "date-fns";
 import { getTimeInTimezone, getDateInTimezone } from "@/lib/timezone";
-import { isTaskInProgress, isTaskCompleted } from "@/lib/task-utils";
+import { isTaskCompleted } from "@/lib/task-utils";
+import { matchesProfileTaskFilter, profileTaskCounts } from "@/lib/staff-task-filters";
 import {
   ChevronLeft,
   ChevronRight,
@@ -295,16 +296,13 @@ export default function StaffDetailPage() {
 
   // Tasks with milestone grouping
   const filteredTasks = useMemo(() => {
+    // "All" is the working list; finished tasks live under "Done" (same convention as the firm Tasks page).
     const now = new Date();
-    return profileTasks.filter((t: any) => {
-      const isOverdue = !isTaskCompleted(t.status) && t.status !== "cancelled" && t.dueDate && parseISO(t.dueDate) < now;
-      if (taskFilter === "all") return true;
-      if (taskFilter === "in_progress") return isTaskInProgress(t.status);
-      if (taskFilter === "overdue") return isOverdue;
-      if (taskFilter === "done") return isTaskCompleted(t.status);
-      return true;
-    });
+    return profileTasks.filter((t: any) => matchesProfileTaskFilter(t, taskFilter, now));
   }, [profileTasks, taskFilter]);
+
+  // Pill counts (same rules as the filter above, computed once).
+  const taskCounts = useMemo(() => profileTaskCounts(profileTasks, new Date()), [profileTasks]);
 
   // Milestone groups for Tasks tab
   const milestoneGroups = useMemo(() => {
@@ -1101,7 +1099,7 @@ export default function StaffDetailPage() {
                   cursor: "pointer",
                 }}
               >
-                All {profileTasks.length}
+                All {taskCounts.all}
               </button>
 
               <button
@@ -1115,7 +1113,7 @@ export default function StaffDetailPage() {
                   cursor: "pointer",
                 }}
               >
-                In progress {profileTasks.filter((t: any) => isTaskInProgress(t.status)).length}
+                In progress {taskCounts.in_progress}
               </button>
 
               <button
@@ -1129,7 +1127,7 @@ export default function StaffDetailPage() {
                   cursor: "pointer",
                 }}
               >
-                Overdue {profileTasks.filter((t: any) => !isTaskCompleted(t.status) && t.status !== "cancelled" && t.dueDate && parseISO(t.dueDate) < new Date()).length}
+                Overdue {taskCounts.overdue}
               </button>
 
               <button
@@ -1143,7 +1141,7 @@ export default function StaffDetailPage() {
                   cursor: "pointer",
                 }}
               >
-                Done {profileTasks.filter((t: any) => isTaskCompleted(t.status)).length}
+                Done {taskCounts.done}
               </button>
             </div>
 
