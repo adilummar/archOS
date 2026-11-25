@@ -79,7 +79,7 @@ export async function getCategories(
           ...(ctx.role === "staff"
             ? {
                 OR: [
-                  { staffMembers: { some: { userId: ctx.userId } } },
+                  { staffMembers: { some: { userId: ctx.userId, status: "active" } } },
                   { teamLeadId: ctx.userId },
                 ],
               }

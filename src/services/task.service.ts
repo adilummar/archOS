@@ -1,5 +1,5 @@
 import type { AuthContext } from "./auth.service";
-import { leadProjectScope, isLeadOfProject } from "@/lib/lead-scope";
+import { leadProjectScope, isLeadOfProject, isActiveMember } from "@/lib/lead-scope";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
@@ -87,7 +87,7 @@ export async function getTasksByProject(ctx: AuthContext, projectId: string) {
     } else if (ctx.role === "team_lead") {
       projectWhere.OR = leadProjectScope(ctx.userId).OR;
     } else if (ctx.role === "staff") {
-      projectWhere.staffMembers = { some: { userId: ctx.userId } };
+      projectWhere.staffMembers = { some: { userId: ctx.userId, status: "active" } };
     } else {
       throw new Error("Project not found");
     }
@@ -807,7 +807,7 @@ export async function getTaskById(ctx: AuthContext, taskId: string) {
     // Role-based scoping
     const isAdmin = ctx.role === "admin" || ctx.role === "super_admin" || ctx.role === "accounts";
     const isLead = ctx.role === "team_lead" && (isLeadOfProject(task.project, ctx.userId));
-    const isStaffMember = ctx.role === "staff" && (task.assigneeId === ctx.userId || task.project.staffMembers.some((sm: any) => sm.userId === ctx.userId));
+    const isStaffMember = ctx.role === "staff" && (task.assigneeId === ctx.userId || isActiveMember(task.project.staffMembers, ctx.userId));
 
     if (!isAdmin && !isLead && !isStaffMember) {
       throw Object.assign(new Error("Task not found"), { statusCode: 404 });
@@ -910,7 +910,7 @@ export async function toggleSubtask(ctx: AuthContext, subtaskId: string, complet
     const isLead = ctx.role === "team_lead" && (isLeadOfProject(subtask.task.project, ctx.userId));
     const isAssignee = subtask.task.assigneeId === ctx.userId;
     // a Team Lead is covered by isLead above (active membership only); an inactive member row must not grant access through this path
-  const isProjectStaff = ctx.role !== "team_lead" && subtask.task.project.staffMembers.some((sm: any) => sm.userId === ctx.userId);
+  const isProjectStaff = ctx.role !== "team_lead" && isActiveMember(subtask.task.project.staffMembers, ctx.userId);
 
     if (!isAdmin && !isLead && !isAssignee && !isProjectStaff) {
       throw Object.assign(new Error("Unauthorized"), { statusCode: 403 });

@@ -358,13 +358,14 @@ export async function switchTask(ctx: AuthContext, data: {
     });
     if (!project) throw Object.assign(new Error('Project not found or not accessible'), { code: 'NOT_FOUND' });
 
+    // Staff need an ACTIVE membership of the project, except for a task that is still assigned to them (checked below):
+    // someone taken off a project keeps working on the tasks that remain theirs.
+    let activeMember = true;
     if (ctx.role === 'staff') {
       const membership = await tx.projectStaff.findFirst({
-        where: { projectId: data.projectId, userId: ctx.userId }
+        where: { projectId: data.projectId, userId: ctx.userId, status: 'active' }
       });
-      if (!membership) {
-        throw Object.assign(new Error('You are not a member of this project'), { code: 'FORBIDDEN' });
-      }
+      activeMember = !!membership;
     }
 
     // Validate Target Task
@@ -373,6 +374,9 @@ export async function switchTask(ctx: AuthContext, data: {
     });
     if (!targetTask) throw Object.assign(new Error('Task not found in this project'), { code: 'NOT_FOUND' });
 
+    if (!activeMember && targetTask.assigneeId !== ctx.userId) {
+      throw Object.assign(new Error('You are not a member of this project'), { code: 'FORBIDDEN' });
+    }
     if (targetTask.assigneeId !== ctx.userId) {
       throw Object.assign(new Error('This task is not assigned to you'), { code: 'FORBIDDEN' });
     }

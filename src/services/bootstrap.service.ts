@@ -30,8 +30,7 @@ export async function getProjectsByFirm(ctx: AuthContext, firmId: string) {
     let where: any = { firmId };
     if (ctx.role !== "admin") {
       where.OR = [
-        ...(ctx.role === "team_lead" ? leadProjectScope(ctx.userId).OR : [{ teamLeadId: ctx.userId }, { staffMembers: { some: { userId: ctx.userId } } }]),
-        { tasks: { some: { assigneeId: ctx.userId } } }
+        ...leadProjectScope(ctx.userId).OR // an assigned task alone does not give the project: the person keeps the task, not the project
       ];
     }
     return tx.project.findMany({
@@ -66,8 +65,7 @@ export async function getProjectWithTasks(ctx: AuthContext, projectId: string) {
     let where: any = { id: projectId, firmId: ctx.firmId };
     if (ctx.role !== "admin") {
       where.OR = [
-        ...(ctx.role === "team_lead" ? leadProjectScope(ctx.userId).OR : [{ teamLeadId: ctx.userId }, { staffMembers: { some: { userId: ctx.userId } } }]),
-        { tasks: { some: { assigneeId: ctx.userId } } }
+        ...leadProjectScope(ctx.userId).OR // an assigned task alone does not give the project: the person keeps the task, not the project
       ];
     }
     return tx.project.findFirst({

@@ -51,7 +51,7 @@ export async function getProjectLogs(ctx: AuthContext, projectId: string, limit 
           : ctx.role === "team_lead"
           ? leadProjectScope(ctx.userId)
           : {
-              staffMembers: { some: { userId: ctx.userId } },
+              staffMembers: { some: { userId: ctx.userId, status: "active" } },
             }),
       },
       select: { id: true },

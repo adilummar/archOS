@@ -61,7 +61,7 @@ export async function getProjects(ctx: AuthContext, firmId: string) {
     if (ctx.role === "team_lead") {
       where.OR = leadProjectScope(ctx.userId).OR;
     } else if (ctx.role === "staff") {
-      where.staffMembers = { some: { userId: ctx.userId } };
+      where.staffMembers = { some: { userId: ctx.userId, status: "active" } };
     }
     return tx.project.findMany({
       where,
@@ -132,7 +132,7 @@ export async function getProject(ctx: AuthContext, projectId: string) {
     } else if (ctx.role === "team_lead") {
       where.OR = leadProjectScope(ctx.userId).OR;
     } else if (ctx.role === "staff") {
-      where.staffMembers = { some: { userId: ctx.userId } };
+      where.staffMembers = { some: { userId: ctx.userId, status: "active" } };
     } else {
       return null;
     }
@@ -695,7 +695,7 @@ export async function getProjectStages(ctx: AuthContext, projectId: string) {
     } else if (ctx.role === "team_lead") {
       where.OR = leadProjectScope(ctx.userId).OR;
     } else if (ctx.role === "staff") {
-      where.staffMembers = { some: { userId: ctx.userId } };
+      where.staffMembers = { some: { userId: ctx.userId, status: "active" } };
     } else {
       return [];
     }
