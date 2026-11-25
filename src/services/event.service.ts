@@ -31,7 +31,8 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export function httpError(message: string, statusCode: number, code?: string) {
-  return Object.assign(new Error(message), { statusCode, ...(code ? { code } : {}) });
+  // safe: the message is written for the user (the API layer must not mask it as a possible database detail)
+  return Object.assign(new Error(message), { statusCode, safe: true, ...(code ? { code } : {}) });
 }
 const nonSpace = (s: string) => s.replace(/\s/g, "").length;
 const isAdminRole = (ctx: AuthContext) => ctx.role === "admin" || ctx.role === "super_admin";

@@ -83,3 +83,41 @@ export function useEventMutations(kind: EventKind) {
     remove: useMutation({ mutationFn: (id: string) => api.delete<{ success: boolean }>(`/api/v1/${base}/${id}`), ...opts }),
   };
 }
+
+// ─── Site reports (a separate record from a site visit; optionally linked to one) ────────────────────────────────────
+export interface SiteReportRecord {
+  id: string; firmId: string; projectId: string; siteVisitId: string | null; date: string;
+  reportedById: string; reportedByName: string | null;
+  weather: string | null; workCompleted: string; mistakesOrIssues: string | null; materialsReceived: string | null; workersPresent: number | null;
+  createdAt: string; canManage: boolean;
+}
+export const reportKeys = {
+  all: ["site-reports"] as const,
+  list: (firmId: string, projectId: string | "all") => ["site-reports", firmId, projectId] as const,
+};
+
+export function useSiteReports(firmId: string, projectId?: string, enabled = true) {
+  return useQuery({
+    queryKey: reportKeys.list(firmId, projectId ?? "all"),
+    queryFn: () => api.get<SiteReportRecord[]>(projectId ? `/api/v1/projects/${projectId}/site-reports` : `/api/v1/site-reports`),
+    enabled: enabled && !!firmId,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+}
+
+export function useSiteReportMutations() {
+  const qc = useQueryClient();
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: reportKeys.all });
+    qc.invalidateQueries({ queryKey: ["event-counts"] });
+    qc.invalidateQueries({ queryKey: ["events"] });
+    qc.invalidateQueries({ queryKey: ["project-logs"] });
+  };
+  const opts = { onSuccess: refresh, onError: refresh };
+  return {
+    create: useMutation({ mutationFn: (v: { projectId: string; data: Record<string, unknown> }) => api.post<SiteReportRecord>(`/api/v1/projects/${v.projectId}/site-reports`, v.data), ...opts }),
+    update: useMutation({ mutationFn: (v: { id: string; data: Record<string, unknown> }) => api.patch<SiteReportRecord>(`/api/v1/site-reports/${v.id}`, v.data), ...opts }),
+    remove: useMutation({ mutationFn: (id: string) => api.delete<{ success: boolean }>(`/api/v1/site-reports/${id}`), ...opts }),
+  };
+}

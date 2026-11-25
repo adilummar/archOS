@@ -1,10 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useAuthStore } from "@/lib/store/auth.store";
-import { useMeetingStore } from "@/lib/store/meeting.store";
-import { useSitereportStore } from "@/lib/store/sitereport.store";
+import { useEvents, useSiteReports, type EventStatus } from "@/hooks/useEvents";
 import { useHolidays } from "@/hooks/useHolidays";
 import { useLeaveRequests } from "@/hooks/useLeave";
 import type { Project, Task } from "@/lib/store/types";
@@ -24,6 +23,11 @@ type NoteType = "issue" | "update";
 interface CalendarEvent {
   type: "t" | "m" | "s" | "l";
   title: string;
+  /** meetings / site visits from the database: identity, time and lifecycle (scheduled / held / cancelled; overdue = scheduled but past) */
+  id?: string;
+  time?: string;
+  status?: EventStatus;
+  overdue?: boolean;
 }
 
 interface SiteNote {
@@ -38,41 +42,6 @@ interface CalendarTabProps {
   tasks?: Task[];
 }
 
-// Authoritative prototype reference events (sample project fidelity)
-const PROTOTYPE_REFERENCE_EVENTS: Array<{ y: number; m: number; d: number; type: "t" | "m" | "s" | "l"; title: string }> = [
-  { y: 2026, m: 8, d: 1, type: "t", title: "Kick-off documents" },
-  { y: 2026, m: 8, d: 15, type: "m", title: "Project kick-off" },
-  { y: 2026, m: 8, d: 22, type: "s", title: "Initial site survey" },
-  { y: 2026, m: 9, d: 2, type: "t", title: "Site survey review" },
-  { y: 2026, m: 9, d: 5, type: "m", title: "Client briefing" },
-  { y: 2026, m: 9, d: 7, type: "l", title: "Leave · Aziz" },
-  { y: 2026, m: 9, d: 8, type: "s", title: "Site visit" },
-  { y: 2026, m: 9, d: 12, type: "m", title: "Design sync" },
-  { y: 2026, m: 9, d: 12, type: "t", title: "Site Analysis" },
-  { y: 2026, m: 9, d: 14, type: "s", title: "Site visit" },
-  { y: 2026, m: 9, d: 15, type: "t", title: "Plan Development" },
-  { y: 2026, m: 9, d: 15, type: "m", title: "Internal review" },
-  { y: 2026, m: 9, d: 19, type: "l", title: "Leave · Team" },
-  { y: 2026, m: 9, d: 21, type: "s", title: "Site visit" },
-  { y: 2026, m: 9, d: 23, type: "t", title: "Task due" },
-  { y: 2026, m: 9, d: 26, type: "m", title: "Team sync" },
-  { y: 2026, m: 9, d: 27, type: "t", title: "Presentation due" },
-  { y: 2026, m: 9, d: 27, type: "m", title: "Client review" },
-  { y: 2026, m: 9, d: 27, type: "s", title: "Site visit" },
-  { y: 2026, m: 9, d: 27, type: "l", title: "Leave · Aziz" },
-  { y: 2026, m: 9, d: 28, type: "t", title: "Revise plans" },
-  { y: 2026, m: 10, d: 3, type: "m", title: "Authority meeting" },
-  { y: 2026, m: 10, d: 10, type: "s", title: "Site visit" },
-  { y: 2026, m: 10, d: 12, type: "t", title: "Schematic start" },
-];
-
-const PROTOTYPE_OFFICE_LEAVE: Record<string, string> = {
-  "2026-12-2": "National Day",
-  "2026-12-02": "National Day",
-  "2026-12-3": "National Day",
-  "2026-12-03": "National Day",
-};
-
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function makeDateKey(y: number, m: number, d: number): string {
@@ -86,10 +55,25 @@ function parseDateKey(key: string): { y: number; m: number; d: number } {
 
 // ─── CalendarTab Component ────────────────────────────────────────────────────
 
+/** Lifecycle chip for a meeting / site visit row: scheduled (overdue flagged), held or cancelled. */
+function statusChip(ev: CalendarEvent, noun: string) {
+  if (ev.status === "held") return <span className="cal-chip cal-c-done">{noun} · held</span>;
+  if (ev.status === "cancelled") return <span className="cal-chip cal-c-od">{noun} · cancelled</span>;
+  if (ev.overdue) return <span className="cal-chip cal-c-od" title="Its date has passed: mark it held or cancel it">{noun} · overdue</span>;
+  return <span className="cal-chip cal-c-up">{noun} · scheduled</span>;
+}
+
 export function CalendarTab({ project, tasks = [] }: CalendarTabProps) {
   const user = useAuthStore((s) => s.user);
-  const meetings = useMeetingStore((s) => s.meetings);
-  const reports = useSitereportStore((s) => s.reports);
+  const firm = useAuthStore((s) => s.firm);
+  const isAccounts = user?.role === "accounts";
+  // Meetings / site visits / site reports come from the database (role-scoped by the API). Accounts see no item details (counts only),
+  // and a kind whose feature flag is off is simply not shown.
+  const meetingsOn = !!firm?.enabledFeatures?.includes("MEETINGS") && !isAccounts;
+  const visitsOn = !!firm?.enabledFeatures?.includes("SITE_REPORTS") && !isAccounts;
+  const { data: meetings = [] } = useEvents("meeting", project.firmId, project.id, meetingsOn);
+  const { data: siteVisits = [] } = useEvents("siteVisit", project.firmId, project.id, visitsOn);
+  const { data: reports = [] } = useSiteReports(project.firmId, project.id, visitsOn);
   const { data: holidaysData } = useHolidays(project.firmId);
   const { data: leavesData } = useLeaveRequests(project.firmId, { status: "approved" });
 
@@ -135,82 +119,34 @@ export function CalendarTab({ project, tasks = [] }: CalendarTabProps) {
   });
 
   const [activeFilter, setActiveFilter] = useState<"all" | EventType>("all");
-  const [noteType, setNoteType] = useState<NoteType>("issue");
-  const [noteText, setNoteText] = useState("");
 
-  // 2. Site Notes State with Local Storage Persistence
-  const storageKey = `archos_calendar_notes_${project.id}`;
-  const [notesMap, setNotesMap] = useState<Record<string, SiteNote[]>>({});
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(storageKey) || localStorage.getItem("an");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Object.keys(parsed).length > 0) {
-          setNotesMap(parsed);
-          return;
-        }
-      }
-    } catch {
-      // ignore JSON parse error
+  // 2. Site notes of a day = the project's real site reports of that day (an issue note when the report lists issues).
+  const notesMap = useMemo(() => {
+    const out: Record<string, SiteNote[]> = {};
+    for (const r of reports) {
+      const parts = r.date.split("-").map(Number);
+      if (parts.length !== 3) continue;
+      const k = makeDateKey(parts[0], parts[1] - 1, parts[2]);
+      const who = (r.reportedByName || "").split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase() || "—";
+      if (!out[k]) out[k] = [];
+      if (r.mistakesOrIssues) out[k].push({ t: "issue", x: r.mistakesOrIssues, w: who, r: 0 });
+      out[k].push({ t: "update", x: r.workCompleted, w: who, r: 0 });
     }
-
-    // Default prototype seed note
-    const defaultSeed: Record<string, SiteNote[]> = {
-      "2026-10-14": [
-        {
-          t: "issue",
-          x: "Boundary wall is offset from the drawing; needs re-measure.",
-          w: "AZ",
-          r: 0,
-        },
-        {
-          t: "update",
-          x: "Excavation marking completed on the north side.",
-          w: "AZ",
-          r: 0,
-        },
-      ],
-    };
-    setNotesMap(defaultSeed);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(defaultSeed));
-    } catch {
-      // ignore localStorage quota error
-    }
-  }, [storageKey]);
-
-  const persistNotes = useCallback(
-    (updated: Record<string, SiteNote[]>) => {
-      setNotesMap(updated);
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(updated));
-      } catch (err) {
-        console.error("Failed to persist calendar notes to localStorage:", err);
-      }
-    },
-    [storageKey]
-  );
+    return out;
+  }, [reports]);
 
   // 3. Build Unified Events Dictionary
   const { eventsByDate, holidaysByDate } = useMemo(() => {
     const events: Record<string, CalendarEvent[]> = {};
-    const holidays: Record<string, string> = { ...PROTOTYPE_OFFICE_LEAVE };
+    const holidays: Record<string, string> = {};
 
     const addEvent = (key: string, ev: CalendarEvent) => {
       if (!events[key]) events[key] = [];
       // Prevent duplicate titles on same date
-      if (!events[key].some((e) => e.type === ev.type && e.title === ev.title)) {
+      if (!events[key].some((e) => (ev.id ? e.id === ev.id : e.type === ev.type && e.title === ev.title && !e.id))) {
         events[key].push(ev);
       }
     };
-
-    // A. Reference prototype sample events
-    PROTOTYPE_REFERENCE_EVENTS.forEach((e) => {
-      const k = makeDateKey(e.y, e.m, e.d);
-      addEvent(k, { type: e.type, title: e.title });
-    });
 
     // B. Live Project Tasks
     tasks.forEach((t) => {
@@ -221,26 +157,16 @@ export function CalendarTab({ project, tasks = [] }: CalendarTabProps) {
       addEvent(k, { type: "t", title: t.title });
     });
 
-    // C. Live Project Meetings
-    const projectMeetings = meetings.filter((m) => m.projectId === project.id);
-    projectMeetings.forEach((m) => {
-      if (!m.date) return;
+    // C. Project meetings from the database (scheduled / held / cancelled)
+    meetings.forEach((m) => {
       const parts = m.date.split("-").map(Number);
-      if (parts.length === 3) {
-        const k = makeDateKey(parts[0], parts[1] - 1, parts[2]);
-        addEvent(k, { type: "m", title: m.title });
-      }
+      if (parts.length === 3) addEvent(makeDateKey(parts[0], parts[1] - 1, parts[2]), { type: "m", title: m.title ?? "Meeting", id: m.id, time: m.time, status: m.status, overdue: m.overdue });
     });
 
-    // D. Live Project Site Reports
-    const projectReports = reports.filter((r) => r.projectId === project.id);
-    projectReports.forEach((r) => {
-      if (!r.date) return;
-      const parts = r.date.split("-").map(Number);
-      if (parts.length === 3) {
-        const k = makeDateKey(parts[0], parts[1] - 1, parts[2]);
-        addEvent(k, { type: "s", title: r.workCompleted || "Site visit" });
-      }
+    // D. Project site visits from the database (a visit is its own record; reports show as the day's site notes)
+    siteVisits.forEach((v) => {
+      const parts = v.date.split("-").map(Number);
+      if (parts.length === 3) addEvent(makeDateKey(parts[0], parts[1] - 1, parts[2]), { type: "s", title: v.purpose ?? "Site visit", id: v.id, time: v.time, status: v.status, overdue: v.overdue });
     });
 
     // E. Live Approved Staff Leaves
@@ -274,7 +200,7 @@ export function CalendarTab({ project, tasks = [] }: CalendarTabProps) {
     }
 
     return { eventsByDate: events, holidaysByDate: holidays };
-  }, [tasks, meetings, reports, leavesData, holidaysData, project.id]);
+  }, [tasks, meetings, siteVisits, leavesData, holidaysData]);
 
   // 4. Calendar Navigation Handlers
   const canGoPrev = currentDate.y * 12 + currentDate.m > startYear * 12 + startMonth;
@@ -332,68 +258,6 @@ export function CalendarTab({ project, tasks = [] }: CalendarTabProps) {
   const handleJumpToStart = () => {
     setCurrentDate({ y: startYear, m: startMonth });
     setSelectedDateKey(makeDateKey(startYear, startMonth, 1));
-  };
-
-  // 5. Site Notes Handlers
-  const handleAddNote = (e: React.FormEvent) => {
-    e.preventDefault();
-    const text = noteText.trim();
-    if (!text) return;
-
-    const userInitials = user?.name
-      ? user.name
-          .split(" ")
-          .map((n) => n[0])
-          .join("")
-          .slice(0, 2)
-          .toUpperCase()
-      : "AZ";
-
-    const currentNotes = notesMap[selectedDateKey] || [];
-    const newNote: SiteNote = {
-      t: noteType,
-      x: text,
-      w: userInitials,
-      r: 0,
-    };
-
-    const updated = {
-      ...notesMap,
-      [selectedDateKey]: [...currentNotes, newNote],
-    };
-
-    persistNotes(updated);
-    setNoteText("");
-  };
-
-  const handleToggleResolve = (index: number) => {
-    const currentNotes = [...(notesMap[selectedDateKey] || [])];
-    if (!currentNotes[index]) return;
-
-    const isResolved = Boolean(currentNotes[index].r);
-    currentNotes[index] = {
-      ...currentNotes[index],
-      r: isResolved ? 0 : 1,
-    };
-
-    persistNotes({
-      ...notesMap,
-      [selectedDateKey]: currentNotes,
-    });
-  };
-
-  const handleDeleteNote = (index: number) => {
-    const currentNotes = [...(notesMap[selectedDateKey] || [])];
-    currentNotes.splice(index, 1);
-
-    const updated = { ...notesMap };
-    if (currentNotes.length > 0) {
-      updated[selectedDateKey] = currentNotes;
-    } else {
-      delete updated[selectedDateKey];
-    }
-
-    persistNotes(updated);
   };
 
   // 6. Day Panel Information for Currently Selected Date
@@ -707,10 +571,10 @@ export function CalendarTab({ project, tasks = [] }: CalendarTabProps) {
                 {groupedEvents.m.map((ev, i) => (
                   <div key={i} className="cal-row">
                     <div className="cal-fx">
-                      <div style={{ color: "#eeeeee" }}>{ev.title}</div>
-                      <div className="cal-sub">{project.name}</div>
+                      <div style={{ color: "#eeeeee", textDecoration: ev.status === "cancelled" ? "line-through" : "none" }}>{ev.title}</div>
+                      <div className="cal-sub">{ev.time ? `${ev.time} · ` : ""}{project.name}</div>
                     </div>
-                    <span className="cal-chip cal-c-up">Meeting</span>
+                    {statusChip(ev, "Meeting")}
                   </div>
                 ))}
               </>
@@ -726,10 +590,10 @@ export function CalendarTab({ project, tasks = [] }: CalendarTabProps) {
                 {groupedEvents.s.map((ev, i) => (
                   <div key={i} className="cal-row">
                     <div className="cal-fx">
-                      <div style={{ color: "#eeeeee" }}>{ev.title}</div>
-                      <div className="cal-sub">{project.name}</div>
+                      <div style={{ color: "#eeeeee", textDecoration: ev.status === "cancelled" ? "line-through" : "none" }}>{ev.title}</div>
+                      <div className="cal-sub">{ev.time ? `${ev.time} · ` : ""}{project.name}</div>
                     </div>
-                    <span className="cal-chip cal-c-prog">Site visit</span>
+                    {statusChip(ev, "Site visit")}
                   </div>
                 ))}
               </>
@@ -781,56 +645,14 @@ export function CalendarTab({ project, tasks = [] }: CalendarTabProps) {
             {/* Header: Title, Date, Type Pills */}
             <div className="cal-hd">
               <div>
-                <div style={{ fontSize: 18, color: "#eeeeee", fontWeight: 400 }}>Site notes</div>
+                <div style={{ fontSize: 18, color: "#eeeeee", fontWeight: 400 }}>Site reports</div>
                 <div className="cal-sub" style={{ marginTop: 2 }}>
                   {selectedDateParts.d} {MONTH_NAMES[selectedDateParts.m].slice(0, 3)}{" "}
                   {selectedDateParts.y} · {project.name}
                 </div>
               </div>
 
-              <div style={{ display: "flex", gap: 8 }}>
-                <button
-                  type="button"
-                  className={`cal-fil ${noteType === "issue" ? "on" : ""}`}
-                  style={{
-                    color: "#ff5a5f",
-                    borderColor: noteType === "issue" ? "#ff5a5f" : "#2a2a2a",
-                    background: noteType === "issue" ? "#2a1213" : "none",
-                  }}
-                  onClick={() => setNoteType("issue")}
-                >
-                  Site issue
-                </button>
-
-                <button
-                  type="button"
-                  className={`cal-fil ${noteType === "update" ? "on" : ""}`}
-                  style={{
-                    color: "#b9a4ff",
-                    borderColor: noteType === "update" ? "#a78bfa" : "#2a2a2a",
-                    background: noteType === "update" ? "#1b1630" : "none",
-                  }}
-                  onClick={() => setNoteType("update")}
-                >
-                  Site update
-                </button>
-              </div>
-            </div>
-
-            {/* Composer */}
-            <form onSubmit={handleAddNote} style={{ padding: "0 18px 14px" }}>
-              <textarea
-                className="cal-in"
-                placeholder="Add a short note for this date…"
-                value={noteText}
-                onChange={(e) => setNoteText(e.target.value)}
-              />
-              <div style={{ textAlign: "right", marginTop: 10 }}>
-                <button type="submit" className="cal-add">
-                  Add note
-                </button>
-              </div>
-            </form>
+                        </div>
 
             {/* Notes List */}
             {selectedDayNotes.map((note, idx) => {
@@ -865,27 +687,12 @@ export function CalendarTab({ project, tasks = [] }: CalendarTabProps) {
                     </div>
                   </div>
 
-                  {isIssue && (
-                    <button
-                      type="button"
-                      className="cal-fil"
-                      onClick={() => handleToggleResolve(idx)}
-                    >
-                      {isResolved ? "Reopen" : "Mark resolved"}
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    className="cal-fil"
-                    onClick={() => handleDeleteNote(idx)}
-                    aria-label="Delete note"
-                  >
-                    ✕
-                  </button>
                 </div>
               );
             })}
+            {selectedDayNotes.length === 0 && (
+              <div style={{ padding: "6px 18px 16px", color: "#8c8c8c", fontSize: 13 }}>No site reports for this date. Add them from the Site Visits tab.</div>
+            )}
           </div>
         </div>
       </div>

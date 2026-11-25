@@ -50,7 +50,9 @@ export function withAuth(
           explicitStatus === 409 ||
           explicitStatus === 422)
       ) {
-        const isDbLeak = /prisma|select|insert|update|delete|table|column|relation|database|stack/i.test(msg);
+        // Errors raised on purpose by a service (httpError with safe: true) carry a user-facing message that may legitimately say
+        // "deleted" / "updated"; only unexpected errors are screened for database details.
+        const isDbLeak = !error.safe && /prisma|select|insert|update|delete|table|column|relation|database|stack/i.test(msg);
         const safeMsg = isDbLeak ? "An application request error occurred" : (msg || "Request error");
         return NextResponse.json({ error: safeMsg }, { status: explicitStatus });
       }

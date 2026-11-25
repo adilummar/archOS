@@ -266,7 +266,11 @@ async function main() {
   const again = await call(reschedulePost, tl.id, "http://x/api", "POST", { date: FUTURE2, time: "09:00" }, { id: created.body.id });
   check(again.status === 422, "an unchanged reschedule: 422");
   check((await call(meetingDelete, tl.id, "http://x/api", "DELETE", undefined, { id: created.body.id })).status === 403, "DELETE by a team lead: 403");
-  check((await call(meetingDelete, admin.id, "http://x/api", "DELETE", undefined, { id: created.body.id })).status === 409, "DELETE of a rescheduled scheduled record: 409 (cancel it instead)");
+  const delRes = await call(meetingDelete, admin.id, "http://x/api", "DELETE", undefined, { id: created.body.id });
+  check(delRes.status === 409, "DELETE of a rescheduled scheduled record: 409 (cancel it instead)");
+  check(/rescheduled.*cancel it instead of deleting it/.test(delRes.body.error), `the user-facing message reaches the client unmasked (got: ${delRes.body.error})`);
+  const staffDel = await call(meetingDelete, s1.id, "http://x/api", "DELETE", undefined, { id: created.body.id });
+  check(staffDel.status === 403 && /only an Admin can permanently delete/.test(staffDel.body.error), "the 403 delete message is unmasked too");
   check((await call(visitsGet, s1.id, "http://x/api/v1/site-visits", "GET")).status === 200, "GET /site-visits as staff: 200 (own projects)");
   check((await call(visitsGet, accounts.id, "http://x/api/v1/site-visits", "GET")).status === 403, "GET /site-visits as accounts: 403");
   // a FRESH firm (the feature flags are cached in-process for 30 s per firm) with the flags off

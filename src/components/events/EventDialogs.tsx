@@ -12,17 +12,17 @@ export const KIND_UI = {
 } as const;
 export const MODE_LABEL: Record<string, string> = { in_person: "In person", phone: "Phone", google_meet: "Google Meet", teams: "Teams" };
 
-const C = { bg: "#141414", card: "#1B1B1B", line: "#2B2B2B", text: "#F5F2EB", muted: "#8C877D", green: "#6FDC95", amber: "#FFC38A", red: "#FF9A8F" };
-const input: React.CSSProperties = { width: "100%", minHeight: 38, padding: "8px 10px", borderRadius: 8, background: "#0F0F0F", color: C.text, border: `1px solid ${C.line}`, fontSize: 13, boxSizing: "border-box" };
-const label: React.CSSProperties = { display: "block", fontSize: 11, letterSpacing: "0.05em", textTransform: "uppercase", color: C.muted, marginBottom: 4 };
-const btn = (primary: boolean, danger = false): React.CSSProperties => ({
+export const C = { blue: "#7DD3FC", bg: "#141414", card: "#1B1B1B", line: "#2B2B2B", text: "#F5F2EB", muted: "#8C877D", green: "#6FDC95", amber: "#FFC38A", red: "#FF9A8F" };
+export const input: React.CSSProperties = { width: "100%", minHeight: 38, padding: "8px 10px", borderRadius: 8, background: "#0F0F0F", color: C.text, border: `1px solid ${C.line}`, fontSize: 13, boxSizing: "border-box" };
+export const label: React.CSSProperties = { display: "block", fontSize: 11, letterSpacing: "0.05em", textTransform: "uppercase", color: C.muted, marginBottom: 4 };
+export const btn = (primary: boolean, danger = false): React.CSSProperties => ({
   minHeight: 38, padding: "0 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
   border: primary ? "0" : `1px solid ${C.line}`, background: primary ? (danger ? C.red : C.green) : "transparent", color: primary ? "#0B0B0B" : C.text,
 });
 
 export interface Person { id: string; name: string }
 
-function Modal({ title, onClose, busy, children, wide }: { title: string; onClose: () => void; busy: boolean; children: React.ReactNode; wide?: boolean }) {
+export function Modal({ title, onClose, busy, children, wide }: { title: string; onClose: () => void; busy: boolean; children: React.ReactNode; wide?: boolean }) {
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) onClose(); };
     window.addEventListener("keydown", h);
@@ -42,7 +42,7 @@ function Modal({ title, onClose, busy, children, wide }: { title: string; onClos
   );
 }
 
-function Footer({ busy, error, onClose, submitLabel, danger, disabled }: { busy: boolean; error: string | null; onClose: () => void; submitLabel: string; danger?: boolean; disabled?: boolean }) {
+export function Footer({ busy, error, onClose, submitLabel, danger, disabled }: { busy: boolean; error: string | null; onClose: () => void; submitLabel: string; danger?: boolean; disabled?: boolean }) {
   return (
     <>
       {error && <div role="alert" style={{ marginTop: 12, padding: "8px 10px", borderRadius: 8, background: "rgba(255,154,143,0.1)", color: C.red, fontSize: 12 }}>{error}</div>}
@@ -57,7 +57,7 @@ function Footer({ busy, error, onClose, submitLabel, danger, disabled }: { busy:
 }
 
 /** Runs an async action with a single in-flight guard and turns a failure into an inline message. */
-function useSubmit(action: () => Promise<unknown>, onDone: () => void) {
+export function useSubmit(action: () => Promise<unknown>, onDone: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = async (e: React.FormEvent) => {

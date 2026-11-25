@@ -27,7 +27,7 @@ function prettyDate(date: string) { try { return format(parseISO(date), "EEE d M
 
 type Dialog = { type: "schedule" } | { type: "edit" | "reschedule" | "cancel" | "held" | "notes" | "delete"; event: EventRecord } | null;
 
-export function EventPanel({ kind, projectId, firmSlug }: { kind: EventKind; projectId?: string; firmSlug: string }) {
+export function EventPanel({ kind, projectId, firmSlug, renderExtra }: { kind: EventKind; projectId?: string; firmSlug: string; renderExtra?: (e: EventRecord) => React.ReactNode }) {
   const ui = KIND_UI[kind];
   const user = useAuthStore((s) => s.user);
   const firm = useAuthStore((s) => s.firm);
@@ -138,7 +138,7 @@ export function EventPanel({ kind, projectId, firmSlug }: { kind: EventKind; pro
       </div>
       {items.length === 0 ? <div style={{ padding: "14px 16px", border: `1px dashed ${C.line}`, borderRadius: 10, fontSize: 12, color: C.muted }}>{emptyText}</div>
         : <div style={{ display: "grid", gap: 8 }}>{items.map((e) => (
-          <EventCard key={e.id} kind={kind} event={e} firmSlug={firmSlug} showProject={!projectId} today={today} isAdmin={isAdmin} open={!!expanded[e.id]}
+          <EventCard key={e.id} kind={kind} event={e} firmSlug={firmSlug} showProject={!projectId} today={today} isAdmin={isAdmin} open={!!expanded[e.id]} renderExtra={renderExtra}
             onToggle={() => setExpanded((x) => ({ ...x, [e.id]: !x[e.id] }))} onAction={(type) => setDialog({ type, event: e })} />
         ))}</div>}
     </section>
@@ -164,7 +164,7 @@ export function EventPanel({ kind, projectId, firmSlug }: { kind: EventKind; pro
             </button>
             {showCancelled && (cancelled.length === 0 ? <div style={{ padding: "14px 16px", border: `1px dashed ${C.line}`, borderRadius: 10, fontSize: 12, color: C.muted }}>No cancelled {ui.one}s.</div>
               : <div style={{ display: "grid", gap: 8 }}>{cancelled.map((e) => (
-                <EventCard key={e.id} kind={kind} event={e} firmSlug={firmSlug} showProject={!projectId} today={today} isAdmin={isAdmin} open={!!expanded[e.id]}
+                <EventCard key={e.id} kind={kind} event={e} firmSlug={firmSlug} showProject={!projectId} today={today} isAdmin={isAdmin} open={!!expanded[e.id]} renderExtra={renderExtra}
                   onToggle={() => setExpanded((x) => ({ ...x, [e.id]: !x[e.id] }))} onAction={(type) => setDialog({ type, event: e })} />))}</div>)}
           </section>
           {rows.length === 0 && <div style={{ marginTop: 12, fontSize: 12, color: C.muted }}>No {ui.one}s match your filters.</div>}
@@ -196,8 +196,8 @@ function CountsRow({ held, scheduled, overdue, cancelled }: { held: number; sche
   );
 }
 
-function EventCard({ kind, event: e, firmSlug, showProject, today, isAdmin, open, onToggle, onAction }: {
-  kind: EventKind; event: EventRecord; firmSlug: string; showProject: boolean; today: string; isAdmin: boolean; open: boolean; onToggle: () => void;
+function EventCard({ kind, event: e, firmSlug, showProject, today, isAdmin, open, onToggle, onAction, renderExtra }: {
+  kind: EventKind; event: EventRecord; firmSlug: string; showProject: boolean; today: string; isAdmin: boolean; open: boolean; onToggle: () => void; renderExtra?: (e: EventRecord) => React.ReactNode;
   onAction: (a: "edit" | "reschedule" | "cancel" | "held" | "notes" | "delete") => void;
 }) {
   const ui = KIND_UI[kind];
@@ -244,6 +244,7 @@ function EventCard({ kind, event: e, firmSlug, showProject, today, isAdmin, open
               <ul style={{ margin: 0, paddingLeft: 16, display: "grid", gap: 3 }}>{e.scheduleChanges.map((c) => (
                 <li key={c.id}>{c.fromDate} {c.fromTime} → {c.toDate} {c.toTime}{c.toDuration !== c.fromDuration ? ` (${c.fromDuration} → ${c.toDuration} min)` : ""} · by {c.changedByName ?? "someone"} on {format(new Date(c.changedAt), "d MMM, HH:mm")}{c.reason ? ` — ${c.reason}` : ""}</li>))}</ul></div>
           )}
+          {renderExtra?.(e)}
           {(e.canManage || canDelete) && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 2 }}>
               {e.canManage && e.status === "scheduled" && (
