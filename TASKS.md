@@ -30,9 +30,14 @@
 - [x] Fixes from review: `?filter=` no longer re-applied on every section switch (synced on param value, render-phase, no effect); `projectNameOf` memoised so the two eslint-disables are gone; `any` casts in tasks/page.tsx replaced by `TaskWithEmbeds`; Kanban now gets ALL projects (on-hold/completed cards had no project name); "Show whole team" also drops `?view=inbox` (it was a no-op there)
 - [x] tsc 0 errors; eslint 0 errors on touched files (8 pre-existing unused-var warnings); browser QA on `cr-demo` (archos_cr_test) as admin / team lead / staff: PASS
 - [x] Re-review 2026-11-24: no eslint-disable left in touched files; hook order OK (all hooks above the isLoading return); router.replace only from click handlers (no URL-sync loop); staff: no section tabs, `?section=` coerced, review-queue / revision-overlay queries disabled; queue APIs confirmed to return `project.id`. Removed the 8 unused imports/vars in tasks/page.tsx (now lint-clean). tsc 0, test_task_grouping 17/17, test_task_workload pass
-- [ ] Browser re-check 2026-11-24 NOT done: the dev server on :3002 (PID 28912, started 2026-11-23) is wedged (`write EPIPE` then "Jest worker encountered 2 child process exceptions"); Next 16 refuses a second `next dev` in the same dir. Restart it, then re-check the three sections, project links → Task tab, Group: Project
+- [x] Browser re-check 2026-11-25 DONE on :3002 / cr-demo (archos_cr_test) as admin, team lead, staff: PASS, no fixes needed. Admin: 3 sections (Workload / Tasks 35 / Approvals 2), project link → `/projects/{id}?tab=tasks` lands on the Task tab, Group: Project (collapsible headers + "Open project tasks"), Kanban cards link too, List/Kanban toggle right-aligned in the status-pill row. Team lead: team-scoped (13 open), Approvals visible. Staff: no section tabs, forged `?section=approvals|workload` coerced to Tasks, no review-queue/revision-overlay/workload API calls (only `client-revisions?scope=mine`). 0 console errors, all /api calls 200. Note: the list is windowed (WindowedList), so only ~17 of 35 rows are in the DOM at once; that is by design.
 - [ ] Kanban grouping by project: NOT built (status columns + per-column paging + dnd; use the Project filter, or build swimlanes as a separate task)
 - [ ] Pre-existing lint errors in projects/[projectId]/page.tsx (`as any`, React Compiler memoization skip at projectTasks) untouched
+
+## RELEASE BATCH (local branch baseline/2026-11-25; baseline commit aa92dbd; nothing pushed or deployed)
+| # | Correction | Commit | Tests / checks run | Migration |
+|---|------------|--------|--------------------|-----------|
+| 0 | Baseline snapshot of all earlier local work (tasks, projects, work sessions, attendance, perf) | aa92dbd | see earlier entries above | yes (includes 20261112/20261113 etc., local only) |
 
 ## TECH DEBT
 - [ ] T1 Reconcile src/lib/store/types.ts with prisma/schema.prisma (task status, priority, new models)
