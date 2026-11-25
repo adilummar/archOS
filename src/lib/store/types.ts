@@ -31,6 +31,7 @@ export interface Firm {
   timezone?: string;
   officeStartTime?: string;
   officeEndTime?: string | null;
+  lateGraceMinutes?: number;
   annualLeaveQuota?: number;
   workweekDays?: number[];
   saturdayPolicy?: string;

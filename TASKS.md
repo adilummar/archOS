@@ -38,6 +38,10 @@
 | # | Correction | Commit | Tests / checks run | Migration |
 |---|------------|--------|--------------------|-----------|
 | 0 | Baseline snapshot of all earlier local work (tasks, projects, work sessions, attendance, perf) | aa92dbd | see earlier entries above | yes (includes 20261112/20261113 etc., local only) |
+| 1 | Docs: Tasks page browser QA pass recorded, batch list started | 5913461 | predeploy-check (tsc ok); browser QA admin/TL/staff | no |
+| 2 | fix(scripts): predeploy-check -Tests works on PowerShell 5.1 (JSON quoting, moduleResolution) | 9456edd | predeploy-check -Tests | no |
+| 3 | fix(attendance): every check-in showed "Late" (swapped args + truthy object); helper now to-the-second with grace + minutesLate | 7f4d67c | tsc; test_late_check_in.ts 38/38 via predeploy-check; browser check pending (done with feature QA) | no |
+| 4 | feat(attendance): persist lateness at check-in + Firm.lateGraceMinutes (Settings, admin only) | (this commit; hash in next row update) | tsc 0; predeploy-check ok; test_lateness.ts 31/31; test_late_check_in.ts 38/38; test_attendance_late_checkin.ts 63/63 (DB, archos_cr_test); regression m1 107/107, m2 17/17, hero 46/46, weekly 7/7. Found+fixed in testing: CHECK constraint passed on NULLs (COALESCE-wrapped), grace null silently became 0 | **migration: yes, local only** `20261125_attendance_late_status` (additive: Firm.lateGraceMinutes + 5 nullable AttendanceSession late* columns + 2 CHECKs; no new table, existing firm_isolation RLS covers them). Applied ONLY to archos_cr_test on 2026-11-25. NOT applied to staging/production: needs a staging DB backup + separate approval first |
 
 ## TECH DEBT
 - [ ] T1 Reconcile src/lib/store/types.ts with prisma/schema.prisma (task status, priority, new models)

@@ -17,6 +17,8 @@ export interface FirmSettingsData {
   timezone: string;
   officeStartTime: string;
   officeEndTime?: string | null;
+  /** Minutes after officeStartTime during which a check-in still counts as on time (0 = no grace). */
+  lateGraceMinutes: number;
   annualLeaveQuota: number;
   workweekDays: number[];
   saturdayPolicy?: string;
@@ -44,6 +46,7 @@ export interface UpdateFirmSettingsInput {
   timezone?: string;
   officeStartTime?: string;
   officeEndTime?: string | null;
+  lateGraceMinutes?: number;
   annualLeaveQuota?: number;
   workweekDays?: number[];
   saturdayPolicy?: string;
@@ -76,6 +79,7 @@ export async function getFirmSettings(ctx: AuthContext): Promise<FirmSettingsDat
         timezone: true,
         officeStartTime: true,
         officeEndTime: true,
+        lateGraceMinutes: true,
         annualLeaveQuota: true,
         workweekDays: true,
         saturdayPolicy: true,
@@ -179,6 +183,15 @@ export async function updateFirmSettings(
       updateData.officeEndTime = time;
     }
 
+    if (data.lateGraceMinutes !== undefined) {
+      const grace = data.lateGraceMinutes as unknown;
+      // Strictly a number: Number(null) / Number("") would silently become 0.
+      if (typeof grace !== "number" || !Number.isInteger(grace) || grace < 0 || grace > 240) {
+        throw new Error("Late grace period must be a whole number of minutes between 0 and 240");
+      }
+      updateData.lateGraceMinutes = grace;
+    }
+
     if (data.timezone !== undefined) {
       updateData.timezone = data.timezone.trim();
     }
@@ -214,6 +227,7 @@ export async function updateFirmSettings(
         timezone: true,
         officeStartTime: true,
         officeEndTime: true,
+        lateGraceMinutes: true,
         annualLeaveQuota: true,
         workweekDays: true,
         saturdayPolicy: true,

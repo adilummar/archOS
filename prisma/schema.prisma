@@ -30,6 +30,8 @@ model Firm {
   timezone         String  @default("Asia/Kolkata")
   officeStartTime  String  @default("09:15")
   officeEndTime    String? @default("18:00")
+  // Minutes after officeStartTime during which a check-in still counts as on time (0 = none). Admin-editable in Settings.
+  lateGraceMinutes Int     @default(0)
   annualLeaveQuota Int     @default(21)
   workweekDays     Int[]   @default([1, 2, 3, 4, 5])
   saturdayPolicy   String  @default("all_off") // all_off, all_working, second_fourth_off, first_third_off
@@ -614,6 +616,13 @@ model AttendanceSession {
   resolutionType      String? // OFFICE_HOURS | LAST_ACTIVITY | CUSTOM
   resolutionNote      String?
   resolvedAt          DateTime?
+  // Lateness of the FIRST check-in of the day, decided once at check-in time and never recomputed (a later change to the
+  // firm's start time / grace does not rewrite history). All null = recorded before this feature (legacy: no late flag).
+  lateStatus              String? // on_time | late | not_applicable
+  lateMinutes             Int? // whole minutes after officeStartTime, rounded up; 0 unless lateStatus = late
+  lateReason              String? // only for not_applicable: weekend | holiday | approved_leave
+  lateOfficeStartTime     String? // snapshot of Firm.officeStartTime used for the decision
+  lateGraceMinutesApplied Int? // snapshot of Firm.lateGraceMinutes used for the decision
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 

@@ -782,6 +782,7 @@ function AttendanceHoursSection() {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({
     officeStartTime: liveFirm?.officeStartTime ?? "09:15",
+    lateGraceMinutes: String(liveFirm?.lateGraceMinutes ?? 0),
     officeEndTime: liveFirm?.officeEndTime ?? "18:00",
     timezone: liveFirm?.timezone ?? "Asia/Kolkata",
     workweekDays: Array.isArray(liveFirm?.workweekDays) && liveFirm.workweekDays.length > 0 ? liveFirm.workweekDays : [1, 2, 3, 4, 5],
@@ -791,6 +792,7 @@ function AttendanceHoursSection() {
     if (liveFirm) {
       setForm({
         officeStartTime: liveFirm.officeStartTime ?? "09:15",
+        lateGraceMinutes: String(liveFirm.lateGraceMinutes ?? 0),
         officeEndTime: liveFirm.officeEndTime ?? "18:00",
         timezone: liveFirm.timezone ?? "Asia/Kolkata",
         workweekDays: Array.isArray(liveFirm.workweekDays) && liveFirm.workweekDays.length > 0 ? liveFirm.workweekDays : [1, 2, 3, 4, 5],
@@ -813,9 +815,15 @@ function AttendanceHoursSection() {
 
   const handleSave = async () => {
     if (!liveFirm) return;
+    const grace = Number(form.lateGraceMinutes.trim() === "" ? NaN : form.lateGraceMinutes);
+    if (!Number.isInteger(grace) || grace < 0 || grace > 240) {
+      toast("Late grace period must be a whole number of minutes between 0 and 240", "error");
+      return;
+    }
     try {
       await updateSettingsMut.mutateAsync({
         officeStartTime: form.officeStartTime,
+        lateGraceMinutes: grace,
         officeEndTime: form.officeEndTime,
         timezone: form.timezone,
         workweekDays: form.workweekDays,
@@ -826,6 +834,7 @@ function AttendanceHoursSection() {
           firm: {
             ...authStore.firm,
             officeStartTime: form.officeStartTime,
+            lateGraceMinutes: grace,
             officeEndTime: form.officeEndTime,
             timezone: form.timezone,
             workweekDays: form.workweekDays,
@@ -843,6 +852,7 @@ function AttendanceHoursSection() {
     if (liveFirm) {
       setForm({
         officeStartTime: liveFirm.officeStartTime ?? "09:15",
+        lateGraceMinutes: String(liveFirm.lateGraceMinutes ?? 0),
         officeEndTime: liveFirm.officeEndTime ?? "18:00",
         timezone: liveFirm.timezone ?? "Asia/Kolkata",
         workweekDays: Array.isArray(liveFirm.workweekDays) && liveFirm.workweekDays.length > 0 ? liveFirm.workweekDays : [1, 2, 3, 4, 5],
@@ -925,6 +935,19 @@ function AttendanceHoursSection() {
             />
             <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: "4px 0 0" }}>
               Expected morning arrival time for punctuality calculations.
+            </p>
+          </div>
+          <div>
+            <FieldLabel>Late Grace Period (minutes)</FieldLabel>
+            <Input
+              type="number"
+              value={form.lateGraceMinutes}
+              onChange={(v) => setForm((p) => ({ ...p, lateGraceMinutes: v }))}
+              disabled={!editing}
+              placeholder="0"
+            />
+            <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: "4px 0 0" }}>
+              A check-in up to this many minutes after the start time still counts as on time (0 = none). Only affects future check-ins.
             </p>
           </div>
           <div>

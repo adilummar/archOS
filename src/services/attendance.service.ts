@@ -5,6 +5,7 @@ import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { getTodayInTimezone, localTimeToUtc } from "@/lib/timezone";
 import { closeUserWorkSessionsTx, beginTaskWorkSessionTx } from "@/lib/work-session-coordinator";
 import { withEffectiveMinutesTx } from "./attendance-correction.service";
+import { computeLateness, type LatenessResult } from "@/lib/lateness";
 
 function minutesBetween(start: Date, end: Date) {
   return Math.max(0, Math.round((end.getTime() - start.getTime()) / 60000));
@@ -16,6 +17,45 @@ async function getFirmTimezone(tx: any, firmId: string): Promise<string> {
     select: { timezone: true }
   });
   return firm?.timezone || "Asia/Kolkata";
+}
+
+/**
+ * Decides lateness for the FIRST check-in of a firm-local day (stored on the AttendanceSession, never recomputed).
+ * Returns null for firms WITHOUT the Attendance feature: they keep the old behaviour (no lateness recorded, and their
+ * No-Attendance declaration flow is untouched).
+ */
+async function computeCheckInLatenessTx(tx: AuthTx, ctx: AuthContext, checkIn: Date, localDate: string): Promise<LatenessResult | null> {
+  const firm = await tx.firm.findUnique({
+    where: { id: ctx.firmId },
+    select: {
+      enabledFeatures: true, timezone: true, officeStartTime: true, lateGraceMinutes: true,
+      workweekDays: true, saturdayPolicy: true,
+    },
+  });
+  if (!firm || !(firm.enabledFeatures ?? []).includes("ATTENDANCE")) return null;
+
+  const [holidays, leave] = await Promise.all([
+    tx.firmHoliday.findMany({ where: { firmId: ctx.firmId }, select: { date: true, name: true, isRecurring: true } }),
+    tx.leaveRequest.findFirst({
+      where: { firmId: ctx.firmId, userId: ctx.userId, status: "approved", startDate: { lte: localDate }, endDate: { gte: localDate } },
+      select: { id: true },
+    }),
+  ]);
+
+  return computeLateness({
+    checkIn,
+    localDate,
+    timeZone: firm.timezone || "Asia/Kolkata",
+    officeStartTime: firm.officeStartTime || "09:15",
+    graceMinutes: firm.lateGraceMinutes ?? 0,
+    calendar: {
+      workweekDays: firm.workweekDays?.length ? firm.workweekDays : [1, 2, 3, 4, 5],
+      saturdayPolicy: firm.saturdayPolicy || "all_off",
+      timezone: firm.timezone || "Asia/Kolkata",
+      holidays: holidays.map((h: any) => ({ date: h.date, name: h.name, isRecurring: Boolean(h.isRecurring) })),
+    },
+    hasApprovedLeave: Boolean(leave),
+  });
 }
 
 /**
@@ -181,7 +221,9 @@ export async function checkIn(ctx: AuthContext, data?: {
         }
       });
     } else {
-      // Create first daily session
+      // Create first daily session. Lateness is decided ONCE here (first check-in of the day) and stored with a snapshot
+      // of the start time / grace used; same-day returns (interim departure) never touch it.
+      const lateness = await computeCheckInLatenessTx(tx, ctx, now, today);
       session = await tx.attendanceSession.create({
         data: {
           userId: ctx.userId,
@@ -190,7 +232,8 @@ export async function checkIn(ctx: AuthContext, data?: {
           status: 'working',
           currentProjectId: validProjectId,
           currentTaskId: validTaskId,
-          checkInTime: now
+          checkInTime: now,
+          ...(lateness ?? {})
         }
       });
     }
