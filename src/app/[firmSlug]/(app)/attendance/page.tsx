@@ -185,7 +185,7 @@ export default function AttendancePage() {
         const checkInInfo = getTimeInTimezone(sess.checkInTime, firmTimezone);
         inTime = checkInInfo.formatted;
 
-        const isLate = isCheckInLate(sess.checkInTime, firmOfficeStartTime, firmTimezone);
+        const isLate = isCheckInLate(sess.checkInTime, firmTimezone, firmOfficeStartTime).isLate;
         status = isLate ? "late" : "present";
 
         if (sess.checkOutTime) {

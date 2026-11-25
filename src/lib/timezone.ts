@@ -63,31 +63,63 @@ export function getTimeInTimezone(dateInput: Date | string, timeZone = "Asia/Kol
   }
 }
 
+/** Local seconds since midnight of a timestamp in the given IANA timezone (null when the input or timezone is invalid). */
+export function getSecondsOfDayInTimezone(dateInput: Date | string, timeZone = "Asia/Kolkata"): number | null {
+  const date = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  if (isNaN(date.getTime())) return null;
+  try {
+    const parts = getCachedDtf("secOfDay", "en-GB", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(date);
+    let h = 0, m = 0, s = 0;
+    for (const part of parts) {
+      if (part.type === "hour") h = parseInt(part.value, 10) % 24;
+      if (part.type === "minute") m = parseInt(part.value, 10);
+      if (part.type === "second") s = parseInt(part.value, 10);
+    }
+    return h * 3600 + m * 60 + s;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Determines whether a check-in timestamp is classified as "late" according to
- * the firm's configured timezone and office start time threshold.
+ * Determines whether a check-in timestamp is classified as "late" in the firm's timezone.
  *
- * Example: officeStartTime = "09:15"
- * - Check-in at 09:15:00 in firm's timezone => NOT late (on time)
- * - Check-in at 09:15:59 / 09:16:00 in firm's timezone => LATE
+ * Late means strictly AFTER officeStartTime + graceMinutes, compared to the second.
+ * Example: officeStartTime = "09:15", graceMinutes = 0
+ * - 09:15:00 in the firm's timezone => NOT late (on time)
+ * - 09:15:01 => LATE
+ * `minutesLate` is measured from officeStartTime (not from the end of the grace window), rounded up; 0 when not late.
+ *
+ * Argument order is (checkInTime, timeZone, officeStartTime, graceMinutes). NOTE the result is an OBJECT: read `.isLate`.
  */
 export function isCheckInLate(
   checkInTime: Date | string,
   timeZone = "Asia/Kolkata",
-  officeStartTime = "09:15"
-): { isLate: boolean; checkInFormatted: string; threshold: string } {
-  const { hours, minutes, formatted } = getTimeInTimezone(checkInTime, timeZone);
-  if (formatted === "—") {
-    return { isLate: false, checkInFormatted: "—", threshold: officeStartTime };
+  officeStartTime = "09:15",
+  graceMinutes = 0
+): { isLate: boolean; minutesLate: number; checkInFormatted: string; threshold: string } {
+  const { formatted } = getTimeInTimezone(checkInTime, timeZone);
+  const threshold = officeStartTime || "09:15";
+  const secondsOfDay = getSecondsOfDayInTimezone(checkInTime, timeZone);
+  if (formatted === "—" || secondsOfDay === null) {
+    return { isLate: false, minutesLate: 0, checkInFormatted: "—", threshold };
   }
 
-  const [threshH = 9, threshM = 15] = (officeStartTime || "09:15").split(":").map(Number);
-
-  const isLate = hours > threshH || (hours === threshH && minutes > threshM);
+  const [threshH = 9, threshM = 15] = threshold.split(":").map(Number);
+  const startSeconds = threshH * 3600 + threshM * 60;
+  const grace = Math.max(0, Math.floor(Number.isFinite(graceMinutes) ? graceMinutes : 0));
+  const isLate = secondsOfDay > startSeconds + grace * 60;
   return {
     isLate,
+    minutesLate: isLate ? Math.ceil((secondsOfDay - startSeconds) / 60) : 0,
     checkInFormatted: formatted,
-    threshold: officeStartTime || "09:15"
+    threshold,
   };
 }
 

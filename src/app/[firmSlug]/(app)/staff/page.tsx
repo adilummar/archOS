@@ -94,7 +94,7 @@ export default function StaffPage() {
         const timeInfo = getTimeInTimezone(session.checkInTime, firmTimezone);
         checkInTimeFormatted = timeInfo.formatted;
 
-        const late = isCheckInLate(session.checkInTime, firmOfficeStartTime, firmTimezone);
+        const late = isCheckInLate(session.checkInTime, firmTimezone, firmOfficeStartTime).isLate;
         if (late) {
           status = "late";
           statusLabel = `Late ${timeInfo.formatted}`;
