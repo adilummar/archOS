@@ -47,7 +47,10 @@ if ($changed.Count -gt 0) {
     }
 }
 
-foreach ($t in $Tests) { Step "test $t" { npx ts-node --compiler-options '{"module":"CommonJS"}' $t } }
+# Windows PowerShell 5.1 strips bare double quotes when passing args to native exes, so the JSON needs \" escapes.
+# moduleResolution=node: tsconfig uses "bundler", which ts-node refuses together with module=CommonJS (TS5095).
+$tsNodeOpts = '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}'
+foreach ($t in $Tests) { Step "test $t" { npx ts-node --compiler-options $tsNodeOpts $t } }
 if ($Build) { Step "next build" { npm run build } }
 
 Write-Host "`n--- SUMMARY ---"
