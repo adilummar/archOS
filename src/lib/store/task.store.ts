@@ -6,6 +6,7 @@ import { useActivityStore } from "./activity.store";
 import { useNotificationStore } from "./notification.store";
 import { useFirmStore } from "./firm.store";
 import { uid, nowIso } from "./uid";
+import { isTaskCompleted } from "../task-utils";
 
 export type NewTask = Omit<
   Task,
@@ -176,7 +177,7 @@ export const useTaskStore = create<TaskState>()(
       const existing = get().tasks.find((t) => t.id === taskId);
       set((state) => {
         const t = state.tasks.find((x) => x.id === taskId);
-        const s = t?.subtasks.find((y) => y.id === subtaskId);
+        const s = t?.subtasks?.find((y) => y.id === subtaskId);
         if (s) {
           s.completed = !s.completed;
           s.completedAt = s.completed ? nowIso() : undefined;
@@ -200,6 +201,7 @@ export const useTaskStore = create<TaskState>()(
       set((state) => {
         const t = state.tasks.find((x) => x.id === taskId);
         if (t) {
+          if (!t.subtasks) t.subtasks = [];
           t.subtasks.push({
             id: uid(),
             title: subtask.title,
@@ -300,7 +302,7 @@ export const projectCompletion = (
   const projectTasks = tasks.filter((t) => t.projectId === projectId);
   if (projectTasks.length === 0) return 0;
   const closed = projectTasks.filter(
-    (t) => t.status === "done" || t.status === "approved"
+    (t) => isTaskCompleted(t.status)
   ).length;
   return Math.round((closed / projectTasks.length) * 100);
 };

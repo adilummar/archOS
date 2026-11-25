@@ -1,16 +1,11 @@
 import type { Metadata } from "next";
-import { Archivo, Inter, JetBrains_Mono } from "next/font/google";
+import { Poppins, JetBrains_Mono } from "next/font/google";
 import "../styles/globals.css";
 
-const archivo = Archivo({
-  variable: "--font-display",
+const poppins = Poppins({
+  variable: "--font-sans",
   subsets: ["latin"],
-  display: "swap",
-});
-
-const inter = Inter({
-  variable: "--font-body",
-  subsets: ["latin"],
+  weight: ["300", "400", "500", "600"],
   display: "swap",
 });
 
@@ -21,8 +16,8 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "ArchStudio",
-  description: "SaaS firm management platform for architecture practices",
+  title: "Arch OS",
+  description: "Architectural Practice OS — Dark Obsidian Workspace",
 };
 
 import { SyncTabs } from "@/components/shared/SyncTabs";
@@ -36,15 +31,14 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${archivo.variable} ${inter.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      className={`${poppins.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">
+      <body className="min-h-full flex flex-col font-sans">
         <QueryProvider>
-        {children}
-        <SyncTabs />
-      </QueryProvider>
+          {children}
+          <SyncTabs />
+        </QueryProvider>
       </body>
     </html>
   );
 }
-

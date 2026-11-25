@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { platformPrisma } from "@/lib/platform-db";
+import { invalidateFirmCaches } from "@/lib/tenant-cache";
 import { getPlatformSession } from "@/lib/session";
 import bcrypt from "bcryptjs";
 
@@ -106,10 +107,12 @@ export const PlatformService = {
 
   async updateFirm(id: string, data: any) {
     // Feature entitlements are now managed independently from planType
-    return platformPrisma.firm.update({
+    const updated = await platformPrisma.firm.update({
       where: { id },
       data
     });
+    invalidateFirmCaches(id);
+    return updated;
   },
 
   async updateFirmFeatures(id: string, enabledFeatures: string[], adminId: string) {
@@ -123,6 +126,8 @@ export const PlatformService = {
       where: { id },
       data: { enabledFeatures }
     });
+
+    invalidateFirmCaches(id);
 
     await platformPrisma.activityLog.create({
       data: {
@@ -139,10 +144,18 @@ export const PlatformService = {
   },
 
   async deleteFirm(id: string) {
-    // Note: Depends on onDelete: Cascade for related records in Prisma schema
-    return platformPrisma.firm.delete({
-      where: { id }
-    });
+    // Tenant offboarding is the ONLY path that may purge work-session history (task/revision FKs are RESTRICT and the
+    // history tables are append-only). The purge flag is transaction-local and is honoured by the guard triggers only
+    // for the platform role (migration 20261118_work_session_guards). Other related records rely on onDelete: Cascade.
+    const deleted = await platformPrisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SET LOCAL archos.tenant_purge = 'on'`);
+      await tx.$executeRaw`DELETE FROM "TaskWorkSessionAdjustment" WHERE "firmId" = ${id}`;
+      await tx.$executeRaw`DELETE FROM "TaskWorkSessionDeclaration" WHERE "firmId" = ${id}`;
+      await tx.$executeRaw`DELETE FROM "TaskWorkSession" WHERE "firmId" = ${id}`;
+      return tx.firm.delete({ where: { id } });
+    }, { timeout: 60000 });
+    invalidateFirmCaches(id);
+    return deleted;
   },
 
   async getFirm(id: string) {
@@ -157,9 +170,11 @@ export const PlatformService = {
   },
 
   async setFirmStatus(id: string, status: "ACTIVE" | "SUSPENDED") {
-    return platformPrisma.firm.update({
+    const updated = await platformPrisma.firm.update({
       where: { id },
       data: { status }
     });
+    invalidateFirmCaches(id);
+    return updated;
   }
 };

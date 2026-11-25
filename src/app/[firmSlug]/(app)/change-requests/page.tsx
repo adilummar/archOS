@@ -6,7 +6,7 @@
  * Staff: read-only view.
  */
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { format, isPast, parseISO } from "date-fns";
 import {
@@ -327,20 +327,17 @@ export default function ChangeRequestsPage() {
   const params = useParams<{ firmSlug: string }>();
   const router = useRouter();
 
-  const { fileRequests, fulfill, reject } = useRequestStore();
-  const { user, firm } = useAuthStore();
-  const { projects } = useProjectStore();
-  const { users } = useFirmStore();
+  const fileRequests = useRequestStore((s) => s.fileRequests);
+  const fulfill = useRequestStore((s) => s.fulfill);
+  const reject = useRequestStore((s) => s.reject);
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const projects = useProjectStore((s) => s.projects);
+  const users = useFirmStore((s) => s.users);
 
-  const [loading, setLoading] = useState(true);
+  const [loading] = useState(false); // fake 1.2s skeleton removed (perf audit F-01)
   const [activeTab, setActiveTab] = useState<TabFilter>("all");
   const [rejectingId, setRejectingId] = useState<string | null>(null);
-
-  // 1.2s skeleton
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
 
   const firmRequests = useMemo<FileRequest[]>(() => {
     if (!firm) return [];

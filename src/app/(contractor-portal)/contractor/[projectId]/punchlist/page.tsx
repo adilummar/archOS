@@ -14,9 +14,10 @@ export default function ContractorPunchListPage() {
   const params = useParams<{ projectId: string }>();
   const projectId = params?.projectId;
 
-  const { items, resolveByContractor } = usePunchlistStore();
-  const { projects } = useProjectStore();
-  const { portalSession } = useAuthStore();
+  const items = usePunchlistStore((s) => s.items);
+  const resolveByContractor = usePunchlistStore((s) => s.resolveByContractor);
+  const projects = useProjectStore((s) => s.projects);
+  const portalSession = useAuthStore((s) => s.portalSession);
 
   const [resolvingItemId, setResolvingItemId] = useState<string | null>(null);
   const [resolutionNote, setResolutionNote] = useState("");

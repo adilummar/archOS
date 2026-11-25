@@ -37,9 +37,9 @@ interface Props {
 }
 
 export function FilesTab({ project }: Props) {
-  const { files } = useFileStore();
-  const { users } = useFirmStore();
-  const { user } = useAuthStore();
+  const files = useFileStore((s) => s.files);
+  const users = useFirmStore((s) => s.users);
+  const user = useAuthStore((s) => s.user);
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);

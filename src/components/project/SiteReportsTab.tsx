@@ -4,7 +4,7 @@
  * List daily site reports; add new report form.
  */
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { format, parseISO } from "date-fns";
 import { ClipboardList, Plus, Sun, Cloud, CloudRain, X } from "lucide-react";
 import { useSitereportStore } from "../../lib/store/sitereport.store";
@@ -177,8 +177,9 @@ function AddReportForm({
   project: Project;
   onClose: () => void;
 }) {
-  const { add } = useSitereportStore();
-  const { user, firm } = useAuthStore();
+  const add = useSitereportStore((s) => s.add);
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [weather, setWeather] = useState("Sunny");
   const [workCompleted, setWorkCompleted] = useState("");
@@ -380,16 +381,11 @@ function AddReportForm({
 }
 
 export function SiteReportsTab({ project }: { project: Project }) {
-  const { reports } = useSitereportStore();
-  const { user } = useAuthStore();
-  const { users } = useFirmStore();
-  const [loading, setLoading] = useState(true);
+  const reports = useSitereportStore((s) => s.reports);
+  const user = useAuthStore((s) => s.user);
+  const users = useFirmStore((s) => s.users);
+  const [loading] = useState(false); // fake 1.2s skeleton removed (perf audit F-01)
   const [showForm, setShowForm] = useState(false);
-
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
 
   const projectReports = reports
     .filter((r) => r.projectId === project.id)

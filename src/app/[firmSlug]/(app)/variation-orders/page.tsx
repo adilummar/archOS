@@ -6,7 +6,7 @@
  * Actions (admin/lead): Send to Client, Client Approved, Client Rejected
  */
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { format, parseISO } from "date-fns";
 import {
@@ -825,19 +825,15 @@ const TABS: { value: TabFilter; label: string }[] = [
 export default function VariationOrdersPage() {
   const params = useParams<{ firmSlug: string }>();
   const router = useRouter();
-  const { user, firm } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
   const { variationOrders, sendToClient, clientApprove, clientReject } =
     useVoStore();
-  const { projects } = useProjectStore();
+  const projects = useProjectStore((s) => s.projects);
 
-  const [ready, setReady] = useState(false);
+  const [ready] = useState(true); // fake 1.2s skeleton removed (perf audit F-01)
   const [activeTab, setActiveTab] = useState<TabFilter>("all");
   const [rejectTarget, setRejectTarget] = useState<VariationOrder | null>(null);
-
-  useEffect(() => {
-    const t = setTimeout(() => setReady(true), 1200);
-    return () => clearTimeout(t);
-  }, []);
 
   const canAct =
     user?.role === "admin" || user?.role === "team_lead";

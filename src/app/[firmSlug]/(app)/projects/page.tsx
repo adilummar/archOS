@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from "react";
-import { useRouter, useParams } from "next/navigation";
+import { useRouter, useParams, useSearchParams } from "next/navigation";
 import { format, differenceInDays, parseISO } from "date-fns";
 import {
+  Ban,
   LayoutGrid,
   List,
   Search,
@@ -17,17 +18,35 @@ import {
 import { useProjectStore } from "@/lib/store/project.store";
 import { useProjects, useDeleteProject } from "@/hooks/useProjects";
 import { useTasks } from "@/hooks/useTasks";
-import { useTaskStore, projectCompletion } from "@/lib/store/task.store";
+import { useTaskStore } from "@/lib/store/task.store";
 import { useFirmStore } from "@/lib/store/firm.store";
 import { useAuthStore } from "@/lib/store/auth.store";
+import { useCategories } from "@/hooks/useCategories";
+import { useStaff } from "@/hooks/useStaff";
 import { StatusBadge } from "@/components/shared/StatusBadge";
-import { AvatarGroup } from "@/components/shared/Avatar";
-import { NewProjectDrawer } from "@/components/project/NewProjectDrawer";
-import { EditProjectDrawer } from "@/components/project/EditProjectDrawer";
-import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { AvatarGroup, getInitials, type AvatarItem } from "@/components/shared/Avatar";
+import dynamic from "next/dynamic";
+import { useEverTrue } from "@/lib/use-ever-true";
+import { isTaskCompleted } from "@/lib/task-utils";
 import type { Project } from "@/lib/store/types";
 
-type SortOption = "name" | "deadline_asc" | "deadline_desc" | "value_asc" | "value_desc" | "progress";
+
+// Drawers are code-split and mounted on first use (perf audit F-08).
+const NewProjectDrawer = dynamic(() => import("@/components/project/NewProjectDrawer").then((m) => m.NewProjectDrawer), { ssr: false });
+const EditProjectDrawer = dynamic(() => import("@/components/project/EditProjectDrawer").then((m) => m.EditProjectDrawer), { ssr: false });
+
+export type SortOption =
+  | "new_to_old"
+  | "old_to_new"
+  | "name"
+  | "deadline_asc"
+  | "deadline_desc"
+  | "value_asc"
+  | "value_desc"
+  | "progress";
+
+export type StatusFilter = "all" | "active" | "on_hold" | "completed" | "cancelled";
+
 
 function formatLakhs(value?: number) {
   if (value == null || isNaN(value)) return "₹0.0 L";
@@ -48,59 +67,184 @@ export default function ProjectsPage() {
   const params = useParams<{ firmSlug: string }>();
   const firmSlug = params?.firmSlug ?? "demo";
 
-  const { user, firm } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
   const { data: tasks = [] } = useTasks(firm?.id || "");
-  const { projects: uiProjects } = useProjectStore();
+  const uiProjects = useProjectStore((s) => s.projects);
   const { data: projects = [], isLoading, error } = useProjects(firm?.id || "");
+  const { data: categories = [] } = useCategories(firm?.id || "", { includeInactive: true, hasProjects: true });
+  const { data: staffList = [] } = useStaff(firm?.id || "");
   const deleteProjectMut = useDeleteProject(firm?.id || "");
   const deleteProject = (id: string) => deleteProjectMut.mutateAsync(id);
-  const { users } = useFirmStore();
+  const users = useFirmStore((s) => s.users);
   
   const isAdmin = user?.role === "admin" || user?.role === "team_lead";
 
-  const [loading, setLoading] = useState(true);
+  // Skeleton only while the projects query is genuinely loading (perf audit F-01: removed fixed 1s delay).
+  const loading = isLoading;
   const [view, setView] = useState<"grid" | "list">("grid");
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search, 300);
-  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "on_hold" | "completed">("all");
-  const [sortOption, setSortOption] = useState<SortOption>("name");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [sortOption, setSortOption] = useState<SortOption>("new_to_old");
   const [newProjectOpen, setNewProjectOpen] = useState(false);
-
-  // Edit & delete state
-  const [editProject, setEditProject] = useState<Project | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
+  const canCreateProject = user?.role === "admin" || user?.role === "team_lead";
+  const searchParams = useSearchParams();
 
   useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 1000);
-    return () => clearTimeout(t);
-  }, []);
+    // Direct URL (?new=1) must not open project creation for roles that cannot create projects (the server returns 403 as well).
+    if (canCreateProject && (searchParams?.get("new") === "1" || searchParams?.get("new") === "true")) {
+      setNewProjectOpen(true);
+    }
+  }, [searchParams, canCreateProject]);
 
+  // Edit project state
+  const [editProject, setEditProject] = useState<Project | null>(null);
+  const newProjectEverOpen = useEverTrue(newProjectOpen);
+  const editProjectEverOpen = useEverTrue(editProject !== null);
+
+  // Eligible projects for the current user and firm
+  const eligibleProjects = useMemo(() => {
+    if (!firm || !user) return [];
+    let base = projects.filter((p) => p.firmId === firm.id);
+    if (user.role === "staff") {
+      base = base.filter((p) => p.staffIds.includes(user.id) || p.teamLeadId === user.id);
+    }
+    return base;
+  }, [projects, firm, user]);
+
+  // Dynamic category filter options: only categories with >= 1 project in eligible dataset
+  const availableCategories = useMemo(() => {
+    const usedIds = new Set<string>();
+    const usedNames = new Set<string>();
+
+    for (const p of eligibleProjects) {
+      if (p.categoryId) usedIds.add(p.categoryId);
+      if (p.category?.id) usedIds.add(p.category.id);
+      if (p.category?.name) usedNames.add(p.category.name.toLowerCase());
+    }
+
+    if (usedIds.size === 0 && usedNames.size === 0) {
+      return [];
+    }
+
+    const map = new Map<string, { id: string; name: string }>();
+
+    for (const c of categories) {
+      if (usedIds.has(c.id) || usedNames.has(c.name.toLowerCase())) {
+        map.set(c.id, { id: c.id, name: c.name });
+      }
+    }
+
+    for (const p of eligibleProjects) {
+      if (p.category && !map.has(p.category.id)) {
+        map.set(p.category.id, { id: p.category.id, name: p.category.name });
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [eligibleProjects, categories]);
+
+  // Gracefully reset categoryFilter to 'all' if selected category is no longer used by any eligible projects
+  useEffect(() => {
+    if (categoryFilter !== "all") {
+      const isStillAvailable = availableCategories.some(
+        (c) => c.id === categoryFilter || c.name === categoryFilter
+      );
+      if (!isStillAvailable) {
+        setCategoryFilter("all");
+      }
+    }
+  }, [categoryFilter, availableCategories]);
+
+  // One O(tasks) pass instead of per-card (and per-sort-comparison) task.filter() calls. Same maths as projectCompletion().
+  const taskStatsByProject = useMemo(() => {
+    const stats = new Map<string, { total: number; closed: number; progress: number }>();
+    for (const t of tasks) {
+      let st = stats.get(t.projectId);
+      if (!st) {
+        st = { total: 0, closed: 0, progress: 0 };
+        stats.set(t.projectId, st);
+      }
+      st.total++;
+      if (isTaskCompleted(t.status)) st.closed++;
+    }
+    stats.forEach((st) => {
+      st.progress = st.total === 0 ? 0 : Math.round((st.closed / st.total) * 100);
+    });
+    return stats;
+  }, [tasks]);
+  const getProgress = (projectId: string) => taskStatsByProject.get(projectId)?.progress ?? 0;
+
+  // 1. Filter eligible projects by non-status filters (Category / Project Type, Search Query)
+  const baseFilteredProjects = useMemo(() => {
+    if (!firm || !user) return [];
+
+    let result = eligibleProjects;
+
+    if (categoryFilter !== "all") {
+      result = result.filter(
+        (p) =>
+          p.categoryId === categoryFilter ||
+          p.category?.id === categoryFilter ||
+          p.category?.name === categoryFilter
+      );
+    }
+
+    if (debouncedSearch) {
+      const q = debouncedSearch.toLowerCase().trim();
+      if (q) {
+        result = result.filter(
+          (p) =>
+            (p.name ?? "").toLowerCase().includes(q) ||
+            (p.clientName ?? "").toLowerCase().includes(q)
+        );
+      }
+    }
+
+    return result;
+  }, [eligibleProjects, categoryFilter, debouncedSearch, firm, user]);
+
+  // 2. Dynamically calculate status-tab counts from the non-status filtered dataset
+  const counts = useMemo(() => {
+    if (!firm || !user) return { all: 0, active: 0, on_hold: 0, completed: 0, cancelled: 0 };
+    return {
+      all: baseFilteredProjects.length,
+      active: baseFilteredProjects.filter((p) => p.status === "active").length,
+      on_hold: baseFilteredProjects.filter((p) => p.status === "on_hold").length,
+      completed: baseFilteredProjects.filter((p) => p.status === "completed").length,
+      cancelled: baseFilteredProjects.filter((p) => p.status === "cancelled").length,
+    };
+  }, [baseFilteredProjects, firm, user]);
+
+  // 3. Apply the selected status tab filter and sorting to determine visible projects
   const visibleProjects = useMemo(() => {
     if (!firm || !user) return [];
 
-    let filtered = projects.filter((p) => p.firmId === firm.id);
-
-    if (user.role === "staff") {
-      filtered = filtered.filter(
-        (p) => p.staffIds.includes(user.id) || p.teamLeadId === user.id
-      );
-    }
+    let filtered = baseFilteredProjects;
 
     if (statusFilter !== "all") {
       filtered = filtered.filter((p) => p.status === statusFilter);
     }
 
-    if (debouncedSearch) {
-      const q = debouncedSearch.toLowerCase();
-      filtered = filtered.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.clientName.toLowerCase().includes(q)
-      );
-    }
-
-    filtered.sort((a, b) => {
+    const sorted = [...filtered];
+    sorted.sort((a, b) => {
       switch (sortOption) {
+        case "new_to_old": {
+          const timeA = a.createdAt ? new Date(a.createdAt).getTime() : (a.startDate ? new Date(a.startDate).getTime() : 0);
+          const timeB = b.createdAt ? new Date(b.createdAt).getTime() : (b.startDate ? new Date(b.startDate).getTime() : 0);
+          const safeTimeA = isNaN(timeA) ? 0 : timeA;
+          const safeTimeB = isNaN(timeB) ? 0 : timeB;
+          return safeTimeB - safeTimeA || b.id.localeCompare(a.id);
+        }
+        case "old_to_new": {
+          const timeA = a.createdAt ? new Date(a.createdAt).getTime() : (a.startDate ? new Date(a.startDate).getTime() : 0);
+          const timeB = b.createdAt ? new Date(b.createdAt).getTime() : (b.startDate ? new Date(b.startDate).getTime() : 0);
+          const safeTimeA = isNaN(timeA) ? 0 : timeA;
+          const safeTimeB = isNaN(timeB) ? 0 : timeB;
+          return safeTimeA - safeTimeB || a.id.localeCompare(b.id);
+        }
         case "name":
           return a.name.localeCompare(b.name);
         case "deadline_asc":
@@ -116,8 +260,8 @@ export default function ProjectsPage() {
         case "value_desc":
           return (b.feeAgreed || 0) - (a.feeAgreed || 0);
         case "progress": {
-          const progA = projectCompletion(tasks, a.id);
-          const progB = projectCompletion(tasks, b.id);
+          const progA = taskStatsByProject.get(a.id)?.progress ?? 0;
+          const progB = taskStatsByProject.get(b.id)?.progress ?? 0;
           return progB - progA;
         }
         default:
@@ -125,487 +269,649 @@ export default function ProjectsPage() {
       }
     });
 
-    return filtered;
-  }, [projects, firm, user, statusFilter, debouncedSearch, sortOption, tasks]);
+    return sorted;
+  }, [baseFilteredProjects, statusFilter, sortOption, taskStatsByProject, firm, user]);
 
-  const counts = useMemo(() => {
-    if (!firm || !user) return { all: 0, active: 0, on_hold: 0, completed: 0 };
-    let base = projects.filter((p) => p.firmId === firm.id);
-    if (user.role === "staff") {
-      base = base.filter((p) => p.staffIds.includes(user.id) || p.teamLeadId === user.id);
+  // O(1) lookups for the per-card helpers below (previously a linear staff/user scan per card, per member).
+  const staffById = useMemo(() => new Map<string, any>(staffList.map((x: any) => [x.id, x])), [staffList]);
+  const usersById = useMemo(() => new Map<string, any>(users.map((x) => [x.id, x])), [users]);
+
+    // Resolve Team Lead name for a project
+  const getProjectTeamLeadName = (p: Project): string | null => {
+    if (p.teamLead?.name && p.teamLead.name.trim()) {
+      return p.teamLead.name.trim();
     }
-    return {
-      all: base.length,
-      active: base.filter((p) => p.status === "active").length,
-      on_hold: base.filter((p) => p.status === "on_hold").length,
-      completed: base.filter((p) => p.status === "completed").length,
-    };
-  }, [projects, firm, user]);
+    if (p.teamLeadId) {
+      const match = staffById.get(p.teamLeadId) || usersById.get(p.teamLeadId);
+      if (match?.name && match.name.trim()) {
+        return match.name.trim();
+      }
+    }
+    return null;
+  };
 
-  const getUserNames = (userIds: string[]) => {
-    return userIds.map((id) => users.find((u) => u.id === id)?.name || "Unknown");
+  // Resolve assigned active team members for a project
+  const getProjectAssignedStaff = (p: Project): AvatarItem[] => {
+    const staffItems: AvatarItem[] = [];
+    const seenIds = new Set<string>();
+
+    if (Array.isArray(p.staffMembers) && p.staffMembers.length > 0) {
+      for (const sm of p.staffMembers) {
+        if (sm.status && sm.status !== "active") continue;
+        const u = sm.user || staffById.get(sm.userId) || usersById.get(sm.userId);
+        const uid = u?.id || sm.userId;
+        if (u && u.name && typeof u.name === "string" && u.name.trim() && !seenIds.has(uid)) {
+          seenIds.add(uid);
+          staffItems.push({
+            id: uid,
+            name: u.name.trim(),
+            color: u.avatarColor,
+            initials: getInitials(u.name.trim()),
+          });
+        }
+      }
+    }
+
+    if (Array.isArray(p.staffIds)) {
+      for (const sId of p.staffIds) {
+        if (!seenIds.has(sId)) {
+          if (Array.isArray(p.inactiveStaffIds) && p.inactiveStaffIds.includes(sId)) continue;
+          const u = staffById.get(sId) || usersById.get(sId);
+          if (u && u.name && typeof u.name === "string" && u.name.trim()) {
+            seenIds.add(sId);
+            staffItems.push({
+              id: sId,
+              name: u.name.trim(),
+              color: u.avatarColor,
+              initials: getInitials(u.name.trim()),
+            });
+          }
+        }
+      }
+    }
+
+    return staffItems;
   };
 
   if (loading) {
     return (
-      <div style={{ padding: "32px", display: "flex", flexDirection: "column", gap: "24px" }}>
-        <div style={{ display: "flex", justifyContent: "space-between" }}>
-          <div style={{ width: "200px", height: "32px", background: "var(--color-bg-card)", borderRadius: "var(--radius-md)" }} />
-          <div style={{ width: "120px", height: "32px", background: "var(--color-bg-card)", borderRadius: "var(--radius-md)" }} />
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "20px" }}>
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div key={i} style={{ height: "220px", background: "var(--color-bg-card)", borderRadius: "var(--radius-md)" }} />
-          ))}
+      <div style={{ position: "relative", minHeight: "100%", background: "#080808", color: "#FFFFFF", fontFamily: "var(--font-sans)", overflow: "hidden" }}>
+        <div aria-hidden="true" className="obsidian-glow" />
+        <div style={{ position: "relative", zIndex: 1, padding: "24px 32px 48px 32px", maxWidth: 1400, margin: "0 auto", display: "flex", flexDirection: "column", gap: "24px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ width: "180px", height: "36px", background: "rgba(255,255,255,0.04)", borderRadius: "8px" }} />
+            <div style={{ width: "130px", height: "44px", background: "rgba(255,255,255,0.04)", borderRadius: "99px" }} />
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "20px" }}>
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div key={i} className="t" style={{ height: "230px", borderRadius: "10px" }} />
+            ))}
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <>
-      <div style={{ padding: "32px", display: "flex", flexDirection: "column", gap: "24px", minHeight: "100%", background: "var(--color-bg-canvas)" }}>
+    <div
+      style={{
+        position: "relative",
+        minHeight: "100%",
+        background: "#080808",
+        color: "#FFFFFF",
+        fontFamily: "var(--font-sans)",
+        overflow: "hidden",
+      }}
+    >
+      {/* Ambient Green Background Glow */}
+      <div aria-hidden="true" className="obsidian-glow" />
+
+      <div
+        style={{
+          position: "relative",
+          zIndex: 1,
+          padding: "24px 32px 48px 32px",
+          maxWidth: 1400,
+          margin: "0 auto",
+          display: "flex",
+          flexDirection: "column",
+          gap: "24px",
+        }}
+      >
         {/* Header */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <h1 style={{ fontSize: "var(--text-xl)", fontWeight: 600, color: "var(--color-text-primary)", margin: 0 }}>Projects</h1>
-          <button
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 16 }}>
+          <div>
+            <h1 style={{ fontSize: 26, fontWeight: 500, color: "#FFFFFF", margin: "0 0 4px", letterSpacing: "-0.01em" }}>
+              Projects
+            </h1>
+            <p style={{ margin: 0, color: "#CFCAC4", fontSize: 13, fontWeight: 400 }}>
+              Active contracts · client milestones · progress tracking
+            </p>
+          </div>
+          {canCreateProject && <button
+            type="button"
             onClick={() => setNewProjectOpen(true)}
+            className="b"
             style={{
               display: "flex",
               alignItems: "center",
-              gap: "8px",
-              background: "var(--color-accent)",
-              color: "#fff",
+              gap: 8,
+              minHeight: 44,
+              padding: "0 22px",
+              background: "#2F7556",
+              color: "#FFFFFF",
               border: "none",
-              padding: "8px 16px",
-              borderRadius: "var(--radius-sm)",
-              fontSize: "var(--text-sm)",
+              fontSize: 13,
               fontWeight: 500,
-              cursor: "pointer",
-              transition: "background var(--duration-fast)",
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = "var(--color-accent-hover)"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = "var(--color-accent)"; }}
           >
             <Plus size={16} /> New Project
-          </button>
+          </button>}
         </div>
 
         {/* Toolbar */}
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "16px", alignItems: "center" }}>
-          <div style={{ display: "flex", gap: "24px", borderBottom: "1px solid var(--color-border)", flex: 1 }}>
-          {(["all", "active", "on_hold", "completed"] as const).map((status) => (
-            <button
-              key={status}
-              onClick={() => setStatusFilter(status)}
-              style={{
-                background: "transparent",
-                border: "none",
-                borderBottom: statusFilter === status ? "2px solid var(--color-accent)" : "2px solid transparent",
-                color: statusFilter === status ? "var(--color-text-primary)" : "var(--color-text-muted)",
-                padding: "8px 0",
-                fontSize: "var(--text-sm)",
-                fontWeight: 500,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-                marginBottom: "-1px",
-              }}
-            >
-              {status === "all" ? "All" : status === "active" ? "Active" : status === "on_hold" ? "On Hold" : "Completed"}
-              <span
-                style={{
-                  background: statusFilter === status ? "var(--color-accent-muted)" : "var(--color-bg-subtle)",
-                  color: statusFilter === status ? "var(--color-accent)" : "var(--color-text-muted)",
-                  padding: "2px 6px",
-                  borderRadius: "10px",
-                  fontSize: "10px",
-                }}
-              >
-                {counts[status]}
-              </span>
-            </button>
-          ))}
-        </div>
-
-        <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
-          <div style={{ position: "relative" }}>
-            <Search size={16} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "var(--color-text-muted)" }} />
-            <input
-              type="text"
-              placeholder="Search projects..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              style={{
-                background: "var(--color-bg-input)",
-                border: "1px solid var(--color-border)",
-                color: "var(--color-text-primary)",
-                padding: "8px 12px 8px 36px",
-                borderRadius: "var(--radius-sm)",
-                fontSize: "var(--text-sm)",
-                outline: "none",
-                width: "240px",
-              }}
-            />
-          </div>
-
-          <div style={{ position: "relative" }}>
-            <select
-              value={sortOption}
-              onChange={(e) => setSortOption(e.target.value as SortOption)}
-              style={{
-                background: "var(--color-bg-input)",
-                border: "1px solid var(--color-border)",
-                color: "var(--color-text-primary)",
-                padding: "8px 32px 8px 12px",
-                borderRadius: "var(--radius-sm)",
-                fontSize: "var(--text-sm)",
-                appearance: "none",
-                outline: "none",
-                cursor: "pointer",
-              }}
-            >
-              <option value="name">Name</option>
-              <option value="deadline_asc">Deadline (Asc)</option>
-              <option value="deadline_desc">Deadline (Desc)</option>
-              <option value="value_asc">Value (Asc)</option>
-              <option value="value_desc">Value (Desc)</option>
-              <option value="progress">% Progress</option>
-            </select>
-            <ArrowUpDown size={14} style={{ position: "absolute", right: "12px", top: "50%", transform: "translateY(-50%)", color: "var(--color-text-muted)", pointerEvents: "none" }} />
-          </div>
-
-          <div style={{ display: "flex", background: "var(--color-bg-input)", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", padding: "2px" }}>
-            <button
-              onClick={() => setView("grid")}
-              style={{
-                background: view === "grid" ? "var(--color-bg-card-hover)" : "transparent",
-                border: "none",
-                color: view === "grid" ? "var(--color-text-primary)" : "var(--color-text-muted)",
-                padding: "6px",
-                borderRadius: "calc(var(--radius-sm) - 2px)",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <LayoutGrid size={16} />
-            </button>
-            <button
-              onClick={() => setView("list")}
-              style={{
-                background: view === "list" ? "var(--color-bg-card-hover)" : "transparent",
-                border: "none",
-                color: view === "list" ? "var(--color-text-primary)" : "var(--color-text-muted)",
-                padding: "6px",
-                borderRadius: "calc(var(--radius-sm) - 2px)",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <List size={16} />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Content */}
-      {visibleProjects.length === 0 ? (
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "64px", background: "var(--color-bg-card)", borderRadius: "var(--radius-md)", border: "1px solid var(--color-border)", gap: "16px" }}>
-          <FolderOpen size={48} color="var(--color-text-muted)" opacity={0.5} />
-          <div style={{ textAlign: "center" }}>
-            <h3 style={{ margin: 0, color: "var(--color-text-primary)", fontSize: "var(--text-lg)" }}>No projects found</h3>
-            <p style={{ margin: "8px 0 0", color: "var(--color-text-muted)", fontSize: "var(--text-sm)" }}>Try adjusting your search or filters.</p>
-          </div>
-        </div>
-      ) : view === "grid" ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "20px" }}>
-          {visibleProjects.map((p) => {
-            const progress = projectCompletion(tasks, p.id);
-            const projectTasks = tasks.filter((t) => t.projectId === p.id);
-            const closedTasks = projectTasks.filter((t) => t.status === "done" || t.status === "approved").length;
-            const stage = p.stages.find((s) => s.id === p.currentStageId);
-            const daysLeft = p.expectedEndDate ? (p.expectedEndDate ? differenceInDays(parseISO(p.expectedEndDate), new Date()) : 0) : null;
-            const isPast = daysLeft !== null && daysLeft < 0;
-              const priorityDays = firm?.priorityPeriodDays ?? 7;
-              const isWarning = !isPast && daysLeft !== null && daysLeft <= priorityDays;
-
-            return (
-              <div
-                key={p.id}
-                onClick={() => router.push(`/${firmSlug}/projects/${p.id}`)}
-                style={{
-                  background: "var(--color-bg-card)",
-                  border: "1px solid var(--color-border)",
-                  borderRadius: "var(--radius-md)",
-                  padding: "20px",
-                  cursor: "pointer",
-                  transition: "all var(--duration-base)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "16px",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = "translateY(-2px)";
-                  e.currentTarget.style.borderColor = "var(--color-border-strong)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = "none";
-                  e.currentTarget.style.borderColor = "var(--color-border)";
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px" }}>
-                  <div style={{ overflow: "hidden" }}>
-                    <h3 style={{ margin: 0, fontSize: "var(--text-base)", fontWeight: 600, color: "var(--color-text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      {p.name}
-                    </h3>
-                    <p style={{ margin: "4px 0 0", fontSize: "var(--text-xs)", color: "var(--color-text-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      {p.clientName}
-                    </p>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                    <StatusBadge status={p.status} />
-                    {isAdmin && (
-                      <>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); setEditProject(p); }}
-                          title="Edit project"
-                          style={{
-                            background: "transparent",
-                            border: "1px solid var(--color-border)",
-                            borderRadius: "var(--radius-sm)",
-                            padding: "4px 6px",
-                            cursor: "pointer",
-                            color: "var(--color-text-muted)",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            transition: "all var(--duration-fast)",
-                          }}
-                          onMouseEnter={(e) => {
-                            e.currentTarget.style.borderColor = "var(--color-accent)";
-                            e.currentTarget.style.color = "var(--color-accent)";
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.borderColor = "var(--color-border)";
-                            e.currentTarget.style.color = "var(--color-text-muted)";
-                          }}
-                        >
-                          <Pencil size={13} />
-                        </button>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); setDeleteTarget(p); }}
-                          title="Delete project"
-                          style={{
-                            background: "transparent",
-                            border: "1px solid var(--color-border)",
-                            borderRadius: "var(--radius-sm)",
-                            padding: "4px 6px",
-                            cursor: "pointer",
-                            color: "var(--color-text-muted)",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            transition: "all var(--duration-fast)",
-                          }}
-                          onMouseEnter={(e) => {
-                            e.currentTarget.style.borderColor = "var(--color-destructive)";
-                            e.currentTarget.style.color = "var(--color-destructive)";
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.borderColor = "var(--color-border)";
-                            e.currentTarget.style.color = "var(--color-text-muted)";
-                          }}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "8px" }}>
-                    <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "var(--color-accent)", display: "inline-block" }} />
-                    <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-secondary)", fontWeight: 500 }}>
-                      {stage?.name || "No active stage"}
-                    </span>
-                  </div>
-                  <div style={{ height: "4px", background: "var(--color-bg-input)", borderRadius: "2px", overflow: "hidden", marginBottom: "6px" }}>
-                    <div style={{ height: "100%", background: "var(--color-accent)", width: `${progress}%` }} />
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ fontSize: "10px", color: "var(--color-text-muted)" }}>Progress</span>
-                    <span style={{ fontSize: "10px", color: "var(--color-text-secondary)", fontWeight: 500 }}>{closedTasks}/{projectTasks.length} tasks</span>
-                  </div>
-                </div>
-
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "auto", paddingTop: "12px", borderTop: "1px solid var(--color-border)" }}>
-                  <AvatarGroup names={getUserNames(p.staffIds)} max={3} />
-                  
-                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "4px" }}>
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: 500, color: "var(--color-text-primary)" }}>
-                      {formatLakhs(p.feeAgreed)}
-                    </span>
-                    <span style={{ fontSize: "10px", color: isPast ? "var(--color-destructive)" : "var(--color-text-muted)", fontWeight: isPast ? 600 : 400 }}>
-                      {(p.expectedEndDate ? format(parseISO(p.expectedEndDate), "d MMM yyyy") : "")}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div style={{ background: "var(--color-bg-card)", borderRadius: "var(--radius-md)", border: "1px solid var(--color-border)", overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
-            <thead>
-              <tr style={{ borderBottom: "1px solid var(--color-border)", background: "var(--color-bg-subtle)" }}>
-                <th style={{ padding: "12px 16px", fontSize: "var(--text-xs)", fontWeight: 500, color: "var(--color-text-muted)" }}>Project Name</th>
-                <th style={{ padding: "12px 16px", fontSize: "var(--text-xs)", fontWeight: 500, color: "var(--color-text-muted)" }}>Client</th>
-                <th style={{ padding: "12px 16px", fontSize: "var(--text-xs)", fontWeight: 500, color: "var(--color-text-muted)" }}>Status</th>
-                <th style={{ padding: "12px 16px", fontSize: "var(--text-xs)", fontWeight: 500, color: "var(--color-text-muted)" }}>Stage</th>
-                <th style={{ padding: "12px 16px", fontSize: "var(--text-xs)", fontWeight: 500, color: "var(--color-text-muted)" }}>Progress</th>
-                <th style={{ padding: "12px 16px", fontSize: "var(--text-xs)", fontWeight: 500, color: "var(--color-text-muted)" }}>Team</th>
-                <th style={{ padding: "12px 16px", fontSize: "var(--text-xs)", fontWeight: 500, color: "var(--color-text-muted)" }}>Deadline</th>
-                <th style={{ padding: "12px 16px", fontSize: "var(--text-xs)", fontWeight: 500, color: "var(--color-text-muted)", textAlign: "right" }}>Value</th>
-                {isAdmin && (
-                  <th style={{ padding: "12px 16px", fontSize: "var(--text-xs)", fontWeight: 500, color: "var(--color-text-muted)", textAlign: "center" }}>Actions</th>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {visibleProjects.map((p) => {
-                const progress = projectCompletion(tasks, p.id);
-                const stage = p.stages.find((s) => s.id === p.currentStageId);
-                const daysLeft = p.expectedEndDate ? (p.expectedEndDate ? differenceInDays(parseISO(p.expectedEndDate), new Date()) : 0) : null;
-                const isPast = daysLeft !== null && daysLeft < 0;
-              const priorityDays = firm?.priorityPeriodDays ?? 7;
-              const isWarning = !isPast && daysLeft !== null && daysLeft <= priorityDays;
-
-                return (
-                  <tr
-                    key={p.id}
-                    onClick={() => router.push(`/${firmSlug}/projects/${p.id}`)}
-                    style={{ borderBottom: "1px solid var(--color-border)", cursor: "pointer", transition: "background var(--duration-fast)" }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = "var(--color-bg-card-hover)"}
-                    onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
+          {/* Status Tabs */}
+          <div style={{ display: "flex", gap: "8px", borderBottom: "1px solid #2B2B2B", flex: 1, minWidth: 280 }}>
+            {(["all", "active", "on_hold", "completed", "cancelled"] as const).map((status) => {
+              const isSelected = statusFilter === status;
+              const isCancelledTab = status === "cancelled";
+              return (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => setStatusFilter(status)}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    borderBottom: isSelected
+                      ? isCancelledTab
+                        ? "2px solid #FF9A8F"
+                        : "2px solid #6FDC95"
+                      : "2px solid transparent",
+                    color: isSelected
+                      ? isCancelledTab
+                        ? "#FF9A8F"
+                        : "#FFFFFF"
+                      : "#8A8580",
+                    padding: "10px 14px",
+                    minHeight: 44,
+                    fontSize: 13,
+                    fontWeight: 500,
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    marginBottom: "-1px",
+                    transition: "all 150ms ease",
+                  }}
+                >
+                  {status === "all"
+                    ? "All"
+                    : status === "active"
+                    ? "Active"
+                    : status === "on_hold"
+                    ? "On Hold"
+                    : status === "completed"
+                    ? "Completed"
+                    : "Cancelled"}
+                  <span
+                    style={{
+                      background: isSelected
+                        ? isCancelledTab
+                          ? "rgba(255, 107, 94, 0.16)"
+                          : "rgba(111, 220, 149, 0.14)"
+                        : "rgba(255, 255, 255, 0.08)",
+                      color: isSelected
+                        ? isCancelledTab
+                          ? "#FF9A8F"
+                          : "#9FE8B5"
+                        : "#8A8580",
+                      padding: "2px 8px",
+                      borderRadius: 99,
+                      fontSize: 11,
+                      fontWeight: 500,
+                    }}
                   >
-                    <td style={{ padding: "16px", fontSize: "var(--text-sm)", fontWeight: 500, color: "var(--color-text-primary)" }}>{p.name}</td>
-                    <td style={{ padding: "16px", fontSize: "var(--text-sm)", color: "var(--color-text-secondary)" }}>{p.clientName}</td>
-                    <td style={{ padding: "16px" }}><StatusBadge status={p.status} size="sm" /></td>
-                    <td style={{ padding: "16px", fontSize: "var(--text-sm)", color: "var(--color-text-secondary)" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                        <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "var(--color-accent)", display: "inline-block" }} />
-                        {stage?.name || "-"}
+                    {counts[status]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Controls: Search, Sort, View Toggle */}
+          <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+            <div style={{ position: "relative" }}>
+              <Search size={15} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "#8A8580" }} />
+              <input
+                type="text"
+                placeholder="Search projects..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                style={{
+                  background: "#0D0D0D",
+                  border: "1px solid #2B2B2B",
+                  color: "#FFFFFF",
+                  padding: "8px 12px 8px 36px",
+                  borderRadius: 8,
+                  fontSize: 13,
+                  outline: "none",
+                  width: "220px",
+                  height: 40,
+                  fontFamily: "var(--font-sans)",
+                  boxSizing: "border-box",
+                }}
+              />
+            </div>
+
+            <div style={{ position: "relative" }}>
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                style={{
+                  background: "#0D0D0D",
+                  border: "1px solid #2B2B2B",
+                  color: "#FFFFFF",
+                  padding: "8px 32px 8px 12px",
+                  borderRadius: 8,
+                  fontSize: 13,
+                  appearance: "none",
+                  outline: "none",
+                  cursor: "pointer",
+                  height: 40,
+                  fontFamily: "var(--font-sans)",
+                }}
+              >
+                <option value="all">All Categories</option>
+                {availableCategories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <ArrowUpDown size={13} style={{ position: "absolute", right: "12px", top: "50%", transform: "translateY(-50%)", color: "#8A8580", pointerEvents: "none" }} />
+            </div>
+
+            <div style={{ position: "relative" }}>
+              <select
+                value={sortOption}
+                onChange={(e) => setSortOption(e.target.value as SortOption)}
+                aria-label="Sort projects"
+                style={{
+                  background: "#0D0D0D",
+                  border: "1px solid #2B2B2B",
+                  color: "#FFFFFF",
+                  padding: "8px 32px 8px 12px",
+                  borderRadius: 8,
+                  fontSize: 13,
+                  appearance: "none",
+                  outline: "none",
+                  cursor: "pointer",
+                  height: 40,
+                  fontFamily: "var(--font-sans)",
+                }}
+              >
+                <option value="new_to_old">New to Old</option>
+                <option value="old_to_new">Old to New</option>
+                <option value="name">Name (A–Z)</option>
+                <option value="deadline_asc">Deadline: Old to New</option>
+                <option value="deadline_desc">Deadline: New to Old</option>
+                <option value="value_desc">Highest Value</option>
+                <option value="value_asc">Lowest Value</option>
+                <option value="progress">% Progress</option>
+              </select>
+              <ArrowUpDown size={13} style={{ position: "absolute", right: "12px", top: "50%", transform: "translateY(-50%)", color: "#8A8580", pointerEvents: "none" }} />
+            </div>
+
+            <div style={{ display: "flex", background: "#0D0D0D", borderRadius: 8, border: "1px solid #2B2B2B", padding: "3px", height: 40, boxSizing: "border-box", alignItems: "center" }}>
+              <button
+                type="button"
+                onClick={() => setView("grid")}
+                title="Grid view"
+                style={{
+                  background: view === "grid" ? "rgba(255, 255, 255, 0.12)" : "transparent",
+                  border: "none",
+                  color: view === "grid" ? "#FFFFFF" : "#8A8580",
+                  padding: "6px 8px",
+                  borderRadius: 6,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  transition: "all 150ms ease",
+                }}
+              >
+                <LayoutGrid size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setView("list")}
+                title="List view"
+                style={{
+                  background: view === "list" ? "rgba(255, 255, 255, 0.12)" : "transparent",
+                  border: "none",
+                  color: view === "list" ? "#FFFFFF" : "#8A8580",
+                  padding: "6px 8px",
+                  borderRadius: 6,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  transition: "all 150ms ease",
+                }}
+              >
+                <List size={15} />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Content */}
+        {visibleProjects.length === 0 ? (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "64px 24px",
+              background: "#141414",
+              borderRadius: 10,
+              border: "1px solid rgba(255, 255, 255, 0.06)",
+              gap: "14px",
+            }}
+          >
+            <FolderOpen size={44} color="#8A8580" opacity={0.6} />
+            <div style={{ textAlign: "center" }}>
+              <h3 style={{ margin: 0, color: "#FFFFFF", fontSize: 16, fontWeight: 500 }}>No projects found</h3>
+              <p style={{ margin: "6px 0 0", color: "#8A8580", fontSize: 13 }}>Try adjusting your search or filters.</p>
+            </div>
+          </div>
+        ) : view === "grid" ? (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "20px" }}>
+            {visibleProjects.map((p) => {
+              const progress = getProgress(p.id);
+              const projectTasks = { length: taskStatsByProject.get(p.id)?.total ?? 0 };
+              const closedTasks = taskStatsByProject.get(p.id)?.closed ?? 0;
+              const stage = p.stages.find((s) => s.id === p.currentStageId);
+              const daysLeft = p.expectedEndDate ? differenceInDays(parseISO(p.expectedEndDate), new Date()) : null;
+              const isPast = daysLeft !== null && daysLeft < 0;
+              const priorityDays = firm?.priorityPeriodDays ?? 7;
+              const isWarning = !isPast && daysLeft !== null && daysLeft <= priorityDays;
+              const teamLeadName = getProjectTeamLeadName(p);
+              const assignedStaff = getProjectAssignedStaff(p);
+
+              return (
+                <div
+                  key={p.id}
+                  onClick={() => router.push(`/${firmSlug}/projects/${p.id}`)}
+                  className="t cursor-pointer flex flex-col justify-between transition-all duration-200"
+                  style={{
+                    padding: "20px",
+                    borderRadius: 10,
+                    gap: 16,
+                    minHeight: 230,
+                    border: p.status === "cancelled" ? "1px solid rgba(255, 107, 94, 0.28)" : undefined,
+                    background: p.status === "cancelled" ? "rgba(22, 16, 16, 0.65)" : undefined,
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px" }}>
+                    <div style={{ overflow: "hidden" }}>
+                      <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "#F3F1EE", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {p.name}
+                      </h3>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, flexWrap: "wrap" }}>
+                        <p style={{ margin: 0, fontSize: 12, color: "#CFCAC4", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {p.clientName}
+                        </p>
+                        {p.category?.name && (
+                          <span
+                            style={{
+                              display: "inline-block",
+                              padding: "1px 7px",
+                              borderRadius: 4,
+                              fontSize: 10,
+                              fontWeight: 500,
+                              background: "rgba(47, 117, 86, 0.2)",
+                              border: "1px solid rgba(47, 117, 86, 0.4)",
+                              color: "#6FDC95",
+                            }}
+                          >
+                            {p.category.name}
+                          </span>
+                        )}
                       </div>
-                    </td>
-                    <td style={{ padding: "16px" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                        <div style={{ width: "48px", height: "4px", background: "var(--color-bg-input)", borderRadius: "2px", overflow: "hidden" }}>
-                          <div style={{ height: "100%", background: "var(--color-accent)", width: `${progress}%` }} />
-                        </div>
-                        <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>{progress}%</span>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 5,
+                          marginTop: 6,
+                          fontSize: 11,
+                          lineHeight: 1.2,
+                        }}
+                      >
+                        <span style={{ color: "#8A8580" }}>Team Lead:</span>
+                        <span
+                          style={{
+                            color: teamLeadName ? "#F3F1EE" : "#6E6A65",
+                            fontWeight: teamLeadName ? 500 : 400,
+                            fontStyle: teamLeadName ? "normal" : "italic",
+                          }}
+                        >
+                          {teamLeadName || "Unassigned"}
+                        </span>
                       </div>
-                    </td>
-                    <td style={{ padding: "16px" }}><AvatarGroup names={getUserNames(p.staffIds)} max={3} /></td>
-                    <td style={{ padding: "16px", fontSize: "var(--text-sm)", color: isPast ? "var(--color-destructive)" : "var(--color-text-secondary)" }}>
-                      {(p.expectedEndDate ? format(parseISO(p.expectedEndDate), "d MMM yyyy") : "")}
-                    </td>
-                    <td style={{ padding: "16px", fontSize: "var(--text-sm)", fontWeight: 500, color: "var(--color-text-primary)", textAlign: "right" }}>
-                      {formatLakhs(p.feeAgreed)}
-                    </td>
-                    {isAdmin && (
-                      <td style={{ padding: "16px", textAlign: "center" }}>
-                        <div style={{ display: "flex", gap: 6, justifyContent: "center" }}>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                      <StatusBadge status={p.status} />
+                      {isAdmin && (
+                        <>
                           <button
+                            type="button"
                             onClick={(e) => { e.stopPropagation(); setEditProject(p); }}
                             title="Edit project"
+                            className="b"
                             style={{
-                              background: "transparent",
-                              border: "1px solid var(--color-border)",
-                              borderRadius: "var(--radius-sm)",
-                              padding: "5px 8px",
-                              cursor: "pointer",
-                              color: "var(--color-text-muted)",
+                              background: "rgba(255, 255, 255, 0.08)",
+                              border: "1px solid rgba(255, 255, 255, 0.1)",
+                              padding: "4px 8px",
+                              minHeight: 28,
+                              color: "#CFCAC4",
                               display: "flex",
                               alignItems: "center",
-                              transition: "all var(--duration-fast)",
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.borderColor = "var(--color-accent)";
-                              e.currentTarget.style.color = "var(--color-accent)";
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.borderColor = "var(--color-border)";
-                              e.currentTarget.style.color = "var(--color-text-muted)";
+                              justifyContent: "center",
                             }}
                           >
-                            <Pencil size={14} />
+                            <Pencil size={12} />
                           </button>
-                          <button
-                            onClick={(e) => { e.stopPropagation(); setDeleteTarget(p); }}
-                            title="Delete project"
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "8px" }}>
+                      <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#6FDC95", display: "inline-block" }} />
+                      <span style={{ fontSize: 12, color: "#CFCAC4", fontWeight: 500 }}>
+                        {stage?.name || "No active stage"}
+                      </span>
+                    </div>
+                    <div style={{ height: "5px", background: "rgba(0, 0, 0, 0.35)", borderRadius: 99, overflow: "hidden", marginBottom: "6px" }}>
+                      <div style={{ height: "100%", background: "#6FDC95", width: `${progress}%`, transition: "width 300ms ease" }} />
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span style={{ fontSize: 11, color: "#8A8580" }}>Progress</span>
+                      <span style={{ fontSize: 11, color: "#CFCAC4", fontWeight: 500 }}>{closedTasks}/{projectTasks.length} tasks ({progress}%)</span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "auto", paddingTop: "12px", borderTop: "1px solid rgba(255, 255, 255, 0.08)" }}>
+                    {assignedStaff.length > 0 ? (
+                      <AvatarGroup items={assignedStaff} max={3} />
+                    ) : (
+                      <span style={{ fontSize: 11, color: "#6E6A65", fontStyle: "italic" }}>
+                        No team assigned
+                      </span>
+                    )}
+                    
+                    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "2px" }}>
+                      <span style={{ fontSize: 13, fontWeight: 500, color: "#F3F1EE", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
+                        {formatLakhs(p.feeAgreed)}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          color: isPast ? "#FF9A8F" : isWarning ? "#FFC38A" : "#8A8580",
+                          fontWeight: isPast || isWarning ? 500 : 400,
+                        }}
+                      >
+                        {(p.expectedEndDate ? format(parseISO(p.expectedEndDate), "d MMM yyyy") : "")}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div style={{ background: "#141414", borderRadius: 10, border: "1px solid rgba(255, 255, 255, 0.06)", overflow: "hidden", overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+              <thead>
+                <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.06)", background: "rgba(0, 0, 0, 0.22)" }}>
+                  <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580" }}>Project Name</th>
+                  <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580" }}>Client</th>
+                  <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580" }}>Category</th>
+                  <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580" }}>Status</th>
+                  <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580" }}>Stage</th>
+                  <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580" }}>Progress</th>
+                  <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580" }}>Team</th>
+                  <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580" }}>Deadline</th>
+                  <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580", textAlign: "right" }}>Value</th>
+                  {isAdmin && (
+                    <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580", textAlign: "center" }}>Actions</th>
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {visibleProjects.map((p) => {
+                  const progress = getProgress(p.id);
+                  const stage = p.stages.find((s) => s.id === p.currentStageId);
+                  const daysLeft = p.expectedEndDate ? differenceInDays(parseISO(p.expectedEndDate), new Date()) : null;
+                  const isPast = daysLeft !== null && daysLeft < 0;
+                  const priorityDays = firm?.priorityPeriodDays ?? 7;
+                  const isWarning = !isPast && daysLeft !== null && daysLeft <= priorityDays;
+                  const teamLeadName = getProjectTeamLeadName(p);
+                  const assignedStaff = getProjectAssignedStaff(p);
+
+                  return (
+                    <tr
+                      key={p.id}
+                      onClick={() => router.push(`/${firmSlug}/projects/${p.id}`)}
+                      style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)", cursor: "pointer", transition: "background 150ms ease" }}
+                      className="hover:bg-white/[0.03]"
+                    >
+                      <td style={{ padding: "14px 16px", fontSize: 13, fontWeight: 500, color: "#FFFFFF" }}>{p.name}</td>
+                      <td style={{ padding: "14px 16px", fontSize: 13, color: "#CFCAC4" }}>{p.clientName}</td>
+                      <td style={{ padding: "14px 16px", fontSize: 12 }}>
+                        {p.category?.name ? (
+                          <span
                             style={{
-                              background: "transparent",
-                              border: "1px solid var(--color-border)",
-                              borderRadius: "var(--radius-sm)",
-                              padding: "5px 8px",
-                              cursor: "pointer",
-                              color: "var(--color-text-muted)",
-                              display: "flex",
-                              alignItems: "center",
-                              transition: "all var(--duration-fast)",
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.borderColor = "var(--color-destructive)";
-                              e.currentTarget.style.color = "var(--color-destructive)";
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.borderColor = "var(--color-border)";
-                              e.currentTarget.style.color = "var(--color-text-muted)";
+                              padding: "2px 8px",
+                              borderRadius: 4,
+                              fontSize: 11,
+                              fontWeight: 500,
+                              background: "rgba(47, 117, 86, 0.18)",
+                              border: "1px solid rgba(47, 117, 86, 0.35)",
+                              color: "#6FDC95",
+                              display: "inline-block",
                             }}
                           >
-                            <Trash2 size={14} />
-                          </button>
+                            {p.category.name}
+                          </span>
+                        ) : (
+                          <span style={{ color: "#666" }}>—</span>
+                        )}
+                      </td>
+                      <td style={{ padding: "14px 16px" }}><StatusBadge status={p.status} size="sm" /></td>
+                      <td style={{ padding: "14px 16px", fontSize: 13, color: "#CFCAC4" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                          <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#6FDC95", display: "inline-block" }} />
+                          {stage?.name || "—"}
                         </div>
                       </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+                      <td style={{ padding: "14px 16px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                          <div style={{ width: "54px", height: "5px", background: "rgba(0, 0, 0, 0.35)", borderRadius: 99, overflow: "hidden" }}>
+                            <div style={{ height: "100%", background: "#6FDC95", width: `${progress}%` }} />
+                          </div>
+                          <span style={{ fontSize: 11, color: "#8A8580", fontFamily: "var(--font-mono)" }}>{progress}%</span>
+                        </div>
+                      </td>
+                      <td style={{ padding: "14px 16px" }}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                          {assignedStaff.length > 0 ? (
+                            <AvatarGroup items={assignedStaff} max={3} />
+                          ) : (
+                            <span style={{ fontSize: 11, color: "#6E6A65", fontStyle: "italic" }}>
+                              No team
+                            </span>
+                          )}
+                          <span style={{ fontSize: 10, color: "#8A8580" }}>
+                            Lead: <span style={{ color: teamLeadName ? "#CFCAC4" : "#6E6A65" }}>{teamLeadName || "Unassigned"}</span>
+                          </span>
+                        </div>
+                      </td>
+                      <td style={{ padding: "14px 16px", fontSize: 12, color: isPast ? "#FF9A8F" : isWarning ? "#FFC38A" : "#8A8580", fontWeight: isPast || isWarning ? 500 : 400 }}>
+                        {(p.expectedEndDate ? format(parseISO(p.expectedEndDate), "d MMM yyyy") : "")}
+                      </td>
+                      <td style={{ padding: "14px 16px", fontSize: 13, fontWeight: 500, color: "#FFFFFF", textAlign: "right", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
+                        {formatLakhs(p.feeAgreed)}
+                      </td>
+                      {isAdmin && (
+                        <td style={{ padding: "14px 16px", textAlign: "center" }}>
+                          <div style={{ display: "flex", gap: 6, justifyContent: "center" }}>
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); setEditProject(p); }}
+                              title="Edit project"
+                              className="b"
+                              style={{
+                                background: "rgba(255, 255, 255, 0.08)",
+                                border: "1px solid rgba(255, 255, 255, 0.1)",
+                                padding: "4px 8px",
+                                minHeight: 28,
+                                color: "#CFCAC4",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                              }}
+                            >
+                              <Pencil size={13} />
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Drawers & dialogs */}
-      <NewProjectDrawer open={newProjectOpen} onClose={() => setNewProjectOpen(false)} />
-      <EditProjectDrawer
-        open={editProject !== null}
-        project={editProject}
-        onClose={() => setEditProject(null)}
-      />
-      <ConfirmDialog
-        isOpen={deleteTarget !== null}
-        title="Delete Project"
-        description={`Are you sure you want to permanently delete "${deleteTarget?.name}"? This action cannot be undone.`}
-        confirmLabel="Delete"
-        isDestructive
-        onConfirm={() => {
-          if (deleteTarget) {
-            deleteProject(deleteTarget.id);
-          }
-          setDeleteTarget(null);
-        }}
-        onCancel={() => setDeleteTarget(null)}
-      />
-    </>
+      {canCreateProject && newProjectEverOpen && <NewProjectDrawer open={newProjectOpen} onClose={() => setNewProjectOpen(false)} />}
+      {editProjectEverOpen && (
+        <EditProjectDrawer
+          open={editProject !== null}
+          project={editProject}
+          onClose={() => setEditProject(null)}
+        />
+      )}
+    </div>
   );
 }
 

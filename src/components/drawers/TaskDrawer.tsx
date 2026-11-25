@@ -7,18 +7,27 @@ import { Avatar } from "../../components/shared/Avatar";
 import { useTaskStore } from "../../lib/store/task.store";
 import { useFirmStore } from "../../lib/store/firm.store";
 import { useAuthStore } from "../../lib/store/auth.store";
-import { useTasks, useUpdateTask, useDeleteTask, useAssignTaskSequence, useSubmitTaskForReviewSequence, useApproveTaskSequence, useRequestTaskRevisionSequence, useStartTaskSequence, useReviewTask, useOverrideTask, useAddSubtask, useToggleSubtask } from "@/hooks/useTasks";
+import { getSubtaskProgress, formatDurationSeconds, getTaskActionState, formatWaiting } from "@/lib/task-utils";
+import { describeSequenceBlocker } from "@/lib/task-sequence";
+import { TaskActionIndicator, RevisionChip, ClientRevisionBadge } from "@/components/tasks/TaskActionIndicator";
+import { ClientRevisionPanel } from "@/components/tasks/ClientRevisionPanel";
+import { useTaskClientRevisions } from "@/hooks/useClientRevisions";
+import { useTasks, useTask, useUpdateTask, useDeleteTask, useAssignTaskSequence, useAssignTaskAssignee, useReleaseTask, useRelockTask, useTaskHistory, useSubmitTaskForReviewSequence, useApproveTaskSequence, useRequestTaskRevisionSequence, useStartTaskSequence, useReviewTask, useOverrideTask, useAddSubtask, useToggleSubtask } from "@/hooks/useTasks";
 import { useProjects } from "@/hooks/useProjects";
 import { useStaff } from "@/hooks/useStaff";
 import { useProjectStore } from "../../lib/store/project.store";
 import { toast } from "../../lib/store/toast.store";
-import { useActivityStore } from "../../lib/store/activity.store";
 import { useRequestStore } from "../../lib/store/request.store";
 import { format } from "date-fns";
+import { useHolidays } from "@/hooks/useHolidays";
+import { isWorkingDay, getNextWorkingDay } from "@/lib/working-days";
+import { CancelTaskDialog } from "@/components/tasks/CancelTaskDialog";
+import { DeleteTaskDialog } from "@/components/tasks/DeleteTaskDialog";
+import { ArchiveTaskDialog } from "@/components/tasks/ArchiveTaskDialog";
 import type { Task } from "@/lib/store/types";
 import {
   Plus, X, Calendar, User as UserIcon, Tag, Check,
-  AlertTriangle, ChevronDown, UserCheck,
+  AlertTriangle, ChevronDown, UserCheck, Trash2, Ban, Archive,
 } from "lucide-react";
 
 interface TaskDrawerProps {
@@ -27,32 +36,26 @@ interface TaskDrawerProps {
   readonly?: boolean;
 }
 
-function formatRelativeTime(dateString: string) {
-  const d = new Date(dateString);
-  const now = new Date();
-  const diffMs = now.getTime() - d.getTime();
-  const diffMins = Math.round(diffMs / 60000);
-  if (diffMins < 60) return `${diffMins}m ago`;
-  const diffHrs = Math.round(diffMins / 60);
-  if (diffHrs < 24) return `${diffHrs}h ago`;
-  return `${Math.round(diffHrs / 24)}d ago`;
-}
-
 // ─── Reassign dropdown ──────────────────────────────────────────────────────
 
 function ReassignControl({
   currentAssigneeId,
+  currentAssignee,
+  isAssigneeInactive,
   teamMembers,
   onReassign,
   disabled,
 }: {
   currentAssigneeId?: string;
+  currentAssignee?: { id?: string; name?: string; avatarColor?: string; avatarInitials?: string; designation?: string };
+  isAssigneeInactive?: boolean;
   teamMembers: { id: string; name: string; avatarColor: string; avatarInitials: string; designation: string }[];
   onReassign: (id: string) => void;
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const current = teamMembers.find((u) => u.id === currentAssigneeId);
+  const matched = teamMembers.find((u) => u.id === currentAssigneeId);
+  const current = matched || currentAssignee;
 
   return (
     <div style={{ position: "relative" }}>
@@ -90,7 +93,7 @@ function ReassignControl({
           marginTop: 6,
           padding: "6px 10px",
           background: "var(--color-bg-input)",
-          border: "1px solid var(--color-border)",
+          border: isAssigneeInactive ? "1px solid rgba(255, 154, 143, 0.4)" : "1px solid var(--color-border)",
           borderRadius: "var(--radius-sm)",
           cursor: disabled ? "default" : "pointer",
         }}
@@ -103,9 +106,16 @@ function ReassignControl({
           size="sm"
         />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <p style={{ margin: 0, fontSize: "13px", color: "var(--color-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {current?.name || "Unassigned"}
-          </p>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <p style={{ margin: 0, fontSize: "13px", color: "var(--color-text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {current?.name || "Unassigned"}
+            </p>
+            {isAssigneeInactive && (
+              <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 4, background: "rgba(255, 154, 143, 0.15)", color: "#FF9A8F", border: "1px solid rgba(255, 154, 143, 0.3)" }}>
+                Inactive
+              </span>
+            )}
+          </div>
           {current?.designation && (
             <p style={{ margin: 0, fontSize: 10, color: "var(--color-text-muted)" }}>
               {current.designation}
@@ -182,11 +192,37 @@ function ReassignControl({
 
 export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
   const authUser = useAuthStore((s) => s.user);
+  const authFirm = useAuthStore((s) => s.firm);
   const firmId = authUser?.firmId || "";
   const { data: tasks = [] } = useTasks(firmId);
-  const task = tasks.find((t) => t.id === taskId);
+  const listTask = tasks.find((t) => t.id === taskId);
+  // Perf audit C7: admin/accounts list rows are slim (no subtasks array, no description). For those, load the
+  // full task from GET /tasks/[taskId] and keep description/subtask editing disabled until it has arrived, so a
+  // description can never be overwritten with an empty value that was only "empty" because it was not loaded yet.
+  const isSlim = !!listTask && !Array.isArray(listTask.subtasks);
+  // A task that is not in the firm list (e.g. an UNASSIGNED task of a future milestone, which the assigned-only
+  // list omits) is loaded by id so Admin / Team Lead can open it and assign it.
+  const needsDetail = isSlim || (!listTask && !!taskId);
+  // A locked ('future') or ready ('todo') task also loads the detail, only to read WHY it is locked (sequenceBlocker) or
+  // whether it was released early (releasedEarly). Nothing else changes.
+  const { data: detail, isError: detailError } = useTask(firmId, taskId ?? "", {
+    enabled: needsDetail || listTask?.status === "future" || listTask?.status === "todo",
+  });
+  const detailReady = !needsDetail || !!detail;
+  const task = React.useMemo(
+    () => (listTask ? (isSlim && detail ? { ...listTask, ...detail } : listTask) : (detail as unknown as Task | undefined)),
+    [listTask, detail, isSlim]
+  );
 
     const assignTaskMut = useAssignTaskSequence(firmId);
+  const assignAssigneeMut = useAssignTaskAssignee(firmId);
+  const releaseMut = useReleaseTask(firmId);
+  const relockMut = useRelockTask(firmId);
+  const [confirmRelease, setConfirmRelease] = useState(false);
+  // Server-side history, work sessions and timing summary (authoritative; nothing here starts a task).
+  const { data: history } = useTaskHistory(firmId, taskId ?? "", { enabled: !!taskId });
+  // Post-completion client revisions (only requested for a completed task; same query the panel uses, so it is deduped).
+  const { data: clientRev } = useTaskClientRevisions(firmId, taskId ?? "", { enabled: !!taskId && task?.status === "completed" });
   const startTaskMut = useStartTaskSequence(firmId);
   const submitReviewMut = useSubmitTaskForReviewSequence(firmId);
   const approveTaskMut = useApproveTaskSequence(firmId);
@@ -203,7 +239,6 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
   const storeProjects = useProjectStore((s) => s.projects);
   const users = staffUsers.length > 0 ? staffUsers : zustandUsers;
   const projects = apiProjects.length > 0 ? apiProjects : storeProjects;
-  const activities = useActivityStore((s) => s.logs);
 
   const [titleEdit, setTitleEdit] = useState(task?.title || "");
   const [descEdit, setDescEdit] = useState(task?.description || "");
@@ -213,7 +248,32 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
   const [pendingPriority, setPendingPriority] = useState<string | null>(null);
   const [pendingAssigneeId, setPendingAssigneeId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isArchiveModalOpen, setIsArchiveModalOpen] = useState(false);
+  const [reviewFeedback, setReviewFeedback] = useState("");
   const hasPendingChanges = pendingDate !== null || pendingPriority !== null || pendingAssigneeId !== null || titleEdit !== (task?.title || '') || descEdit !== (task?.description || '');
+
+  const { data: holidaysData } = useHolidays(firmId);
+  const calendar = React.useMemo(() => {
+    return holidaysData?.calendar || {
+      workweekDays: authFirm?.workweekDays || [1, 2, 3, 4, 5],
+      saturdayPolicy: (authFirm as any)?.saturdayPolicy || "all_off",
+      holidays: [],
+      timezone: authFirm?.timezone || "Asia/Kolkata",
+    };
+  }, [holidaysData, authFirm]);
+
+  const effectiveDate = pendingDate !== null ? pendingDate : (task?.dueDate ? task.dueDate.split('T')[0] : '');
+  const isDateWorking = React.useMemo(() => {
+    if (!effectiveDate) return { isWorking: true };
+    return isWorkingDay(effectiveDate, calendar);
+  }, [effectiveDate, calendar]);
+
+  const nextWorkingDate = React.useMemo(() => {
+    if (!effectiveDate || isDateWorking.isWorking) return null;
+    return format(getNextWorkingDay(effectiveDate, calendar), "yyyy-MM-dd");
+  }, [effectiveDate, isDateWorking, calendar]);
 
   useEffect(() => {
     if (task) {
@@ -222,22 +282,48 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
     }
   }, [task]);
 
+  const project = projects.find((p) => p.id === task?.projectId);
+
+  // Active project staff ids derived from project.staffMembers (database relation) or project.staffIds (legacy store)
+  const projectActiveStaffIds = React.useMemo(() => {
+    if (project?.staffMembers && Array.isArray(project.staffMembers)) {
+      return project.staffMembers
+        .filter((m) => m.status === "active")
+        .map((m) => m.userId || m.user?.id)
+        .filter((id): id is string => Boolean(id));
+    }
+    return project?.staffIds;
+  }, [project]);
+
   if (!task) return null;
 
-  const project = projects.find((p) => p.id === task.projectId);
   const stage = project?.stages.find((s) => s.id === task.stageId);
-  const assignee = (task as Task & { assignee?: { id: string; name: string; avatarColor?: string; avatarInitials?: string } }).assignee
+  const assignee = (task as Task & { assignee?: { id: string; name: string; avatarColor?: string; avatarInitials?: string; status?: string; designation?: string } }).assignee
     || users.find((u) => u.id === task.assigneeId);
-  const taskActivities = activities.filter((a) => a.entityId === task.id);
+  const subtaskProgress = getSubtaskProgress(task);
+
+  const isAssigneeInactive = Boolean(
+    task.assigneeId && (
+      (assignee && (assignee as any).status && (assignee as any).status !== "active") ||
+      (project?.inactiveStaffIds && project.inactiveStaffIds.includes(task.assigneeId))
+    )
+  );
 
   const isAdminOrLead = authUser?.role === "admin" || authUser?.role === "team_lead";
+  // Release / lock-again controls: Admin, or the Team Lead of THIS project. The server enforces the same rule.
+  const canRelease = !readonly && (authUser?.role === "admin" || (authUser?.role === "team_lead" && project?.teamLeadId === authUser?.id));
+  const releasedEarly = detail?.releasedEarly ?? null;
+  const taskNeverStarted = !(task as Task & { startedAt?: string }).startedAt && (history?.summary.sessionCount ?? 0) === 0;
+  // Team leads cannot decide their own submission (admins keep the existing exception; the server enforces both).
+  const isOwnSubmission = task.assigneeId === authUser?.id && authUser?.role !== "admin";
 
   // Team members for reassign: all active staff on this project
   const teamMembers = users.filter(
     (u) =>
       u.status === "active" &&
       u.role === "staff" &&
-      (project?.staffIds ? project.staffIds.includes(u.id) : true)
+      (projectActiveStaffIds ? projectActiveStaffIds.includes(u.id) : true) &&
+      !(project?.inactiveStaffIds && project.inactiveStaffIds.includes(u.id))
   );
 
   const handleTitleBlur = () => {
@@ -270,11 +356,11 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
     const projectStaffIds = (project?.staffIds ?? []).filter((id: string) => id !== project?.teamLeadId);
     const finalAssigneeId = pendingAssigneeId || (projectStaffIds.length === 1 ? projectStaffIds[0] : undefined);
     if (projectStaffIds.length === 0) {
-      toast("Assignment Pending — Select a Staff member", "error");
+      toast("Assignment Pending — Select a Team member", "error");
       return;
     }
     if (projectStaffIds.length > 1 && !finalAssigneeId) {
-      toast("Assignment Pending — Select a Staff member", "error");
+      toast("Assignment Pending — Select a Team member", "error");
       return;
     }
     setIsSaving(true);
@@ -283,6 +369,13 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
       if (pendingDate && (!parsedDate || Number.isNaN(parsedDate.getTime()))) {
         toast("Invalid due date", "error");
         return;
+      }
+      if (pendingDate) {
+        const check = isWorkingDay(pendingDate, calendar);
+        if (!check.isWorking) {
+          toast(`Cannot set due date to a non-working day (${check.reason}). Please select a valid working day.`, "error");
+          return;
+        }
       }
       await assignTaskMut.mutateAsync({
         taskId: task.id,
@@ -358,24 +451,39 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
   };
 
   const handleApply = async () => {
+    if (!detailReady) return; // never save before the description has been loaded
 
     const patch: Record<string, any> = {};
     if (titleEdit.trim() !== "" && titleEdit !== task.title) patch.title = titleEdit;
     if (descEdit !== (task.description || "")) patch.description = descEdit;
-    if (pendingDate !== null) patch.dueDate = pendingDate;
+    if (pendingDate !== null) {
+      if (pendingDate) {
+        const check = isWorkingDay(pendingDate, calendar);
+        if (!check.isWorking) {
+          toast(`Cannot set due date to a non-working day (${check.reason}). Please select a valid working day.`, "error");
+          return;
+        }
+      }
+      patch.dueDate = pendingDate;
+    }
     if (pendingPriority !== null) patch.priority = pendingPriority;
-    if (pendingAssigneeId !== null) patch.assigneeId = pendingAssigneeId;
-    if (Object.keys(patch).length === 0) return;
+    if (Object.keys(patch).length === 0 && pendingAssigneeId === null) return;
     setIsSaving(true);
     try {
-      // updateTaskLocal(task.id, patch as any);
-      await updateTaskMut.mutateAsync({ taskId: task.id, data: patch });
+      // Assignee changes use the dedicated assignment endpoint: it only changes the assignee (never the status,
+      // progress, due date or milestone), for a task of any milestone.
+      if (pendingAssigneeId !== null) {
+        await assignAssigneeMut.mutateAsync({ taskId: task.id, assigneeId: pendingAssigneeId });
+      }
+      if (Object.keys(patch).length > 0) {
+        await updateTaskMut.mutateAsync({ taskId: task.id, data: patch });
+      }
       setPendingDate(null);
       setPendingPriority(null);
       setPendingAssigneeId(null);
       toast("Changes saved", "success");
-    } catch {
-      toast("Failed to save changes", "error");
+    } catch (err: any) {
+      toast(err.message || "Failed to save changes", "error");
     } finally {
       setIsSaving(false);
     }
@@ -463,6 +571,32 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
           />
         </div>
 
+        {/* At Risk Banner */}
+        {Boolean((task as any)?.isAtRisk) && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 10,
+              padding: "12px 14px",
+              background: "rgba(245, 158, 11, 0.12)",
+              border: "1px solid rgba(245, 158, 11, 0.35)",
+              borderRadius: "var(--radius-md)",
+              marginBottom: 12,
+            }}
+          >
+            <AlertTriangle size={16} color="#F59E0B" style={{ flexShrink: 0, marginTop: 1 }} strokeWidth={1.5} />
+            <div>
+              <p style={{ margin: 0, fontSize: "13px", fontWeight: 600, color: "#F59E0B" }}>
+                Task Deadline At Risk
+              </p>
+              <p style={{ margin: "2px 0 0", fontSize: "var(--text-xs)", color: "var(--color-text-secondary)" }}>
+                {(task as any)?.riskReason || "This task deadline exceeds milestone or project completion date due to calendar reconciliation."}
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Change Request Banner */}
         {hasPendingCR && (
           <div
@@ -489,6 +623,31 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
           </div>
         )}
 
+        {/* Inactive Assignee Warning Banner */}
+        {isAssigneeInactive && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 10,
+              padding: "12px 14px",
+              background: "rgba(255, 154, 143, 0.12)",
+              border: "1px solid rgba(255, 154, 143, 0.4)",
+              borderRadius: "var(--radius-md)",
+            }}
+          >
+            <AlertTriangle size={16} color="#FF9A8F" style={{ flexShrink: 0, marginTop: 1 }} strokeWidth={1.5} />
+            <div>
+              <p style={{ margin: 0, fontSize: "13px", fontWeight: 600, color: "#FF9A8F" }}>
+                Inactive Assignee — Reassignment Recommended
+              </p>
+              <p style={{ margin: "2px 0 0", fontSize: "var(--text-xs)", color: "var(--color-text-secondary)" }}>
+                The assigned team member ({assignee?.name || "Assignee"}) is currently deactivated {Boolean(task.assigneeId && project?.inactiveStaffIds?.includes(task.assigneeId)) ? "on this project" : "in the firm"}. Reassignment is recommended to ensure task continuation.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Divider */}
         <div style={{ borderTop: "1px solid var(--color-border)" }} />
 
@@ -501,6 +660,31 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
             <StatusBadge status={task.status as any} size="sm" />
           </div>
         </div>
+
+        {task.status === "cancelled" && (
+          <div
+            style={{
+              padding: "12px",
+              background: "rgba(255, 107, 94, 0.08)",
+              border: "1px solid rgba(255, 107, 94, 0.25)",
+              borderRadius: "8px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "4px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", color: "#FF9A8F", fontSize: "12px", fontWeight: 600 }}>
+              <Ban size={14} />
+              <span>Task Cancelled</span>
+            </div>
+            {task.cancellationReason && (
+              <div style={{ fontSize: "12px", color: "#D4D0CB", lineHeight: 1.4 }}>
+                <span style={{ color: "#8A8580" }}>Reason: </span>
+                {task.cancellationReason}
+              </div>
+            )}
+          </div>
+        )}
 
         {task.startDate && (
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: -8 }}>
@@ -518,6 +702,8 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
           {/* Assignee with Reassign */}
           <ReassignControl
             currentAssigneeId={pendingAssigneeId ?? task.assigneeId}
+            currentAssignee={assignee}
+            isAssigneeInactive={isAssigneeInactive}
             teamMembers={teamMembers}
             onReassign={handleReassign}
             disabled={readonly || !isAdminOrLead}
@@ -528,7 +714,17 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
               <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)" }}>
                 Due Date
               </span>
-              <div style={{ display: "flex", alignItems: "center", gap: "6px", background: "var(--color-bg-input)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-sm)", padding: "4px 8px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  background: "var(--color-bg-input)",
+                  border: !isDateWorking.isWorking ? "1px solid var(--color-destructive)" : "1px solid var(--color-border)",
+                  borderRadius: "var(--radius-sm)",
+                  padding: "4px 8px",
+                }}
+              >
                 <Calendar size={14} color="var(--color-text-muted)" strokeWidth={1.5} />
                 <input
                   type="date"
@@ -544,6 +740,37 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
                   }}
                 />
               </div>
+              {!isDateWorking.isWorking && (
+                <div
+                  style={{
+                    fontSize: "11px",
+                    color: "var(--color-destructive)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    marginTop: 2,
+                  }}
+                >
+                  <span>⚠️ Non-working day ({isDateWorking.reason})</span>
+                  {nextWorkingDate && (
+                    <button
+                      type="button"
+                      onClick={() => setPendingDate(nextWorkingDate)}
+                      style={{
+                        background: "rgba(111, 220, 149, 0.15)",
+                        border: "1px solid rgba(111, 220, 149, 0.3)",
+                        color: "var(--color-accent)",
+                        borderRadius: "4px",
+                        padding: "1px 6px",
+                        cursor: "pointer",
+                        fontSize: "10px",
+                      }}
+                    >
+                      Snap to {nextWorkingDate}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "8px" }}>
@@ -574,8 +801,10 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
         </div>
 
         {/* Apply Changes Button — active tasks can be assigned with no due date and no other edits */}
-        {!readonly && (hasPendingChanges || (isAdminOrLead && ["active", "todo"].includes(task.status))) && (
-          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+        {/* Assignment is automatic when the project has a single team member: a task that already has an assignee needs
+            no confirmation, so the button appears only for an unassigned task or when there are edits to save. */}
+        {!readonly && (hasPendingChanges || (isAdminOrLead && ["active", "todo"].includes(task.status) && !task.assigneeId)) && (
+          <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12 }}>
             {["active", "todo"].includes(task.status) ? (
               <button
                 type="button"
@@ -597,12 +826,12 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
                   transition: "opacity 0.2s",
                 }}
               >
-                {isSaving ? "Assigning..." : "Assign Task"}
+                {isSaving ? "Assigning..." : (pendingAssigneeId ?? task.assigneeId) ? "Save Changes" : "Assign Task"}
               </button>
             ) : (
               <button
                 onClick={handleApply}
-                disabled={isSaving}
+                disabled={isSaving || !detailReady}
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -636,8 +865,8 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
             value={descEdit}
             onChange={(e) => setDescEdit(e.target.value)}
             onBlur={handleDescBlur}
-            disabled={readonly}
-            placeholder="Add task description…"
+            disabled={readonly || !detailReady}
+            placeholder={detailReady ? "Add task description…" : detailError ? "Description unavailable - reload to retry" : "Loading description…"}
             rows={4}
             style={{
               width: "100%",
@@ -662,13 +891,13 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)" }}>
               Subtasks
-              {(task.subtasks?.length ?? 0) > 0 && (
+              {subtaskProgress.total > 0 && (
                 <span style={{ marginLeft: 6, color: "var(--color-text-muted)", fontWeight: 400 }}>
-                  ({task.subtasks.filter((s) => s.completed).length}/{task.subtasks.length})
+                  ({subtaskProgress.done}/{subtaskProgress.total})
                 </span>
               )}
             </span>
-            {!readonly && (
+            {!readonly && detailReady && (
               <button
                 onClick={() => setIsAddingSubtask(true)}
                 style={{ background: "transparent", border: "none", cursor: "pointer", color: "var(--color-text-muted)" }}
@@ -677,6 +906,10 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
               </button>
             )}
           </div>
+
+          {!detailReady && subtaskProgress.total > 0 && (
+            <div style={{ fontSize: 13, color: "var(--color-text-muted)" }}>{detailError ? "Subtasks unavailable - reload to retry" : "Loading subtasks…"}</div>
+          )}
 
           {(task.subtasks ?? []).map((st) => (
             <div
@@ -773,12 +1006,157 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
           </>
         )}
 
+        {/* Status + who acts next (derived from the persisted status; never colour alone) */}
+        {!isAssigneeInactive && (() => {
+          const st = getTaskActionState(task.status);
+          const latestRev = history?.revisions?.length ? history.revisions[history.revisions.length - 1] : null;
+          const waitingSecs = history && history.lastSubmittedAt && st.key === "in_review"
+            ? Math.max(0, Math.round((new Date(history.serverNow).getTime() - new Date(history.lastSubmittedAt).getTime()) / 1000))
+            : null;
+          return (
+            <>
+              <div style={{ borderTop: "1px solid var(--color-border)" }} />
+              <div role="status" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <TaskActionIndicator status={task.status} />
+                  <RevisionChip count={task.revisionCount} />
+                  {clientRev?.underRevision && <ClientRevisionBadge chip={clientRev.openRevision?.chip} />}
+                </div>
+                <div style={{ fontSize: "12px", color: "var(--color-text-secondary)" }}>
+                  Next: {st.action}
+                  {waitingSecs !== null ? ` · waiting for review ${formatWaiting(waitingSecs)}` : ""}
+                </div>
+                {st.key === "in_review" && !isAdminOrLead && (
+                  <div style={{ fontSize: "12px", color: "var(--color-text-muted)" }}>
+                    Submitted. Waiting for an Admin or Team Lead to review. You cannot start new work on this task until it is decided.
+                  </div>
+                )}
+                {st.key === "rework" && latestRev && (
+                  <div style={{ background: "var(--color-bg-input)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-md)", padding: "12px", display: "flex", flexDirection: "column", gap: 6 }}>
+                    <span style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                      Revision {latestRev.revisionNumber} · {latestRev.reviewerName ?? "Reviewer"} · {format(new Date(latestRev.requestedAt), "dd MMM yyyy, p")}
+                    </span>
+                    <span style={{ fontSize: "13px", whiteSpace: "pre-wrap" }}>{latestRev.feedback}</span>
+                  </div>
+                )}
+              </div>
+            </>
+          );
+        })()}
+
+        {/* Controlled release (Admin / this project's Team Lead): lets the assignee start ONE locked task early */}
+        {canRelease && task.status === "future" && (
+          <>
+            <div style={{ borderTop: "1px solid var(--color-border)" }} />
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, background: "var(--color-bg-input)", padding: 16, borderRadius: "var(--radius-md)", border: "1px solid var(--color-border)" }}>
+              <span style={{ fontSize: 12, fontWeight: 500 }}>Locked task</span>
+              <span style={{ fontSize: 12, color: "var(--color-text-muted)" }}>{describeSequenceBlocker(detail?.sequenceBlocker)}</span>
+              {!task.assigneeId ? (
+                <span style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
+                  Assign a team member first. A task can only be released for someone who is responsible for it.
+                </span>
+              ) : !confirmRelease ? (
+                <>
+                  <span style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
+                    Release it to let {assignee?.name || "the assignee"} start it now, ahead of the sequence. They still have to click Start Task.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRelease(true)}
+                    style={{ alignSelf: "flex-start", background: "var(--color-accent)", color: "white", border: "none", borderRadius: "var(--radius-sm)", padding: "7px 14px", fontSize: 13, fontWeight: 500, cursor: "pointer" }}
+                  >
+                    Release for work
+                  </button>
+                </>
+              ) : (
+                <div role="alertdialog" aria-label="Confirm release" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <span style={{ fontSize: 12 }}>
+                    Release <strong>{task.title}</strong>{detail?.sequenceBlocker ? ` ahead of ${detail.sequenceBlocker.tasksAhead} earlier open task${detail.sequenceBlocker.tasksAhead === 1 ? "" : "s"}` : ""}? Only this task becomes available.
+                    The milestone and every other locked task stay locked, and nothing is started.
+                  </span>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button
+                      type="button"
+                      disabled={releaseMut.isPending}
+                      onClick={async () => {
+                        try {
+                          await releaseMut.mutateAsync({ taskId: task.id });
+                          toast(`Task released. ${assignee?.name || "The assignee"} can now start it.`, "success");
+                          setConfirmRelease(false);
+                        } catch (e: any) {
+                          toast(e.message || "Failed to release task", "error");
+                        }
+                      }}
+                      style={{ background: "var(--color-accent)", color: "white", border: "none", borderRadius: "var(--radius-sm)", padding: "7px 14px", fontSize: 13, fontWeight: 500, cursor: releaseMut.isPending ? "not-allowed" : "pointer", opacity: releaseMut.isPending ? 0.6 : 1 }}
+                    >
+                      {releaseMut.isPending ? "Releasing…" : "Confirm release"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={releaseMut.isPending}
+                      onClick={() => setConfirmRelease(false)}
+                      style={{ background: "transparent", color: "var(--color-text-secondary)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-sm)", padding: "7px 14px", fontSize: 13, cursor: "pointer" }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* Released early: visible to Admin / Team Lead, with Lock again until work has started */}
+        {isAdminOrLead && releasedEarly && ["todo", "in_progress"].includes(task.status) && (
+          <>
+            <div style={{ borderTop: "1px solid var(--color-border)" }} />
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, background: "var(--color-bg-input)", padding: 16, borderRadius: "var(--radius-md)", border: "1px solid var(--color-border)" }}>
+              <span style={{ fontSize: 12, fontWeight: 500 }}>Released early</span>
+              <span style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
+                {releasedEarly.byName || "An Admin or Team Lead"} released this task on {format(new Date(releasedEarly.at), "dd MMM yyyy, p")}, ahead of the sequence.
+                {task.status === "todo" && taskNeverStarted ? " It has not been started yet." : ""}
+              </span>
+              {canRelease && task.status === "todo" && taskNeverStarted && (
+                <button
+                  type="button"
+                  disabled={relockMut.isPending}
+                  onClick={async () => {
+                    try {
+                      await relockMut.mutateAsync({ taskId: task.id });
+                      toast("Task locked again until it is next in the sequence", "success");
+                    } catch (e: any) {
+                      toast(e.message || "Failed to lock task", "error");
+                    }
+                  }}
+                  style={{ alignSelf: "flex-start", background: "transparent", color: "var(--color-text-secondary)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-sm)", padding: "7px 14px", fontSize: 13, cursor: relockMut.isPending ? "not-allowed" : "pointer" }}
+                >
+                  {relockMut.isPending ? "Locking…" : "Lock again"}
+                </button>
+              )}
+            </div>
+          </>
+        )}
+
         {/* Staff Actions */}
         {!isAdminOrLead && readonly && (
           <>
             <div style={{ borderTop: "1px solid var(--color-border)" }} />
             <div style={{ display: "flex", flexDirection: "column", gap: "12px", background: "var(--color-bg-input)", padding: "16px", borderRadius: "var(--radius-md)", border: "1px solid var(--color-border)" }}>
-              {['assigned', 'revision_requested'].includes(task.status) && (
+              {task.status === "future" && task.assigneeId === authUser?.id && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: "12px", color: "var(--color-text-muted)" }}>
+                  <span>Not yet available: this task is locked until the earlier tasks in the project are approved.</span>
+                  <span>{describeSequenceBlocker(detail?.sequenceBlocker)}</span>
+                  <span>Being assigned does not start a task. It opens for you once it is next in the sequence, or when your Team Lead releases it.</span>
+                </div>
+              )}
+              {releasedEarly && task.status === "todo" && task.assigneeId === authUser?.id && (
+                <div style={{ fontSize: "12px", color: "var(--color-text-muted)" }}>
+                  Released early by {releasedEarly.byName || "your Team Lead"}. You can start it now, even though earlier tasks are still open.
+                </div>
+              )}
+              {/* Explicit start: an auto-assigned template task is 'active' (not started) until the assignee clicks this. */}
+              {(['active', 'todo', 'assigned', 'revision_requested'].includes(task.status) ||
+                (task.status === 'in_progress' && history?.summary.hasOpenSession === false)) && task.assigneeId === authUser?.id && (
                 <button
                   onClick={async () => {
                     try {
@@ -791,7 +1169,7 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
                   }}
                   style={{ width: "100%", background: "var(--color-accent)", color: "white", border: "none", borderRadius: "var(--radius-sm)", padding: "8px 16px", fontSize: "13px", fontWeight: 500, cursor: "pointer" }}
                 >
-                  Start Task
+                  {(task as Task & { startedAt?: string }).startedAt || (history?.summary.sessionCount ?? 0) > 0 ? "Resume Work" : "Start Task"}
                 </button>
               )}
               {task.status === "in_progress" && (
@@ -814,78 +1192,413 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
           </>
         )}
 
-        {/* Approval section */}
+        {/* Approval section: reviewer decision with required feedback for rework */}
         {isAdminOrLead && ['review', 'submitted_for_review'].includes(task.status) && (
           <>
             <div style={{ borderTop: "1px solid var(--color-border)" }} />
             <div style={{ display: "flex", flexDirection: "column", gap: "12px", background: "var(--color-bg-input)", padding: "16px", borderRadius: "var(--radius-md)", border: "1px solid var(--color-border)" }}>
               <span style={{ fontSize: "12px", fontWeight: 500, display: "flex", alignItems: "center", gap: "8px" }}>
                 <Check size={14} strokeWidth={1.5} color="var(--color-success)" />
-                Task requires approval
+                Reviewer action required
               </span>
-              <div style={{ display: "flex", gap: "12px" }}>
-                <button
-                  onClick={async () => {
-                    try {
-                      await approveTaskMut.mutateAsync({ taskId: task.id });
-                      toast("Task approved", "success");
-                      onClose();
-                    } catch (e: any) {
-                      toast(e.message || "Failed to approve task", "error");
-                    }
-                  }}
-                  style={{ flex: 1, background: "var(--color-success)", color: "white", border: "none", borderRadius: "var(--radius-sm)", padding: "8px 16px", fontSize: "13px", fontWeight: 500, cursor: "pointer" }}
-                >
-                  Approve
-                </button>
-                <button
-                  onClick={async () => {
-                    try {
-                      await requestRevisionMut.mutateAsync({ taskId: task.id, remark: "Revision required", newDueDate: task.dueDate || "" });
-                      toast("Revision requested", "success");
-                      onClose();
-                    } catch (e: any) {
-                      toast(e.message || "Failed to request revision", "error");
-                    }
-                  }}
-                  style={{ flex: 1, background: "var(--color-warning)", color: "white", border: "none", borderRadius: "var(--radius-sm)", padding: "8px 16px", fontSize: "13px", fontWeight: 500, cursor: "pointer" }}
-                >
-                  Request Revision
-                </button>
-              </div>
+              {!!history?.revisions?.length && (
+                <div style={{ fontSize: "12px", color: "var(--color-text-secondary)", display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span style={{ color: "var(--color-text-muted)" }}>Previous feedback</span>
+                  {history.revisions.map((r) => (
+                    <div key={r.id}>R{r.revisionNumber}: {r.feedback}</div>
+                  ))}
+                </div>
+              )}
+              {isOwnSubmission ? (
+                <div style={{ fontSize: "12px", color: "var(--color-text-muted)" }}>
+                  You cannot review your own submission. Another reviewer must decide it.
+                </div>
+              ) : (
+                <>
+                  <textarea
+                    value={reviewFeedback}
+                    onChange={(e) => setReviewFeedback(e.target.value)}
+                    placeholder="Feedback for the assignee (required to request rework)"
+                    rows={3}
+                    aria-label="Review feedback"
+                    style={{ width: "100%", background: "var(--color-bg-surface, transparent)", color: "inherit", border: "1px solid var(--color-border)", borderRadius: "var(--radius-sm)", padding: "8px", fontSize: "13px", resize: "vertical" }}
+                  />
+                  <div style={{ display: "flex", gap: "12px" }}>
+                    <button
+                      disabled={isSaving}
+                      onClick={async () => {
+                        setIsSaving(true);
+                        try {
+                          await approveTaskMut.mutateAsync({ taskId: task.id });
+                          toast("Task approved", "success");
+                          setReviewFeedback("");
+                          onClose();
+                        } catch (e) {
+                          toast(e instanceof Error && e.message ? e.message : "Failed to approve task", "error");
+                        } finally {
+                          setIsSaving(false);
+                        }
+                      }}
+                      style={{ flex: 1, background: "var(--color-success)", color: "white", border: "none", borderRadius: "var(--radius-sm)", padding: "8px 16px", fontSize: "13px", fontWeight: 500, cursor: "pointer" }}
+                    >
+                      Approve
+                    </button>
+                    <button
+                      disabled={isSaving || reviewFeedback.trim() === ""}
+                      title={reviewFeedback.trim() === "" ? "Enter feedback to request rework" : undefined}
+                      onClick={async () => {
+                        setIsSaving(true);
+                        try {
+                          await requestRevisionMut.mutateAsync({ taskId: task.id, remark: reviewFeedback.trim() });
+                          toast("Rework requested", "success");
+                          setReviewFeedback("");
+                          onClose();
+                        } catch (e) {
+                          toast(e instanceof Error && e.message ? e.message : "Failed to request rework", "error");
+                        } finally {
+                          setIsSaving(false);
+                        }
+                      }}
+                      style={{ flex: 1, background: "var(--color-warning)", color: "white", border: "none", borderRadius: "var(--radius-sm)", padding: "8px 16px", fontSize: "13px", fontWeight: 500, cursor: reviewFeedback.trim() === "" ? "not-allowed" : "pointer", opacity: reviewFeedback.trim() === "" ? 0.6 : 1 }}
+                    >
+                      Request Rework
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </>
         )}
 
+        {/* Revision history: every rework cycle, never overwritten */}
+        {!!history?.revisions?.length && (
+          <>
+            <div style={{ borderTop: "1px solid var(--color-border)" }} />
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)" }}>
+                Revision history · {history.revisionCount} {history.revisionCount === 1 ? "revision" : "revisions"}
+              </span>
+              {history.revisions.map((r) => (
+                <div key={r.id} style={{ border: "1px solid var(--color-border)", borderRadius: "var(--radius-md)", padding: "10px 12px", display: "flex", flexDirection: "column", gap: 4, fontSize: "12px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                    <span style={{ fontWeight: 600 }}>Revision {r.revisionNumber}</span>
+                    <span style={{ color: "var(--color-text-muted)" }}>
+                      {r.outcome === "pending" ? "In progress" : r.outcome === "approved" ? "Approved" : "Rework requested again"}
+                    </span>
+                  </div>
+                  <div style={{ whiteSpace: "pre-wrap", fontSize: "13px" }}>{r.feedback}</div>
+                  <div style={{ color: "var(--color-text-muted)" }}>
+                    Requested by {r.reviewerName ?? "reviewer"} · {format(new Date(r.requestedAt), "dd MMM yyyy, p")}
+                    {r.assigneeName ? ` · for ${r.assigneeName}` : ""}
+                  </div>
+                  <div style={{ color: "var(--color-text-muted)" }}>
+                    Resumed: {r.resumedAt ? format(new Date(r.resumedAt), "dd MMM, p") : "—"} · Resubmitted: {r.resubmittedAt ? format(new Date(r.resubmittedAt), "dd MMM, p") : "—"} · Decided: {r.decidedAt ? `${format(new Date(r.decidedAt), "dd MMM, p")}${r.decidedByName ? ` by ${r.decidedByName}` : ""}` : "—"}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {/* Post-completion client revisions (separate from the rework history above; the task stays completed) */}
+        <ClientRevisionPanel
+          firmId={firmId}
+          taskId={task.id}
+          taskStatus={task.status}
+          staffOptions={teamMembers.map((u) => ({ id: u.id, name: u.name }))}
+        />
+
         <div style={{ borderTop: "1px solid var(--color-border)" }} />
 
-        {/* Activity log */}
+        {/* Timing + server-side history */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)" }}>
+            Timing{clientRev && clientRev.clientRevisionCount > 0 ? " · original task (revision time is shown under Client revisions)" : ""}
+          </span>
+          {history ? (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px 16px", fontSize: "12px" }}>
+              {([
+                ["Assigned", history.summary.assignedAt],
+                ["Work started", history.summary.firstStartedAt],
+                ["Last resumed", history.summary.lastResumedAt],
+                ["First submitted", history.firstSubmittedAt],
+                ["Last submitted", history.summary.submittedAt],
+                ["Approved", history.approvedAt],
+                ["Completed", history.summary.completedAt],
+              ] as const).map(([label, value]) => (
+                <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <span style={{ color: "var(--color-text-muted)" }}>{label}</span>
+                  <span>{value ? format(new Date(value), "dd MMM yyyy, p") : "—"}</span>
+                </div>
+              ))}
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <span style={{ color: "var(--color-text-muted)" }}>Active work time</span>
+                <span style={{ fontWeight: 600 }}>
+                  {history.summary.sessionCount > 0 ? formatDurationSeconds(history.summary.totalSeconds) : "—"}
+                  {history.summary.hasOpenSession ? " (running)" : ""}
+                </span>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <span style={{ color: "var(--color-text-muted)" }}>Work sessions</span>
+                <span>{history.summary.sessionCount}</span>
+              </div>
+            </div>
+          ) : (
+            <div style={{ fontSize: "13px", color: "var(--color-text-muted)" }}>Loading timing…</div>
+          )}
+        </div>
+
+        <div style={{ borderTop: "1px solid var(--color-border)" }} />
+
+        {/* Activity history (server-side, chronological) */}
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)" }}>
             Activity
           </span>
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            {taskActivities.length === 0 ? (
+            {!history || history.events.length === 0 ? (
               <div style={{ fontSize: "13px", color: "var(--color-text-muted)" }}>No recent activity</div>
             ) : (
-              taskActivities.map((act) => (
-                <div key={act.id} style={{ display: "flex", gap: "12px" }}>
-                  <Avatar name={act.userName} size="sm" />
+              history.events.map((ev) => (
+                <div key={ev.id} style={{ display: "flex", gap: "12px" }}>
+                  <Avatar name={ev.userName || "System"} size="sm" />
                   <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
                     <div style={{ fontSize: "13px" }}>
-                      <span style={{ fontWeight: 500 }}>{act.userName}</span> {act.description}
+                      {ev.userName && <span style={{ fontWeight: 500 }}>{ev.userName} </span>}
+                      {ev.description}
+                      {ev.fromStatus && ev.toStatus && ev.fromStatus !== ev.toStatus && (
+                        <span style={{ color: "var(--color-text-muted)" }}> ({ev.fromStatus.replace(/_/g, " ")} → {ev.toStatus.replace(/_/g, " ")})</span>
+                      )}
                     </div>
                     <span style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
-                      {formatRelativeTime(act.createdAt)}
+                      {format(new Date(ev.at), "dd MMM yyyy, p")}
                     </span>
                   </div>
                 </div>
               ))
             )}
+            {history && history.sessions.length > 0 && (
+              <div style={{ fontSize: "12px", color: "var(--color-text-muted)", display: "flex", flexDirection: "column", gap: 4 }}>
+                {history.sessions.map((x, i) => (
+                  <div key={x.id}>
+                    Session {i + 1}: {format(new Date(x.startedAt), "dd MMM, p")} – {x.endedAt ? format(new Date(x.endedAt), "p") : "running"}
+                    {x.endedAt && x.durationSeconds !== null ? ` · ${formatDurationSeconds(x.durationSeconds)}` : ""}
+                    {x.endReason ? ` · ended: ${x.endReason}` : ""}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
+        {/* Danger Zone: Cancel, Archive, Delete */}
+        {isAdminOrLead && !readonly && (
+          <>
+            <div style={{ borderTop: "1px solid var(--color-border)" }} />
+            <div
+              style={{
+                borderRadius: "8px",
+                border: "1px solid rgba(255, 107, 94, 0.22)",
+                background: "rgba(255, 107, 94, 0.03)",
+                padding: "16px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "14px",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <AlertTriangle size={15} color="#FF9A8F" />
+                <span
+                  style={{
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.08em",
+                    color: "#FF9A8F",
+                  }}
+                >
+                  Danger Zone
+                </span>
+              </div>
+              <p style={{ fontSize: "12px", color: "#8A8580", margin: 0, lineHeight: 1.5 }}>
+                Careful: These actions alter task execution status or permanently remove records.
+              </p>
+
+              {/* Cancel Task */}
+              {task.status !== "cancelled" && !["completed", "approved", "done"].includes(task.status) && (
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    paddingTop: "12px",
+                    borderTop: "1px solid rgba(255, 255, 255, 0.06)",
+                    gap: "12px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 500, color: "#F3F1EE" }}>
+                      Cancel Task
+                    </div>
+                    <div style={{ fontSize: "11px", color: "#8A8580", marginTop: "2px" }}>
+                      Halt active timer and remove from active execution while preserving history.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsCancelModalOpen(true)}
+                    style={{
+                      padding: "6px 14px",
+                      borderRadius: "6px",
+                      background: "rgba(255, 166, 77, 0.15)",
+                      border: "1px solid rgba(255, 166, 77, 0.35)",
+                      color: "#FFC38A",
+                      fontSize: "12px",
+                      fontWeight: 500,
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Ban size={13} />
+                    <span>Cancel Task</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Archive Task */}
+              {!task.isArchived && (
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    paddingTop: "12px",
+                    borderTop: "1px solid rgba(255, 255, 255, 0.06)",
+                    gap: "12px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 500, color: "#F3F1EE" }}>
+                      Archive Task
+                    </div>
+                    <div style={{ fontSize: "11px", color: "#8A8580", marginTop: "2px" }}>
+                      Hide from active views without losing time logs or audit history.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsArchiveModalOpen(true)}
+                    style={{
+                      padding: "6px 14px",
+                      borderRadius: "6px",
+                      background: "rgba(255, 255, 255, 0.08)",
+                      border: "1px solid rgba(255, 255, 255, 0.2)",
+                      color: "#CFCAC4",
+                      fontSize: "12px",
+                      fontWeight: 500,
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Archive size={13} />
+                    <span>Archive Task</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Delete Task (only unassigned & no history) */}
+              {!task.assigneeId && ["future", "todo", "active"].includes(task.status) && (
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    paddingTop: "12px",
+                    borderTop: "1px solid rgba(255, 255, 255, 0.06)",
+                    gap: "12px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 500, color: "#FF9A8F" }}>
+                      Delete Task
+                    </div>
+                    <div style={{ fontSize: "11px", color: "#8A8580", marginTop: "2px" }}>
+                      Permanently remove unstarted task and its subtasks.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsDeleteModalOpen(true)}
+                    style={{
+                      padding: "6px 14px",
+                      borderRadius: "6px",
+                      background: "rgba(255, 107, 94, 0.15)",
+                      border: "1px solid rgba(255, 107, 94, 0.35)",
+                      color: "#FF9A8F",
+                      fontSize: "12px",
+                      fontWeight: 500,
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Trash2 size={13} />
+                    <span>Delete Task</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
       </div>
+
+      {/* Confirmation Dialogs */}
+      <CancelTaskDialog
+        task={task}
+        open={isCancelModalOpen}
+        onClose={() => setIsCancelModalOpen(false)}
+        onSuccess={() => {
+          setIsCancelModalOpen(false);
+          onClose();
+        }}
+      />
+
+      <DeleteTaskDialog
+        task={task}
+        open={isDeleteModalOpen}
+        onClose={() => setIsDeleteModalOpen(false)}
+        onSuccess={() => {
+          setIsDeleteModalOpen(false);
+          onClose();
+        }}
+        onSwitchToCancel={() => {
+          setIsDeleteModalOpen(false);
+          setIsCancelModalOpen(true);
+        }}
+        onSwitchToArchive={() => {
+          setIsDeleteModalOpen(false);
+          setIsArchiveModalOpen(true);
+        }}
+      />
+
+      <ArchiveTaskDialog
+        task={task}
+        open={isArchiveModalOpen}
+        onClose={() => setIsArchiveModalOpen(false)}
+        onSuccess={() => {
+          setIsArchiveModalOpen(false);
+          onClose();
+        }}
+      />
     </Drawer>
   );
 }

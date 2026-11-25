@@ -92,7 +92,7 @@ interface RespondFormProps {
 }
 
 function RespondForm({ rfi, userId, onClose }: RespondFormProps) {
-  const { respond } = useRfiStore();
+  const respond = useRfiStore((s) => s.respond);
   const [text, setText] = useState("");
   const [submitStatus, setSubmitStatus] = useState<"responded" | "closed">(
     "responded"
@@ -309,12 +309,16 @@ function SkeletonRow() {
 export default function RFIPage() {
   const params = useParams<{ firmSlug: string }>();
   const router = useRouter();
-  const { rfis, respond, close, setPriority } = useRfiStore();
-  const { projects } = useProjectStore();
-  const { user, firm } = useAuthStore();
+  const rfis = useRfiStore((s) => s.rfis);
+  const respond = useRfiStore((s) => s.respond);
+  const close = useRfiStore((s) => s.close);
+  const setPriority = useRfiStore((s) => s.setPriority);
+  const projects = useProjectStore((s) => s.projects);
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
 
   /* UI state */
-  const [loading, setLoading] = useState(true);
+  const [loading] = useState(false); // fake 1.2s skeleton removed (perf audit F-01)
   const [tabFilter, setTabFilter] = useState<TabFilter>("all");
   const [priorityFilter, setPriorityFilter] = useState<"all" | Priority>("all");
   const [projectFilter, setProjectFilter] = useState("all");
@@ -323,11 +327,6 @@ export default function RFIPage() {
   const [priorityDropdownId, setPriorityDropdownId] = useState<string | null>(
     null
   );
-
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
 
   /* Derived data */
   const firmProjects = useMemo(

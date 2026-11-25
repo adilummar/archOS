@@ -16,32 +16,41 @@ import { DBProvider } from "@/components/providers/DBProvider";
 
 /** Map pathname segment → human readable page title */
 function getPageTitle(pathname: string): string {
-  const segment = pathname.split("/").pop() ?? "";
-  const map: Record<string, string> = {
-    dashboard: "Dashboard",
-    staff: "Staff",
-    projects: "Projects",
-    tasks: "Tasks",
-    attendance: "Attendance",
-    time: "Time Tracker",
-    leave: "Leave",
-    meetings: "Meetings",
-    rfi: "RFIs",
-    "site-reports": "Site Reports",
-    crm: "CRM",
-    finance: "Finance",
-    "change-requests": "Change Requests",
-    "variation-orders": "Variation Orders",
-    settings: "Settings",
-  };
-  return map[segment] ?? segment.charAt(0).toUpperCase() + segment.slice(1);
+  const segments = pathname.split("/").filter(Boolean);
+  // Remove firmSlug (first segment)
+  const routeSegments = segments.slice(1);
+  if (routeSegments.length === 0) return "Dashboard";
+
+  const primary = routeSegments[0];
+  if (primary === "dashboard") return "Dashboard";
+  if (primary === "staff") {
+    return routeSegments.length > 1 ? "Team Profile" : "Team Directory";
+  }
+  if (primary === "projects") {
+    return routeSegments.length > 1 ? "Project Workspace" : "Projects";
+  }
+  if (primary === "tasks") return "Tasks & Approvals";
+  if (primary === "attendance") return "Attendance";
+  if (primary === "settings") return "Settings";
+  if (primary === "time") return "Time Tracker";
+  if (primary === "leave") return "Leave";
+  if (primary === "meetings") return "Meetings";
+  if (primary === "rfi") return "RFIs";
+  if (primary === "site-reports") return "Site Reports";
+  if (primary === "crm") return "CRM";
+  if (primary === "finance") return "Finance";
+  if (primary === "change-requests") return "Change Requests";
+  if (primary === "variation-orders") return "Variation Orders";
+
+  return primary.charAt(0).toUpperCase() + primary.slice(1);
 }
 
 export default function FirmAppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const params = useParams<{ firmSlug: string }>();
   const pathname = usePathname();
-  const { user, firm } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -83,7 +92,12 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
   // Client-side redirect removed to prevent race conditions on hard reload.
 
   if (!user || !firm) {
+    // DBProvider MUST be mounted here too (perf audit F-02c): on a fresh tab the persisted
+    // (sessionStorage) auth store is empty, and nothing else would ever call /api/auth/me.
+    // It stays at child index 0 in both returns so React preserves it across the swap.
     return (
+      <>
+      <DBProvider firmSlug={params.firmSlug} />
       <div
         style={{
           minHeight: "100vh",
@@ -106,6 +120,7 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
         />
         <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
       </div>
+      </>
     );
   }
 
@@ -113,10 +128,10 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
 
   return (
     <>
-      <ToastProvider />
-      {/* DB data bridge — fetches from PostgreSQL and hydrates Zustand */}
+      {/* DB data bridge — fetches from PostgreSQL and hydrates Zustand (kept at index 0, see above) */}
       <DBProvider firmSlug={params.firmSlug} />
-      <div className="flex min-h-screen">
+      <ToastProvider />
+      <div className="flex h-screen overflow-hidden bg-[#080808]">
         <Sidebar
           firmSlug={params.firmSlug}
           collapsed={sidebarCollapsed}
@@ -124,13 +139,13 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
           mobileOpen={mobileOpen}
           onCloseMobile={() => setMobileOpen(false)}
         />
-        <div className="flex-1 flex flex-col min-w-0 relative">
+        <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden relative">
           <Topbar title={pageTitle} firmSlug={params.firmSlug} onToggleMobile={() => setMobileOpen(true)} />
           <main
+            data-app-scroll
+            className="flex-1 overflow-y-auto"
             style={{
-              flex: 1,
               background: "var(--color-bg-canvas)",
-              overflowY: "auto",
             }}
           >
             {children}

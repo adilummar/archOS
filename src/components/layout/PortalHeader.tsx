@@ -15,8 +15,9 @@ interface PortalHeaderProps {
 export function PortalHeader({ projectId, type = "client" }: PortalHeaderProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { portalSession, logoutPortal } = useAuthStore();
-  const { firms } = useFirmStore();
+  const portalSession = useAuthStore((s) => s.portalSession);
+  const logoutPortal = useAuthStore((s) => s.logoutPortal);
+  const firms = useFirmStore((s) => s.firms);
 
   // For a real app, you'd get the firmId from the project to get the right branding
   const firm = firms[0]; // fallback to first firm for demo if needed

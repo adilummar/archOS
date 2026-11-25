@@ -6,7 +6,7 @@
  * Auto-numbered RFI-001, RFI-002 per project.
  */
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { format, parseISO } from "date-fns";
 import { MessageSquare, Plus, Send, X, Check } from "lucide-react";
 import { useRfiStore } from "../../lib/store/rfi.store";
@@ -32,8 +32,9 @@ function RfiRow({
   canRespond: boolean;
   userId: string;
 }) {
-  const { respond, close } = useRfiStore();
-  const { users } = useFirmStore();
+  const respond = useRfiStore((s) => s.respond);
+  const close = useRfiStore((s) => s.close);
+  const users = useFirmStore((s) => s.users);
   const [responding, setResponding] = useState(false);
   const [responseText, setResponseText] = useState(rfi.responseText ?? "");
 
@@ -289,15 +290,11 @@ function RfiRow({
 }
 
 export function RfiTab({ project }: { project: Project }) {
-  const { rfis } = useRfiStore();
-  const { user, firm } = useAuthStore();
-  const [loading, setLoading] = useState(true);
+  const rfis = useRfiStore((s) => s.rfis);
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const [loading] = useState(false); // fake 1.2s skeleton removed (perf audit F-01)
   const [filterStatus, setFilterStatus] = useState<"all" | "open" | "responded" | "closed">("all");
-
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
 
   const projectRfis = rfis
     .filter((r) => r.projectId === project.id)

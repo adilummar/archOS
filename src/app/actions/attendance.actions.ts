@@ -13,7 +13,7 @@ async function getCtx() {
 /** @deprecated Migrated to TanStack Query */
 export async function getTodaySession(userId: string, email?: string) {
   const ctx = await getCtx();
-  const result = await Service.getTodaySession(ctx, userId, email);
+  const result = await Service.getTodaySession(ctx, userId);
   return result;
 }
 

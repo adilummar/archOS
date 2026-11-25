@@ -1,40 +1,37 @@
 import { getSession } from "@/lib/session";
 import { AuthContext } from "./auth.service";
 import { prisma } from "@/lib/db";
-import { withAuthTx } from "@/lib/db-tx";
-function todayStr() {
-  return new Date().toISOString().slice(0, 10);
-}
+import { withAuthTx, type AuthTx } from "@/lib/db-tx";
+import { getTodayInTimezone, localTimeToUtc } from "@/lib/timezone";
+import { closeUserWorkSessionsTx, beginTaskWorkSessionTx } from "@/lib/work-session-coordinator";
+import { withEffectiveMinutesTx } from "./attendance-correction.service";
+
 function minutesBetween(start: Date, end: Date) {
-  return Math.round((end.getTime() - start.getTime()) / 60000);
+  return Math.max(0, Math.round((end.getTime() - start.getTime()) / 60000));
+}
+
+async function getFirmTimezone(tx: any, firmId: string): Promise<string> {
+  const firm = await tx.firm.findUnique({
+    where: { id: firmId },
+    select: { timezone: true }
+  });
+  return firm?.timezone || "Asia/Kolkata";
 }
 
 /**
  * Resolves the real PostgreSQL user ID.
- * If the passed userId doesn't exist (demo seed ID), falls back to email lookup.
- * This prevents foreign key errors when the auth store has stale demo IDs.
  */
 async function resolveUserId(userId: string, email?: string): Promise<string | null> {
-  // Try by ID first
   const byId = await prisma.user.findUnique({
-    where: {
-      id: userId
-    },
-    select: {
-      id: true
-    }
+    where: { id: userId },
+    select: { id: true }
   });
   if (byId) return byId.id;
 
-  // Fallback: look up by email
   if (email) {
     const byEmail = await prisma.user.findUnique({
-      where: {
-        email
-      },
-      select: {
-        id: true
-      }
+      where: { email },
+      select: { id: true }
     });
     if (byEmail) return byEmail.id;
   }
@@ -42,245 +39,238 @@ async function resolveUserId(userId: string, email?: string): Promise<string | n
 }
 
 // ── GET today's session for a user ───────────────────────────────────────────
-export async function getTodaySession(ctx: AuthContext, userId: string, email?: string) {
+export async function getTodaySession(ctx: AuthContext, userId: string) {
   return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        const authSession = await getSession();
-        if (!ctx.userId) throw new Error("Unauthorized");
-        const currentUser = await tx.user.findUnique({
-          where: {
-            id: ctx.userId
-          },
-          select: {
-            id: true,
-            firmId: true,
-            role: true
-          }
-        });
-        if (!currentUser) throw new Error("Unauthorized");
+    if (!ctx.userId) throw Object.assign(new Error("Unauthorized"), { code: "UNAUTHORIZED" });
+    const realUserId = ctx.userId;
+    const tz = await getFirmTimezone(tx, ctx.firmId);
+    const today = getTodayInTimezone(tz);
 
-        // Resolve to real DB user ID first
-        const realUserId = ctx.userId;
-        if (!realUserId) return null;
-        return tx.attendanceSession.findUnique({
-          where: {
-            userId_date: {
-              userId: realUserId,
-              date: todayStr()
-            }
-          },
-          include: {
-            taskSegments: {
-              orderBy: {
-                startTime: "asc"
-              }
-            },
-            breakRecords: {
-              orderBy: {
-                startTime: "asc"
-              }
-            }
-          }
-        });
-      });
+    return tx.attendanceSession.findUnique({
+      where: {
+        firmId_userId_date: {
+          firmId: ctx.firmId,
+          userId: realUserId,
+          date: today
+        }
+      },
+      include: {
+        workIntervals: {
+          orderBy: { intervalIndex: "asc" }
+        },
+        taskSegments: {
+          orderBy: { startTime: "asc" }
+        },
+        breakRecords: {
+          orderBy: { startTime: "asc" }
+        }
+      }
     });
   });
 }
 
-// ── CHECK IN ─────────────────────────────────────────────────────────────────
-export async function checkIn(ctx: AuthContext, data: {
-  projectId: string;
-  taskId: string;
+// ── CHECK IN / RESUME WORK INTERVAL ──────────────────────────────────────────
+export async function checkIn(ctx: AuthContext, data?: {
+  projectId?: string;
+  taskId?: string;
 }) {
-  // ── 1. Basic input validation ─────────────────────────────────────────────
-  if (!data.projectId) throw Object.assign(new Error('projectId is required'), { code: 'MISSING_FIELD' });
-  if (!data.taskId) throw Object.assign(new Error('taskId is required'), { code: 'MISSING_FIELD' });
-
   return withAuthTx(ctx, async tx => {
-    // ── 2. Verify authenticated user exists in this firm ──────────────────
     if (!ctx.userId) throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
     const currentUser = await tx.user.findUnique({
       where: { id: ctx.userId },
       select: { id: true, firmId: true, role: true, status: true }
     });
-    if (!currentUser) throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
-    if (currentUser.firmId !== ctx.firmId) throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
-
-    // ── 3. Validate Project: exists + belongs to this firm ────────────────
-    const project = await tx.project.findFirst({
-      where: { id: data.projectId, firmId: ctx.firmId }
-    });
-    if (!project) throw Object.assign(new Error('Project not found or not accessible'), { code: 'NOT_FOUND' });
-
-    // ── 4. Validate ProjectStaff membership (enforced for staff role) ─────
-    if (ctx.role === 'staff') {
-      const membership = await tx.projectStaff.findFirst({
-        where: { projectId: data.projectId, userId: ctx.userId }
-      });
-      if (!membership) {
-        throw Object.assign(new Error('You are not a member of this project'), { code: 'FORBIDDEN' });
-      }
+    if (!currentUser || currentUser.firmId !== ctx.firmId) {
+      throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
     }
 
-    // ── 5. Validate Task: exists + correct firm + correct project ─────────
-    const task = await tx.task.findFirst({
-      where: { id: data.taskId, firmId: ctx.firmId, projectId: data.projectId }
-    });
-    if (!task) throw Object.assign(new Error('Task not found in this project'), { code: 'NOT_FOUND' });
+    // D5: check-in starts the WORKDAY only. Any project/task in the payload is ignored: no task is validated, no
+    // TaskTimeSegment is created, currentTaskId is not set and no TaskWorkSession opens (staff starts a task explicitly).
+    void data;
+    const validProjectId: string | null = null;
+    const validTaskId: string | null = null;
 
-    // ── 6. Validate Task is assigned to this Staff ────────────────────────
-    if (task.assigneeId !== ctx.userId) {
-      throw Object.assign(new Error('This task is not assigned to you'), { code: 'FORBIDDEN' });
-    }
-
-    // ── 7. Validate Task is in a startable state ──────────────────────────
-    // LOCKED: assigned | active | revision_requested are startable
-    const STARTABLE_STATES = ['assigned', 'active', 'revision_requested'];
-    if (!STARTABLE_STATES.includes(task.status)) {
-      throw Object.assign(
-        new Error('Task cannot be started from state: ' + task.status),
-        { code: 'CONFLICT' }
-      );
-    }
-
-    // ── 8. Guard: no existing open AttendanceSession ──────────────────────
-    const existingSession = await tx.attendanceSession.findFirst({
-      where: { userId: ctx.userId, status: { in: ['working', 'on_break'] } }
-    });
-    if (existingSession) {
-      throw Object.assign(new Error('Staff is already checked in'), { code: 'ALREADY_CHECKED_IN' });
-    }
-
-    // ── 9. Guard: no existing open TaskTimeSegment ────────────────────────
-    const existingSegment = await tx.taskTimeSegment.findFirst({
-      where: { endTime: null, session: { userId: ctx.userId } }
-    });
-    if (existingSegment) {
-      throw Object.assign(new Error('Staff already has an active task segment'), { code: 'SEGMENT_CONFLICT' });
-    }
-
+    const tz = await getFirmTimezone(tx, ctx.firmId);
+    const today = getTodayInTimezone(tz);
     const now = new Date();
 
-    // ── 10. Start the Task (IN_PROGRESS) inside this transaction ─────────
-    await tx.task.update({
-      where: { id: data.taskId },
-      data: { status: 'in_progress', startedAt: task.startedAt ?? now }
-    });
-    await tx.activityLog.create({
-      data: {
+    // Identify stale open sessions from prior days (date < today)
+    // Flag them non-destructively so employee is NOT blocked from checking in today
+    const stalePriorSessions = await tx.attendanceSession.findMany({
+      where: {
         firmId: ctx.firmId,
         userId: ctx.userId,
-        projectId: data.projectId,
-        entity: 'task',
-        entityId: data.taskId,
-        action: 'started',
-        description: 'Task started via attendance check-in'
+        date: { lt: today },
+        status: { in: ['working', 'on_break', 'idle'] }
       }
     });
 
-    // ── 11. Create AttendanceSession + TaskTimeSegment atomically ─────────
-    const session = await tx.attendanceSession.create({
-      data: {
-        userId: ctx.userId,
-        firmId: ctx.firmId,
-        date: todayStr(),
-        status: 'working',
-        currentProjectId: data.projectId,
-        currentTaskId: data.taskId,
-        checkInTime: now,
-        taskSegments: {
-          create: {
-            projectId: data.projectId,
-            taskId: data.taskId,
-            startTime: now
-          }
+    for (const stale of stalePriorSessions) {
+      await tx.attendanceSession.update({
+        where: { id: stale.id },
+        data: {
+          status: 'missed_checkout',
+          isFlagged: true,
+          flaggedReason: 'MISSED_CHECKOUT_SUBSEQUENT_DAY_CHECKIN'
+        }
+      });
+      await tx.attendanceWorkInterval.updateMany({
+        where: { sessionId: stale.id, status: 'active' },
+        data: { status: 'abandoned' }
+      });
+      await tx.taskTimeSegment.updateMany({
+        where: { sessionId: stale.id, status: 'active' },
+        data: { status: 'completed' }
+      });
+    }
+
+    // Check for active session on today's date
+    const activeSessionToday = await tx.attendanceSession.findFirst({
+      where: { firmId: ctx.firmId, userId: ctx.userId, date: today, status: { in: ['working', 'on_break'] } }
+    });
+    if (activeSessionToday) {
+      if (activeSessionToday.status === 'on_break') {
+        throw Object.assign(new Error('Cannot check in while on break. Resume work first.'), { code: 'ON_BREAK' });
+      }
+      throw Object.assign(new Error('Staff already has an active attendance session'), { code: 'ALREADY_CHECKED_IN' });
+    }
+
+    // Check if a session already exists for today (e.g. Interim Departure / Same-Day Return / Finalized)
+    const existingSessionToday = await tx.attendanceSession.findUnique({
+      where: {
+        firmId_userId_date: {
+          firmId: ctx.firmId,
+          userId: ctx.userId,
+          date: today
         }
       },
-      include: { taskSegments: true, breakRecords: true }
+      include: {
+        workIntervals: { orderBy: { intervalIndex: "desc" } }
+      }
+    });
+
+    // Note: D5 strictly separates workday check-in from task timer. TaskWorkSession is NOT opened on check-in.
+
+    let session;
+    let nextIntervalIndex = 1;
+
+    if (existingSessionToday) {
+      if (existingSessionToday.status === 'checked_out') {
+        throw Object.assign(
+          new Error('Daily attendance has already been finalized for today. Finalized sessions cannot be reopened.'),
+          { code: 'DAILY_SESSION_FINALIZED' }
+        );
+      }
+      if (existingSessionToday.status === 'working') {
+        throw Object.assign(new Error('Staff already has an active attendance session'), { code: 'ALREADY_CHECKED_IN' });
+      }
+      if (existingSessionToday.status === 'on_break') {
+        throw Object.assign(new Error('Cannot check in while on break. Resume work first.'), { code: 'ON_BREAK' });
+      }
+
+      // Re-opening existing open daily session from interim departure (idle) for same-day return
+      nextIntervalIndex = (existingSessionToday.workIntervals[0]?.intervalIndex ?? 0) + 1;
+
+      session = await tx.attendanceSession.update({
+        where: { id: existingSessionToday.id },
+        data: {
+          status: 'working',
+          checkOutTime: null,
+          currentProjectId: validProjectId,
+          currentTaskId: validTaskId
+        }
+      });
+    } else {
+      // Create first daily session
+      session = await tx.attendanceSession.create({
+        data: {
+          userId: ctx.userId,
+          firmId: ctx.firmId,
+          date: today,
+          status: 'working',
+          currentProjectId: validProjectId,
+          currentTaskId: validTaskId,
+          checkInTime: now
+        }
+      });
+    }
+
+    // Atomically create new AttendanceWorkInterval
+    const workInterval = await tx.attendanceWorkInterval.create({
+      data: {
+        sessionId: session.id,
+        intervalIndex: nextIntervalIndex,
+        checkInTime: now,
+        status: 'active'
+      }
     });
 
     await tx.activityLog.create({
       data: {
         firmId: ctx.firmId,
         userId: ctx.userId,
-        projectId: data.projectId,
+        projectId: validProjectId,
         entity: 'attendance',
         entityId: session.id,
-        action: 'checked_in',
-        description: 'Checked in and started task'
+        action: existingSessionToday ? 'same_day_return' : 'checked_in',
+        description: existingSessionToday
+          ? `Returned to work (Shift #${nextIntervalIndex})`
+          : 'Checked into studio'
       }
     });
 
-    return session;
+    return tx.attendanceSession.findUnique({
+      where: { id: session.id },
+      include: {
+        workIntervals: { orderBy: { intervalIndex: "asc" } },
+        taskSegments: { orderBy: { startTime: "asc" } },
+        breakRecords: { orderBy: { startTime: "asc" } }
+      }
+    });
   });
 }
 
 // ── SWITCH TASK ──────────────────────────────────────────────────────────────
-// Phase 2: Securely switch from the current active task to a new authorized task.
-// ABSOLUTE RULES:
-//   - Old task REMAINS in_progress (never completed by switching)
-//   - Only current open TaskTimeSegment is closed
-//   - New TaskTimeSegment opened in the SAME transaction
-//   - markCurrentTaskDone is REMOVED and rejected
 export async function switchTask(ctx: AuthContext, data: {
-  projectId: string;   // target project
-  taskId: string;      // target task
+  projectId: string;
+  taskId: string;
 }) {
-  // ── 1. Basic input validation ───────────────────────────────────────────────
   if (!data.projectId) throw Object.assign(new Error('projectId is required'), { code: 'MISSING_FIELD' });
-  if (!data.taskId)    throw Object.assign(new Error('taskId is required'),    { code: 'MISSING_FIELD' });
+  if (!data.taskId) throw Object.assign(new Error('taskId is required'), { code: 'MISSING_FIELD' });
 
-  try {
-    return await withAuthTx(ctx, async tx => {
-    // ── 2. Verify authenticated user ──────────────────────────────────────────
+  return withAuthTx(ctx, async tx => {
     if (!ctx.userId) throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
-    const currentUser = await tx.user.findUnique({
-      where: { id: ctx.userId },
-      select: { id: true, firmId: true, role: true }
-    });
-    if (!currentUser) throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
-    if (currentUser.firmId !== ctx.firmId) throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
 
-    // ── 3. Find the authenticated staff's active AttendanceSession ────────────
     const session = await tx.attendanceSession.findFirst({
-      where: { userId: ctx.userId, status: { in: ['working', 'on_break'] } },
+      where: { firmId: ctx.firmId, userId: ctx.userId, status: { in: ['working', 'on_break'] } },
       include: {
-        taskSegments: { orderBy: { startTime: 'desc' } }
+        workIntervals: { where: { status: 'active' }, take: 1 },
+        taskSegments: { where: { status: 'active' }, take: 1 }
       }
     });
+
     if (!session) {
       throw Object.assign(new Error('Staff must be checked in before switching tasks'), { code: 'NOT_CHECKED_IN' });
     }
-    if (session.firmId !== ctx.firmId) {
-      throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
-    }
-
-    // ── 4. Guard: cannot switch while on break ────────────────────────────────
     if (session.status === 'on_break') {
-      throw Object.assign(new Error('Cannot switch tasks while on break'), { code: 'ON_BREAK' });
+      throw Object.assign(new Error('Cannot switch tasks while on break. Resume work first.'), { code: 'ON_BREAK' });
     }
 
-    // ── 5. Guard: cannot switch to current task ───────────────────────────────
-    if (session.currentTaskId === data.taskId) {
-      throw Object.assign(new Error('Already working on this task'), { code: 'CONFLICT' });
+    const activeInterval = session.workIntervals[0];
+    if (!activeInterval) {
+      throw Object.assign(new Error('No active work interval found'), { code: 'NO_ACTIVE_INTERVAL' });
     }
 
-    // ── 6. Find current open TaskTimeSegment ──────────────────────────────────
-    const currentSegment = session.taskSegments.find((s: any) => !s.endTime);
-    if (!currentSegment) {
-      // No open segment — this can happen after stop-counting.
-      // In this case we allow a "start" rather than a "switch".
-      // Fall through to starting the new task without closing anything.
+    if (session.currentTaskId === data.taskId && session.currentProjectId === data.projectId) {
+      throw Object.assign(new Error('Task is already actively being worked on'), { code: 'ALREADY_ACTIVE' });
     }
 
-    // ── 7. Validate target Project ────────────────────────────────────────────
+    // Validate Target Project
     const project = await tx.project.findFirst({
       where: { id: data.projectId, firmId: ctx.firmId }
     });
     if (!project) throw Object.assign(new Error('Project not found or not accessible'), { code: 'NOT_FOUND' });
 
-    // ── 8. Validate ProjectStaff membership (enforced for staff role) ─────────
     if (ctx.role === 'staff') {
       const membership = await tx.projectStaff.findFirst({
         where: { projectId: data.projectId, userId: ctx.userId }
@@ -290,79 +280,58 @@ export async function switchTask(ctx: AuthContext, data: {
       }
     }
 
-    // ── 9. Validate target Task ───────────────────────────────────────────────
-    const task = await tx.task.findFirst({
-      where: { id: data.taskId, firmId: ctx.firmId, projectId: data.projectId }
+    // Validate Target Task
+    const targetTask = await tx.task.findFirst({
+      where: { id: data.taskId, firmId: ctx.firmId, projectId: data.projectId, isArchived: false }
     });
-    if (!task) throw Object.assign(new Error('Task not found in this project'), { code: 'NOT_FOUND' });
+    if (!targetTask) throw Object.assign(new Error('Task not found in this project'), { code: 'NOT_FOUND' });
 
-    // ── 10. Validate Task is assigned to this Staff ───────────────────────────
-    if (task.assigneeId !== ctx.userId) {
+    if (targetTask.assigneeId !== ctx.userId) {
       throw Object.assign(new Error('This task is not assigned to you'), { code: 'FORBIDDEN' });
     }
 
-    // ── 11. Validate Task is startable ────────────────────────────────────────
-    const STARTABLE_STATES = ['assigned', 'active', 'revision_requested', 'in_progress'];
-    if (!STARTABLE_STATES.includes(task.status)) {
-      throw Object.assign(
-        new Error('Task cannot be started from state: ' + task.status),
-        { code: 'CONFLICT' }
-      );
+    const STARTABLE_STATES = ['todo', 'assigned', 'active', 'in_progress', 'revision_requested'];
+    if (!STARTABLE_STATES.includes(targetTask.status)) {
+      throw Object.assign(new Error('Task cannot be started from state: ' + targetTask.status), { code: 'CONFLICT' });
     }
 
     const now = new Date();
 
-    // ── 12. Close current open segment (if one exists) ────────────────────────
-    //  CRITICAL: Old task status is NEVER changed. It remains in_progress.
+    // Close currently open active TaskTimeSegment
+    const currentSegment = session.taskSegments[0];
     if (currentSegment) {
-      const duration = Math.floor((now.getTime() - new Date(currentSegment.startTime).getTime()) / 60000);
       await tx.taskTimeSegment.update({
         where: { id: currentSegment.id },
-        data: { endTime: now, durationMinutes: duration }
-      });
-      // taskCompletedOnSwitch is set to false — switching NEVER completes a task
-      await tx.taskTimeSegment.update({
-        where: { id: currentSegment.id },
-        data: { taskCompletedOnSwitch: false }
+        data: {
+          endTime: now,
+          durationMinutes: minutesBetween(new Date(currentSegment.startTime), now),
+          status: 'completed'
+        }
       });
     }
 
-    // ── 13. Start target Task (IN_PROGRESS) inside this transaction ───────────
-    await tx.task.update({
-      where: { id: data.taskId },
-      data: { status: 'in_progress', startedAt: task.startedAt ?? now }
-    });
-    await tx.activityLog.create({
-      data: {
-        firmId: ctx.firmId,
-        userId: ctx.userId,
-        projectId: data.projectId,
-        entity: 'task',
-        entityId: data.taskId,
-        action: 'started',
-        description: 'Task started via attendance switch'
-      }
-    });
+    // Atomically switch TaskWorkSession (closes previous session on Task A and opens session on Task B)
+    await beginTaskWorkSessionTx(tx, ctx, data.taskId, { autoSwitch: true, forcedEvent: 'switch', now });
 
-    // ── 14. Open new TaskTimeSegment ──────────────────────────────────────────
+    // Open new TaskTimeSegment in current interval
     await tx.taskTimeSegment.create({
       data: {
         sessionId: session.id,
+        workIntervalId: activeInterval.id,
         projectId: data.projectId,
         taskId: data.taskId,
-        startTime: now
+        startTime: now,
+        status: 'active'
       }
     });
 
-    // ── 15. Update AttendanceSession current task ─────────────────────────────
-    const updated = await tx.attendanceSession.update({
+    await tx.attendanceSession.update({
       where: { id: session.id },
       data: {
         currentProjectId: data.projectId,
         currentTaskId: data.taskId,
         status: 'working'
-      },
-      include: { taskSegments: true, breakRecords: true }
+      }
     });
 
     await tx.activityLog.create({
@@ -377,14 +346,15 @@ export async function switchTask(ctx: AuthContext, data: {
       }
     });
 
-    return updated;
+    return tx.attendanceSession.findUnique({
+      where: { id: session.id },
+      include: {
+        workIntervals: { orderBy: { intervalIndex: "asc" } },
+        taskSegments: { orderBy: { startTime: "asc" } },
+        breakRecords: { orderBy: { startTime: "asc" } }
+      }
+    });
   });
-  } catch (error: any) {
-    if (error.code === 'P2002') {
-      throw Object.assign(new Error('Another task switch is already in progress.'), { code: 'CONFLICT' });
-    }
-    throw error;
-  }
 }
 
 // ── TAKE A BREAK ─────────────────────────────────────────────────────────────
@@ -392,85 +362,117 @@ export async function startBreak(ctx: AuthContext, sessionId: string) {
   return withAuthTx(ctx, async tx => {
     if (!ctx.userId) throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
 
-    const session = await tx.attendanceSession.findUnique({
-      where: { id: sessionId },
-      include: { taskSegments: { orderBy: { startTime: 'desc' }, take: 1 } }
-    });
-
+    // Lock session row
+    const [session] = await tx.$queryRaw<any[]>`
+      SELECT * FROM "AttendanceSession" WHERE id = ${sessionId} FOR UPDATE;
+    `;
     if (!session) throw Object.assign(new Error('Session not found'), { code: 'NOT_FOUND' });
     if (session.userId !== ctx.userId || session.firmId !== ctx.firmId) {
-       throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
+      throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
     }
-
     if (session.status !== 'working') {
-       throw Object.assign(new Error('Can only start a break while working'), { code: 'CONFLICT' });
-    }
-    if (!session.currentTaskId || !session.currentProjectId) {
-       throw Object.assign(new Error('Cannot start a break while idle'), { code: 'CONFLICT' });
+      throw Object.assign(new Error('Can only start a break while working'), { code: 'CONFLICT' });
     }
 
-    const currentSegment = session.taskSegments[0];
-    if (!currentSegment || currentSegment.endTime) {
-       throw Object.assign(new Error('No active task segment to pause'), { code: 'CONFLICT' });
+    const activeInterval = await tx.attendanceWorkInterval.findFirst({
+      where: { sessionId, status: 'active' }
+    });
+    if (!activeInterval) {
+      throw Object.assign(new Error('No active work interval found'), { code: 'CONFLICT' });
     }
+
+    const activeSegment = await tx.taskTimeSegment.findFirst({
+      where: { sessionId, status: 'active' }
+    });
 
     const now = new Date();
-    await tx.taskTimeSegment.update({
-      where: { id: currentSegment.id },
+
+    // Close active segment
+    if (activeSegment) {
+      await tx.taskTimeSegment.update({
+        where: { id: activeSegment.id },
+        data: {
+          endTime: now,
+          durationMinutes: minutesBetween(new Date(activeSegment.startTime), now),
+          status: 'completed'
+        }
+      });
+    }
+
+    // Close active work interval
+    await tx.attendanceWorkInterval.update({
+      where: { id: activeInterval.id },
       data: {
-        endTime: now,
-        durationMinutes: minutesBetween(new Date(currentSegment.startTime), now)
+        checkOutTime: now,
+        durationMinutes: minutesBetween(new Date(activeInterval.checkInTime), now),
+        status: 'completed'
       }
     });
 
-    try {
-      await tx.breakRecord.create({
-        data: { sessionId, startTime: now }
-      });
-    } catch (error: any) {
-      if (error.code === 'P2002') {
-         throw Object.assign(new Error('Another break is already in progress.'), { code: 'CONFLICT' });
-      }
-      throw error;
-    }
+    // Safely close/pause any active TaskWorkSession for this user
+    await closeUserWorkSessionsTx(tx, ctx, ctx.userId, { endReason: 'break', now });
 
-    return await tx.attendanceSession.update({
+    // Create active break record
+    await tx.breakRecord.create({
+      data: {
+        sessionId,
+        workIntervalId: activeInterval.id,
+        startTime: now
+      }
+    });
+
+    await tx.attendanceSession.update({
       where: { id: sessionId },
       data: {
         status: 'on_break',
-        currentTaskId: null,
-        currentProjectId: null
-      },
-      include: { taskSegments: true, breakRecords: true }
+        // Preserve currentTaskId so we know which task to resume or revalidate!
+      }
+    });
+
+    return tx.attendanceSession.findUnique({
+      where: { id: sessionId },
+      include: {
+        workIntervals: { orderBy: { intervalIndex: "asc" } },
+        taskSegments: { orderBy: { startTime: "asc" } },
+        breakRecords: { orderBy: { startTime: "asc" } }
+      }
     });
   });
 }
 
-// ── END BREAK ─────────────────────────────────────────────────────────────────
-export async function endBreak(ctx: AuthContext, sessionId: string) {
+// ── END BREAK (OPTION B ENFORCEMENT) ──────────────────────────────────────────
+export async function endBreak(ctx: AuthContext, sessionId: string, payload?: { replacementTaskId?: string; replacementProjectId?: string }) {
   return withAuthTx(ctx, async tx => {
     if (!ctx.userId) throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
 
-    const session = await tx.attendanceSession.findUnique({
-      where: { id: sessionId },
-      include: { breakRecords: { orderBy: { startTime: 'desc' }, take: 1 } }
-    });
-
+    const [session] = await tx.$queryRaw<any[]>`
+      SELECT * FROM "AttendanceSession" WHERE id = ${sessionId} FOR UPDATE;
+    `;
     if (!session) throw Object.assign(new Error('Session not found'), { code: 'NOT_FOUND' });
     if (session.userId !== ctx.userId || session.firmId !== ctx.firmId) {
-       throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
+      throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
     }
-
     if (session.status !== 'on_break') {
-       throw Object.assign(new Error('Cannot end break: not on break'), { code: 'CONFLICT' });
+      throw Object.assign(new Error('Cannot end break: not on break'), { code: 'CONFLICT' });
     }
 
-    const openBreak = session.breakRecords[0];
-    if (!openBreak || openBreak.endTime) {
-       throw Object.assign(new Error('No open break record found'), { code: 'CONFLICT' });
+    const openBreak = await tx.breakRecord.findFirst({
+      where: { sessionId, endTime: null },
+      orderBy: { startTime: 'desc' }
+    });
+    if (!openBreak) {
+      throw Object.assign(new Error('No open break record found'), { code: 'CONFLICT' });
     }
+
+    // Rule 6: ending a break NEVER resumes a task. No task session or compatibility segment is opened and the
+    // pre-break task is not carried over; the staff member explicitly starts a task afterwards.
+    void payload;
+    const targetProjectId: string | null = null;
+    const targetTaskId: string | null = null;
 
     const now = new Date();
+
+    // 1. Close open BreakRecord
     await tx.breakRecord.update({
       where: { id: openBreak.id },
       data: {
@@ -479,297 +481,677 @@ export async function endBreak(ctx: AuthContext, sessionId: string) {
       }
     });
 
-    return await tx.attendanceSession.update({
+    // 2. Determine next interval index
+    const lastInterval = await tx.attendanceWorkInterval.findFirst({
+      where: { sessionId },
+      orderBy: { intervalIndex: 'desc' }
+    });
+    const nextIntervalIndex = (lastInterval?.intervalIndex ?? 0) + 1;
+
+    // 3. Create new AttendanceWorkInterval
+    const newInterval = await tx.attendanceWorkInterval.create({
+      data: {
+        sessionId,
+        intervalIndex: nextIntervalIndex,
+        checkInTime: now,
+        status: 'active'
+      }
+    });
+
+    // 5. Update session
+    await tx.attendanceSession.update({
       where: { id: sessionId },
       data: {
         status: 'working',
-        currentTaskId: null,
-        currentProjectId: null
-      },
-      include: { taskSegments: true, breakRecords: true }
+        currentProjectId: targetProjectId,
+        currentTaskId: targetTaskId
+      }
+    });
+
+    return tx.attendanceSession.findUnique({
+      where: { id: sessionId },
+      include: {
+        workIntervals: { orderBy: { intervalIndex: "asc" } },
+        taskSegments: { orderBy: { startTime: "asc" } },
+        breakRecords: { orderBy: { startTime: "asc" } }
+      }
     });
   });
 }
 
-// ── CHECK OUT ─────────────────────────────────────────────────────────────────
-export async function checkOut(ctx: AuthContext, sessionId: string) {
+// ── INTERIM DEPARTURE (SHIFT CHECKOUT) ───────────────────────────────────────
+export async function interimDeparture(ctx: AuthContext, sessionId: string, note?: string) {
   return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        const authSession = await getSession();
-        if (!ctx.userId) throw new Error("Unauthorized");
-        const currentUser = await tx.user.findUnique({
-          where: {
-            id: ctx.userId
-          },
-          select: {
-            id: true,
-            firmId: true,
-            role: true
-          }
-        });
-        if (!currentUser) throw new Error("Unauthorized");
-        const now = new Date();
-        const session = await tx.attendanceSession.findUnique({
-          where: {
-            id: sessionId
-          },
-          include: {
-            taskSegments: true,
-            breakRecords: true
-          }
-        });
-        if (!session) throw new Error("Session not found");
-        if (session.userId !== ctx.userId && ctx.role !== 'admin') throw new Error("Unauthorized");
+    if (!ctx.userId) throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
 
-        // Use IDs from the DB session record — these are always correct
-        const realFirmId = session.firmId;
-        const realUserId = ctx.userId;
+    const [session] = await tx.$queryRaw<any[]>`
+      SELECT * FROM "AttendanceSession" WHERE id = ${sessionId} FOR UPDATE;
+    `;
+    if (!session) throw Object.assign(new Error('Session not found'), { code: 'NOT_FOUND' });
+    if (session.userId !== ctx.userId && ctx.role !== 'admin') {
+      throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
+    }
+    if (session.status !== 'working') {
+      throw Object.assign(new Error('Can only do interim departure while actively working'), { code: 'CONFLICT' });
+    }
 
-        // Close any open task segment
-        for (const seg of session.taskSegments) {
-          if (!seg.endTime) {
-            await tx.taskTimeSegment.update({
-              where: {
-                id: seg.id
-              },
-              data: {
-                endTime: now,
-                durationMinutes: minutesBetween(new Date(seg.startTime), now)
-              }
-            });
-          }
-        }
-
-        // Close any open break record
-        for (const brk of session.breakRecords) {
-          if (!brk.endTime) {
-            await tx.breakRecord.update({
-              where: {
-                id: brk.id
-              },
-              data: {
-                endTime: now,
-                durationMinutes: minutesBetween(new Date(brk.startTime), now)
-              }
-            });
-          }
-        }
-
-        // Calculate totals
-        const allSegments = await tx.taskTimeSegment.findMany({
-          where: {
-            sessionId
-          }
-        });
-        const allBreaks = await tx.breakRecord.findMany({
-          where: {
-            sessionId
-          }
-        });
-        const totalWorkMinutes = allSegments.reduce((sum, s) => sum + (s.durationMinutes ?? 0), 0);
-        const totalBreakMinutes = allBreaks.reduce((sum, b) => sum + (b.durationMinutes ?? 0), 0);
-        const updated = await tx.attendanceSession.update({
-          where: {
-            id: sessionId
-          },
-          data: {
-            status: "checked_out",
-            checkOutTime: now,
-            totalWorkMinutes,
-            totalBreakMinutes
-          },
-          include: {
-            taskSegments: true,
-            breakRecords: true
-          }
-        });
-
-        // Log with real DB IDs from the session
-        await tx.activityLog.create({
-          data: {
-            firmId: realFirmId,
-            userId: realUserId,
-            entity: "attendance",
-            entityId: sessionId,
-            action: "checked_out",
-            description: `Checked out — ${totalWorkMinutes} min work, ${totalBreakMinutes} min break`
-          }
-        });
-        return updated;
-      });
+    const activeInterval = await tx.attendanceWorkInterval.findFirst({
+      where: { sessionId, status: 'active' }
     });
+    if (!activeInterval) {
+      throw Object.assign(new Error('No active work interval found'), { code: 'CONFLICT' });
+    }
+
+    const activeSegment = await tx.taskTimeSegment.findFirst({
+      where: { sessionId, status: 'active' }
+    });
+
+    const now = new Date();
+
+    if (activeSegment) {
+      await tx.taskTimeSegment.update({
+        where: { id: activeSegment.id },
+        data: {
+          endTime: now,
+          durationMinutes: minutesBetween(new Date(activeSegment.startTime), now),
+          status: 'completed'
+        }
+      });
+    }
+
+    await tx.attendanceWorkInterval.update({
+      where: { id: activeInterval.id },
+      data: {
+        checkOutTime: now,
+        durationMinutes: minutesBetween(new Date(activeInterval.checkInTime), now),
+        status: 'completed',
+        checkoutNote: note ?? 'Interim departure'
+      }
+    });
+
+    // Safely close/pause any active TaskWorkSession for this user
+    await closeUserWorkSessionsTx(tx, ctx, session.userId, { endReason: 'interim_departure', now });
+
+    // Compute updated work minutes so far
+    const allIntervals = await tx.attendanceWorkInterval.findMany({ where: { sessionId } });
+    const totalWorkMinutes = allIntervals.reduce((sum: number, i: any) => sum + (i.durationMinutes ?? 0), 0);
+
+    // Keep session open! Status transitions to 'idle' (open session, no active interval), checkOutTime remains null
+    const updated = await tx.attendanceSession.update({
+      where: { id: sessionId },
+      data: {
+        status: 'idle', // Open daily session with no active work interval
+        checkOutTime: null,
+        currentProjectId: null,
+        currentTaskId: null,
+        totalWorkMinutes
+      },
+      include: {
+        workIntervals: { orderBy: { intervalIndex: "asc" } },
+        taskSegments: { orderBy: { startTime: "asc" } },
+        breakRecords: { orderBy: { startTime: "asc" } }
+      }
+    });
+
+    return updated;
+  });
+}
+
+// ── GET CHECKOUT PREVIEW ──────────────────────────────────────────────────────
+export async function getCheckoutPreview(ctx: AuthContext, sessionId: string) {
+  return withAuthTx(ctx, async tx => {
+    if (!ctx.userId) throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
+
+    const session = await tx.attendanceSession.findUnique({
+      where: { id: sessionId },
+      include: {
+        workIntervals: true,
+        taskSegments: true,
+        breakRecords: true
+      }
+    });
+    if (!session) throw Object.assign(new Error('Session not found'), { code: 'NOT_FOUND' });
+    if (session.userId !== ctx.userId && ctx.role !== 'admin') {
+      throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
+    }
+
+    const now = new Date();
+
+    // Calculate active interval minutes if active
+    let activeIntervalMins = 0;
+    const activeInterval = session.workIntervals.find((i: any) => i.status === 'active');
+    if (activeInterval) {
+      activeIntervalMins = minutesBetween(new Date(activeInterval.checkInTime), now);
+    }
+
+    const closedIntervalMins = session.workIntervals
+      .filter((i: any) => i.status !== 'active')
+      .reduce((sum: number, i: any) => sum + (i.durationMinutes ?? 0), 0);
+    const totalWorkMinutes = closedIntervalMins + activeIntervalMins;
+
+    // Calculate breaks
+    let activeBreakMins = 0;
+    const activeBreak = session.breakRecords.find((b: any) => !b.endTime);
+    if (activeBreak) {
+      activeBreakMins = minutesBetween(new Date(activeBreak.startTime), now);
+    }
+    const closedBreakMins = session.breakRecords
+      .filter((b: any) => b.endTime)
+      .reduce((sum: number, b: any) => sum + (b.durationMinutes ?? 0), 0);
+    const totalBreakMinutes = closedBreakMins + activeBreakMins;
+
+    const totalElapsedMinutes = minutesBetween(new Date(session.checkInTime), now);
+
+    // Task breakdowns
+    const taskMap = new Map();
+    for (const seg of session.taskSegments) {
+      const duration = seg.endTime ? (seg.durationMinutes ?? 0) : minutesBetween(new Date(seg.startTime), now);
+      const curr = taskMap.get(seg.taskId) || { taskId: seg.taskId, projectId: seg.projectId, minutes: 0 };
+      curr.minutes += duration;
+      taskMap.set(seg.taskId, curr);
+    }
+
+    return {
+      sessionId: session.id,
+      date: session.date,
+      checkInTime: session.checkInTime,
+      previewCheckoutTime: now,
+      totalWorkMinutes,
+      totalBreakMinutes,
+      totalElapsedMinutes,
+      intervalsCount: session.workIntervals.length,
+      taskBreakdown: Array.from(taskMap.values())
+    };
+  });
+}
+
+// ── FINAL DAILY CHECKOUT ──────────────────────────────────────────────────────
+export async function checkOut(ctx: AuthContext, sessionId: string, note?: string) {
+  return withAuthTx(ctx, async tx => {
+    if (!ctx.userId) throw Object.assign(new Error("Unauthorized"), { code: "UNAUTHORIZED" });
+
+    const [session] = await tx.$queryRaw<any[]>`
+      SELECT * FROM "AttendanceSession" WHERE id = ${sessionId} FOR UPDATE;
+    `;
+    if (!session) throw Object.assign(new Error("Session not found"), { code: "NOT_FOUND" });
+    if (session.userId !== ctx.userId && ctx.role !== 'admin') {
+      throw Object.assign(new Error("Unauthorized"), { code: "UNAUTHORIZED" });
+    }
+
+    const now = new Date();
+
+    // 1. Close any open break record
+    const openBreaks = await tx.breakRecord.findMany({ where: { sessionId, endTime: null } });
+    for (const brk of openBreaks) {
+      await tx.breakRecord.update({
+        where: { id: brk.id },
+        data: {
+          endTime: now,
+          durationMinutes: minutesBetween(new Date(brk.startTime), now)
+        }
+      });
+    }
+
+    // 2. Close any open task segment
+    const openSegments = await tx.taskTimeSegment.findMany({ where: { sessionId, status: 'active' } });
+    for (const seg of openSegments) {
+      await tx.taskTimeSegment.update({
+        where: { id: seg.id },
+        data: {
+          endTime: now,
+          durationMinutes: minutesBetween(new Date(seg.startTime), now),
+          status: 'completed'
+        }
+      });
+    }
+
+    // 3. Close any open work interval
+    const openIntervals = await tx.attendanceWorkInterval.findMany({ where: { sessionId, status: 'active' } });
+    for (const interval of openIntervals) {
+      await tx.attendanceWorkInterval.update({
+        where: { id: interval.id },
+        data: {
+          checkOutTime: now,
+          durationMinutes: minutesBetween(new Date(interval.checkInTime), now),
+          status: 'completed',
+          checkoutNote: note ?? 'Final daily checkout'
+        }
+      });
+    }
+
+    // 4. Safely close any active TaskWorkSession for this user
+    await closeUserWorkSessionsTx(tx, ctx, session.userId, { endReason: 'checkout', now });
+
+    // Recalculate definitive aggregate totals
+    const allIntervals = await tx.attendanceWorkInterval.findMany({ where: { sessionId } });
+    const allBreaks = await tx.breakRecord.findMany({ where: { sessionId } });
+
+    const totalWorkMinutes = allIntervals.reduce((sum: number, i: any) => sum + (i.durationMinutes ?? 0), 0);
+    const totalBreakMinutes = allBreaks.reduce((sum: number, b: any) => sum + (b.durationMinutes ?? 0), 0);
+    const totalElapsedMinutes = minutesBetween(new Date(session.checkInTime), now);
+
+    const updated = await tx.attendanceSession.update({
+      where: { id: sessionId },
+      data: {
+        status: "checked_out",
+        checkOutTime: now,
+        currentTaskId: null,
+        currentProjectId: null,
+        totalWorkMinutes,
+        totalBreakMinutes,
+        totalElapsedMinutes
+      },
+      include: {
+        workIntervals: { orderBy: { intervalIndex: "asc" } },
+        taskSegments: { orderBy: { startTime: "asc" } },
+        breakRecords: { orderBy: { startTime: "asc" } }
+      }
+    });
+
+    await tx.activityLog.create({
+      data: {
+        firmId: session.firmId,
+        userId: session.userId,
+        entity: "attendance",
+        entityId: sessionId,
+        action: "checked_out",
+        description: `Final checkout: ${totalWorkMinutes}m work, ${totalBreakMinutes}m break, ${totalElapsedMinutes}m elapsed`
+      }
+    });
+
+    return updated;
+  });
+}
+
+// ── MISSED CHECKOUT MANAGEMENT & ADMIN RESOLUTION ───────────────────────────
+/** A session that is still "open" (working / on break / idle) on a date before today is a missed checkout. */
+const OPEN_SESSION_STATUSES = ["working", "on_break", "idle"];
+
+/**
+ * Flags every unclosed prior-day session of the firm - non-destructively - in ONE statement (perf audit C5.1).
+ * It used to be a loop of 3 writes per stale session inside the GET (45 stale sessions = 160 round trips, and
+ * concurrent callers queued on each other's row locks for ~2 s).
+ *
+ * Per stale session (firm-local date < today, status working/on_break/idle, not yet flagged):
+ *   - session:  status 'missed_checkout', isFlagged true, flaggedReason 'UNCLOSED_PAST_SESSION'
+ *   - work intervals with status 'active' -> 'abandoned'
+ *   - task time segments with status 'active' -> 'completed'
+ * (Breaks are deliberately left as they were - same as before.)
+ * `FOR UPDATE SKIP LOCKED` with a fixed id order means concurrent sweeps never wait for or deadlock with each other:
+ * a second caller simply skips rows the first one holds and finds nothing left to do. Idempotent.
+ * Raw SQL bypasses Prisma's @updatedAt, so updatedAt is set explicitly (as UTC wall-clock, like Prisma writes it). Runs inside withAuthTx, so RLS applies.
+ */
+export async function flagStaleSessions(
+  tx: AuthTx,
+  firmId: string,
+  today: string
+): Promise<{ sessions: number; intervals: number; segments: number }> {
+  const rows = await tx.$queryRaw<{ sessions: number; intervals: number; segments: number }[]>`
+    WITH stale AS (
+      SELECT id FROM "AttendanceSession"
+      WHERE "firmId" = ${firmId} AND date < ${today}
+        AND status IN ('working', 'on_break', 'idle') AND "isFlagged" = false
+      ORDER BY id
+      FOR UPDATE SKIP LOCKED
+    ), s AS (
+      UPDATE "AttendanceSession" a
+      SET status = 'missed_checkout', "isFlagged" = true, "flaggedReason" = 'UNCLOSED_PAST_SESSION', "updatedAt" = (now() AT TIME ZONE 'UTC')
+      FROM stale WHERE a.id = stale.id
+      RETURNING a.id
+    ), i AS (
+      UPDATE "AttendanceWorkInterval" w SET status = 'abandoned'
+      WHERE w."sessionId" IN (SELECT id FROM s) AND w.status = 'active'
+      RETURNING w.id
+    ), t AS (
+      UPDATE "TaskTimeSegment" g SET status = 'completed'
+      WHERE g."sessionId" IN (SELECT id FROM s) AND g.status = 'active'
+      RETURNING g.id
+    )
+    SELECT (SELECT count(*) FROM s)::int AS sessions,
+           (SELECT count(*) FROM i)::int AS intervals,
+           (SELECT count(*) FROM t)::int AS segments`;
+  return rows[0] ?? { sessions: 0, intervals: 0, segments: 0 };
+}
+
+const MISSED_USER_SELECT = {
+  id: true,
+  name: true,
+  email: true,
+  avatarInitials: true,
+  avatarColor: true,
+  designation: true,
+} as const;
+
+/**
+ * Sessions that are missed checkouts: already flagged ones plus any not yet flagged stale ones.
+ * Perf audit C5.3: this is a PURE READ now (the flagging moved to sweepMissedCheckouts / POST .../sweep). A stale
+ * session that has not been flagged yet is presented exactly as it will look after the sweep (missed_checkout,
+ * flagged, reason UNCLOSED_PAST_SESSION), so the list is identical before and after the sweep runs.
+ * resolveMissedCheckout works on any of these sessions, flagged or not.
+ */
+function presentAsMissed<T extends { isFlagged: boolean; status: string; flaggedReason: string | null }>(row: T): T {
+  if (row.isFlagged) return row;
+  return { ...row, status: "missed_checkout", isFlagged: true, flaggedReason: row.flaggedReason ?? "UNCLOSED_PAST_SESSION" };
+}
+
+/**
+ * Explicit sweep (POST /attendance/missed-checkouts/sweep): permanently flags the firm's unclosed prior-day sessions.
+ * Idempotent and safe to run concurrently (see flagStaleSessions). Same roles as reading the list.
+ */
+export async function sweepMissedCheckouts(ctx: AuthContext) {
+  return withAuthTx(ctx, async tx => {
+    if (!ctx.userId || (ctx.role !== 'admin' && ctx.role !== 'team_lead')) {
+      throw Object.assign(new Error("Unauthorized: Privileged role required"), { code: "FORBIDDEN" });
+    }
+    const tz = await getFirmTimezone(tx, ctx.firmId);
+    return flagStaleSessions(tx, ctx.firmId, getTodayInTimezone(tz));
+  });
+}
+
+export async function getMissedCheckouts(ctx: AuthContext, options?: { view?: "list" }) {
+  return withAuthTx(ctx, async tx => {
+    if (!ctx.userId || (ctx.role !== 'admin' && ctx.role !== 'team_lead')) {
+      throw Object.assign(new Error("Unauthorized: Privileged role required"), { code: "FORBIDDEN" });
+    }
+
+    const tz = await getFirmTimezone(tx, ctx.firmId);
+    const today = getTodayInTimezone(tz);
+    const missedWhere = {
+      firmId: ctx.firmId,
+      OR: [
+        { isFlagged: true },
+        { date: { lt: today }, status: { in: OPEN_SESSION_STATUSES }, isFlagged: false },
+      ],
+    };
+
+    // Perf audit C5.2: the Attendance tab only reads these fields; the nested intervals/segments/breaks of every
+    // flagged session (~2 KB each) were never used. Opt-in so the default response stays unchanged.
+    if (options?.view === "list") {
+      const slim = await tx.attendanceSession.findMany({
+        where: missedWhere,
+        select: {
+          id: true,
+          userId: true,
+          date: true,
+          checkInTime: true,
+          status: true,
+          isFlagged: true,
+          flaggedReason: true,
+          user: { select: MISSED_USER_SELECT },
+        },
+        orderBy: { date: 'desc' },
+      });
+      return slim.map(presentAsMissed);
+    }
+
+    const full = await tx.attendanceSession.findMany({
+      where: missedWhere,
+      include: {
+        user: {
+          select: MISSED_USER_SELECT
+        },
+        workIntervals: true,
+        taskSegments: true,
+        breakRecords: true
+      },
+      orderBy: { date: 'desc' }
+    });
+    return full.map(presentAsMissed);
+  });
+}
+
+export async function resolveMissedCheckout(ctx: AuthContext, data: {
+  sessionId: string;
+  resolutionType: 'OFFICE_HOURS' | 'LAST_ACTIVITY' | 'CUSTOM';
+  customCheckoutTime?: string;
+  resolutionNote: string;
+}) {
+  if (!data.sessionId) throw Object.assign(new Error("sessionId is required"), { code: "MISSING_FIELD" });
+  if (!data.resolutionType) throw Object.assign(new Error("resolutionType is required"), { code: "MISSING_FIELD" });
+  const nonWhitespaceLength = (data.resolutionNote || "").replace(/\s/g, "").length;
+  if (nonWhitespaceLength < 10) {
+    throw Object.assign(new Error("Resolution note must contain at least 10 non-whitespace characters for audit compliance"), { code: "INVALID_REASON" });
+  }
+
+  return withAuthTx(ctx, async tx => {
+    if (!ctx.userId || ctx.role !== 'admin') {
+      throw Object.assign(new Error("Unauthorized: Admin role required"), { code: "FORBIDDEN" });
+    }
+
+    const [session] = await tx.$queryRaw<any[]>`
+      SELECT * FROM "AttendanceSession" WHERE id = ${data.sessionId} FOR UPDATE;
+    `;
+    if (!session || session.firmId !== ctx.firmId) {
+      throw Object.assign(new Error("Session not found"), { code: "NOT_FOUND" });
+    }
+
+    let resolvedCheckout: Date;
+
+    if (data.resolutionType === 'OFFICE_HOURS') {
+      const firm = await tx.firm.findUnique({
+        where: { id: ctx.firmId },
+        select: { timezone: true, officeEndTime: true }
+      });
+
+      const firmTimezone = firm?.timezone;
+      const officeClosingTime = firm?.officeEndTime;
+
+      if (!firmTimezone || !officeClosingTime) {
+        throw Object.assign(
+          new Error("Firm timezone or office closing time is not configured. Please configure firm settings or provide an explicit custom checkout time."),
+          { code: "CONFIG_UNAVAILABLE" }
+        );
+      }
+
+      const sessionDateStr = session.date.slice(0, 10);
+      try {
+        resolvedCheckout = localTimeToUtc(sessionDateStr, officeClosingTime, firmTimezone);
+      } catch (err: any) {
+        throw Object.assign(
+          new Error(`Failed to calculate office closing timestamp in timezone '${firmTimezone}': ${err.message}`),
+          { code: "TIMEZONE_CALCULATION_FAILED" }
+        );
+      }
+    } else if (data.resolutionType === 'LAST_ACTIVITY') {
+      // Find latest timestamp across task segments and breaks
+      const lastSegment = await tx.taskTimeSegment.findFirst({
+        where: { sessionId: data.sessionId },
+        orderBy: { startTime: 'desc' }
+      });
+      resolvedCheckout = lastSegment?.endTime || lastSegment?.startTime || session.checkInTime;
+    } else {
+      if (!data.customCheckoutTime) {
+        throw Object.assign(new Error("customCheckoutTime is required for CUSTOM resolution"), { code: "MISSING_FIELD" });
+      }
+      resolvedCheckout = new Date(data.customCheckoutTime);
+    }
+
+    if (resolvedCheckout < new Date(session.checkInTime)) {
+      throw Object.assign(new Error("Resolved checkout time cannot be earlier than check-in time"), { code: "CONFLICT" });
+    }
+
+    const now = new Date();
+
+    // Close any open intervals
+    await tx.attendanceWorkInterval.updateMany({
+      where: { sessionId: data.sessionId, checkOutTime: null },
+      data: {
+        checkOutTime: resolvedCheckout,
+        durationMinutes: minutesBetween(new Date(session.checkInTime), resolvedCheckout),
+        status: 'admin_resolved',
+        isAdjusted: true
+      }
+    });
+
+    // Close any open segments
+    await tx.taskTimeSegment.updateMany({
+      where: { sessionId: data.sessionId, endTime: null },
+      data: {
+        endTime: resolvedCheckout,
+        durationMinutes: minutesBetween(new Date(session.checkInTime), resolvedCheckout),
+        status: 'admin_resolved'
+      }
+    });
+
+    const totalWorkMinutes = minutesBetween(new Date(session.checkInTime), resolvedCheckout);
+    const totalElapsedMinutes = totalWorkMinutes;
+
+    const updated = await tx.attendanceSession.update({
+      where: { id: data.sessionId },
+      data: {
+        status: 'checked_out',
+        checkOutTime: resolvedCheckout,
+        isFlagged: false,
+        resolvedById: ctx.userId,
+        resolutionType: data.resolutionType,
+        resolutionNote: data.resolutionNote.trim(),
+        resolvedAt: now,
+        totalWorkMinutes,
+        totalElapsedMinutes
+      },
+      include: {
+        workIntervals: true,
+        taskSegments: true,
+        breakRecords: true
+      }
+    });
+
+    await tx.activityLog.create({
+      data: {
+        firmId: ctx.firmId,
+        userId: ctx.userId,
+        entity: "attendance",
+        entityId: data.sessionId,
+        action: "admin_resolved",
+        description: `Admin resolved missed checkout using ${data.resolutionType}: ${data.resolutionNote}`
+      }
+    });
+
+    return updated;
   });
 }
 
 // ── GET attendance history for a user ────────────────────────────────────────
 export async function getAttendanceHistory(ctx: AuthContext, userId: string, limit = 30) {
   return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        const authSession = await getSession();
-        if (!ctx.userId) throw new Error("Unauthorized");
-        const currentUser = await tx.user.findUnique({
-          where: {
-            id: ctx.userId
-          },
-          select: {
-            id: true,
-            firmId: true,
-            role: true
-          }
+    if (!ctx.userId) throw Object.assign(new Error("Unauthorized"), { code: "UNAUTHORIZED" });
+    if (userId !== ctx.userId) {
+      // Staff and Accounts never see a colleague's attendance history; Team Leads only within their lead/member projects.
+      if (ctx.role === "staff" || ctx.role === "accounts") throw Object.assign(new Error("Not found"), { code: "NOT_FOUND", statusCode: 404 });
+      if (ctx.role === "team_lead") {
+        const shared = await tx.projectStaff.findFirst({
+          where: { userId, project: { firmId: ctx.firmId, OR: [{ teamLeadId: ctx.userId }, { staffMembers: { some: { userId: ctx.userId } } }] } },
+          select: { userId: true },
         });
-        if (!currentUser) throw new Error("Unauthorized");
-        return tx.attendanceSession.findMany({
-          where: {
-            userId
-          },
-          include: {
-            taskSegments: {
-              include: {
-                // We can't include Task directly (different DB, use taskId for lookup)
-              },
-              orderBy: {
-                startTime: "asc"
-              }
-            },
-            breakRecords: {
-              orderBy: {
-                startTime: "asc"
-              }
-            }
-          },
-          orderBy: {
-            date: "desc"
-          },
-          take: limit
-        });
-      });
+        if (!shared) throw Object.assign(new Error("Not found"), { code: "NOT_FOUND", statusCode: 404 });
+      }
+    }
+    const history = await tx.attendanceSession.findMany({
+      where: { firmId: ctx.firmId, userId },
+      include: {
+        workIntervals: { orderBy: { intervalIndex: "asc" } },
+        taskSegments: { orderBy: { startTime: "asc" } },
+        breakRecords: { orderBy: { startTime: "asc" } }
+      },
+      orderBy: { date: "desc" },
+      take: limit
     });
+    // Approved accidental-checkout corrections are a ledger ON TOP of the stored totals (the stored record is never edited).
+    return withEffectiveMinutesTx(tx, ctx.firmId, history);
   });
 }
 
 // ── GET firm-wide attendance for a date (admin view) ─────────────────────────
 export async function getFirmAttendance(ctx: AuthContext, firmId: string, date?: string) {
   return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        const authSession = await getSession();
-        if (!ctx.userId) throw new Error("Unauthorized");
-        const currentUser = await tx.user.findUnique({
-          where: {
-            id: ctx.userId
-          },
+    if (!ctx.userId) throw Object.assign(new Error("Unauthorized"), { code: "UNAUTHORIZED" });
+    const tz = await getFirmTimezone(tx, ctx.firmId);
+    const targetDate = date ?? getTodayInTimezone(tz);
+
+    const rawRows = await tx.attendanceSession.findMany({
+      where: { firmId: ctx.firmId, date: targetDate },
+      include: {
+        user: {
           select: {
             id: true,
-            firmId: true,
+            name: true,
+            avatarInitials: true,
+            avatarColor: true,
+            designation: true,
             role: true
           }
-        });
-        if (!currentUser) throw new Error("Unauthorized");
-        const targetDate = date ?? todayStr();
-        return tx.attendanceSession.findMany({
-          where: {
-            firmId: ctx.firmId,
-            date: targetDate
-          },
-          include: {
-            user: {
-              select: {
-                id: true,
-                name: true,
-                avatarInitials: true,
-                avatarColor: true,
-                designation: true,
-                role: true
-              }
-            },
-            taskSegments: {
-              orderBy: {
-                startTime: "asc"
-              }
-            },
-            breakRecords: {
-              orderBy: {
-                startTime: "asc"
-              }
-            }
-          },
-          orderBy: {
-            checkInTime: "asc"
-          }
-        });
-      });
+        },
+        workIntervals: { orderBy: { intervalIndex: "asc" } },
+        taskSegments: { orderBy: { startTime: "asc" } },
+        breakRecords: { orderBy: { startTime: "asc" } }
+      },
+      orderBy: { checkInTime: "asc" }
     });
+    const rows = await withEffectiveMinutesTx(tx, ctx.firmId, rawRows);
+
+    // D6: Accounts sees colleague attendance SUMMARIES only: never task segments, breaks or the current task.
+    if (ctx.role === "accounts") {
+      return rows.map(r => {
+        if (r.userId === ctx.userId) return r;
+        return { ...r, taskSegments: [], breakRecords: [], currentTaskId: null, currentProjectId: null, flaggedReason: null, resolutionNote: null };
+      });
+    }
+    // D2 (final): staff see only their OWN attendance row; nothing about colleagues (no availability, times, tasks or breaks).
+    if (ctx.role === "staff") return rows.filter(r => r.userId === ctx.userId);
+
+    return rows;
   });
 }
 
 // ── GET task-based time breakdown for a session ───────────────────────────────
 export async function getTaskTimeBreakdown(ctx: AuthContext, sessionId: string) {
   return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        const authSession = await getSession();
-        if (!ctx.userId) throw new Error("Unauthorized");
-        const currentUser = await tx.user.findUnique({
-          where: {
-            id: ctx.userId
-          },
-          select: {
-            id: true,
-            firmId: true,
-            role: true
-          }
+    if (!ctx.userId) throw Object.assign(new Error("Unauthorized"), { code: "UNAUTHORIZED" });
+    const owner = await tx.attendanceSession.findFirst({ where: { id: sessionId, firmId: ctx.firmId }, select: { userId: true } });
+    if (!owner) throw Object.assign(new Error("Not found"), { code: "NOT_FOUND", statusCode: 404 });
+    if (owner.userId !== ctx.userId) {
+      if (ctx.role === "staff" || ctx.role === "accounts") throw Object.assign(new Error("Not found"), { code: "NOT_FOUND", statusCode: 404 });
+      if (ctx.role === "team_lead") {
+        const shared = await tx.projectStaff.findFirst({
+          where: { userId: owner.userId, project: { firmId: ctx.firmId, OR: [{ teamLeadId: ctx.userId }, { staffMembers: { some: { userId: ctx.userId } } }] } },
+          select: { userId: true },
         });
-        if (!currentUser) throw new Error("Unauthorized");
-        const segments = await tx.taskTimeSegment.findMany({
-          where: {
-            sessionId
-          },
-          orderBy: {
-            startTime: "asc"
-          }
-        });
-
-        // Group by taskId — sum up all segments for the same task
-        const breakdown = new Map();
-        for (const seg of segments) {
-          const existing = breakdown.get(seg.taskId);
-          if (existing) {
-            existing.totalMinutes += seg.durationMinutes ?? 0;
-          } else {
-            breakdown.set(seg.taskId, {
-              taskId: seg.taskId,
-              projectId: seg.projectId,
-              totalMinutes: seg.durationMinutes ?? 0
-            });
-          }
-        }
-        return Array.from(breakdown.values());
-      });
+        if (!shared) throw Object.assign(new Error("Not found"), { code: "NOT_FOUND", statusCode: 404 });
+      }
+    }
+    const segments = await tx.taskTimeSegment.findMany({
+      where: { sessionId },
+      orderBy: { startTime: "asc" }
     });
+
+    const breakdown = new Map();
+    for (const seg of segments) {
+      const existing = breakdown.get(seg.taskId);
+      if (existing) {
+        existing.totalMinutes += seg.durationMinutes ?? 0;
+      } else {
+        breakdown.set(seg.taskId, {
+          taskId: seg.taskId,
+          projectId: seg.projectId,
+          totalMinutes: seg.durationMinutes ?? 0
+        });
+      }
+    }
+    return Array.from(breakdown.values());
   });
 }
 
-
-
 // ── STOP COUNTING ─────────────────────────────────────────────────────────────
-// Close the current open TaskTimeSegment without completing the task or checking out.
-// Session is identified by ctx.userId — no client-supplied sessionId needed.
 export async function stopCounting(ctx: AuthContext) {
   return withAuthTx(ctx, async tx => {
     if (!ctx.userId) throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
 
-    // Find active session by authenticated userId
     const session = await tx.attendanceSession.findFirst({
-      where: { userId: ctx.userId, status: { in: ['working', 'on_break'] } },
+      where: { firmId: ctx.firmId, userId: ctx.userId, status: { in: ['working', 'on_break'] } },
       include: { taskSegments: { orderBy: { startTime: 'desc' } } }
     });
     if (!session) {
       throw Object.assign(new Error('No active attendance session'), { code: 'NOT_CHECKED_IN' });
-    }
-    if (session.firmId !== ctx.firmId) {
-      throw Object.assign(new Error('Unauthorized'), { code: 'UNAUTHORIZED' });
     }
 
     const now = new Date();
@@ -779,10 +1161,12 @@ export async function stopCounting(ctx: AuthContext) {
       const duration = Math.floor((now.getTime() - new Date(currentSegment.startTime).getTime()) / 60000);
       await tx.taskTimeSegment.update({
         where: { id: currentSegment.id },
-        data: { endTime: now, durationMinutes: duration }
+        data: { endTime: now, durationMinutes: duration, status: 'completed' }
       });
     }
-    // If no open segment: idempotent — still clear currentTaskId/currentProjectId
+
+    // The compatibility segment and the authoritative work session stop together (live session only; stale ones stay open).
+    await closeUserWorkSessionsTx(tx, ctx, ctx.userId, { endReason: 'paused', now });
 
     const updated = await tx.attendanceSession.update({
       where: { id: session.id },
@@ -792,13 +1176,15 @@ export async function stopCounting(ctx: AuthContext) {
   });
 }
 
-/**
- * Calculates attendance rates for Monday through Friday of the current week.
- */
+// ── WEEKLY ATTENDANCE RATES ──────────────────────────────────────────────────
 export async function getWeeklyAttendanceRates(ctx: AuthContext, firmId: string) {
+  // D2: firm-wide presence counts reveal colleague attendance, so Staff never receive them (server-side, not a UI hide).
+  if (ctx.role === "staff") {
+    throw Object.assign(new Error("Forbidden: firm-wide attendance is not available to Staff"), { statusCode: 403 });
+  }
   return withAuthTx(ctx, async (tx) => {
     const today = new Date();
-    const dayOfWeek = today.getDay(); // 0 = Sun, 1 = Mon...
+    const dayOfWeek = today.getDay();
     const diffToMon = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
     const monday = new Date(today);
     monday.setDate(today.getDate() + diffToMon);
@@ -807,7 +1193,8 @@ export async function getWeeklyAttendanceRates(ctx: AuthContext, firmId: string)
       where: { firmId: ctx.firmId, status: "active" }
     });
 
-    const todayStrVal = today.toISOString().slice(0, 10);
+    const tz = await getFirmTimezone(tx, ctx.firmId);
+    const todayStrVal = getTodayInTimezone(tz);
     const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri"];
     const results = [];
 
@@ -820,10 +1207,7 @@ export async function getWeeklyAttendanceRates(ctx: AuthContext, firmId: string)
       let presentCount = 0;
       if (!isFuture) {
         presentCount = await tx.attendanceSession.count({
-          where: {
-            firmId: ctx.firmId,
-            date: dateStr
-          }
+          where: { firmId: ctx.firmId, date: dateStr }
         });
       }
 
@@ -841,6 +1225,3 @@ export async function getWeeklyAttendanceRates(ctx: AuthContext, firmId: string)
     return results;
   });
 }
-
-
-

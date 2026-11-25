@@ -59,3 +59,25 @@ CREATE POLICY "parent_isolation" ON "BreakRecord" FOR ALL USING (EXISTS (SELECT 
 CREATE POLICY "parent_isolation" ON "TemplateStage" FOR ALL USING (EXISTS (SELECT 1 FROM "ProjectTemplate" WHERE id = "templateId" AND "firmId" = current_setting('app.current_firm_id', true)));
 CREATE POLICY "parent_isolation" ON "TemplateTask" FOR ALL USING (EXISTS (SELECT 1 FROM "TemplateStage" ts JOIN "ProjectTemplate" pt ON ts."templateId" = pt.id WHERE ts.id = "stageId" AND pt."firmId" = current_setting('app.current_firm_id', true)));
 CREATE POLICY "parent_isolation" ON "TaskReviewCycle" FOR ALL USING (EXISTS (SELECT 1 FROM "Task" WHERE id = "taskId" AND "firmId" = current_setting('app.current_firm_id', true)));
+
+ALTER TABLE "ProjectCategory" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "firm_isolation" ON "ProjectCategory";
+CREATE POLICY "firm_isolation" ON "ProjectCategory" FOR ALL USING ("firmId" = current_setting('app.current_firm_id', true)) WITH CHECK ("firmId" = current_setting('app.current_firm_id', true));
+
+-- Task work sessions (see migration 20261111_task_work_sessions)
+ALTER TABLE "TaskWorkSession" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "firm_isolation" ON "TaskWorkSession";
+CREATE POLICY "firm_isolation" ON "TaskWorkSession" FOR ALL USING ("firmId" = current_setting('app.current_firm_id', true)) WITH CHECK ("firmId" = current_setting('app.current_firm_id', true));
+
+ALTER TABLE "TaskRevision" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "firm_isolation" ON "TaskRevision";
+CREATE POLICY "firm_isolation" ON "TaskRevision" FOR ALL USING ("firmId" = current_setting('app.current_firm_id', true)) WITH CHECK ("firmId" = current_setting('app.current_firm_id', true));
+
+-- Post-completion client revisions (see migration 20261113_task_client_revisions)
+ALTER TABLE "TaskClientRevision" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "firm_isolation" ON "TaskClientRevision";
+CREATE POLICY "firm_isolation" ON "TaskClientRevision" FOR ALL USING ("firmId" = current_setting('app.current_firm_id', true)) WITH CHECK ("firmId" = current_setting('app.current_firm_id', true));
+
+ALTER TABLE "TaskClientRevisionEvent" ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "firm_isolation" ON "TaskClientRevisionEvent";
+CREATE POLICY "firm_isolation" ON "TaskClientRevisionEvent" FOR ALL USING ("firmId" = current_setting('app.current_firm_id', true)) WITH CHECK ("firmId" = current_setting('app.current_firm_id', true));

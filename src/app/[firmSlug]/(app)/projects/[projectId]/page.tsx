@@ -1,251 +1,146 @@
 "use client";
-/**
- * Project Detail — sticky header, stage timeline, tabbed content.
- * Tasks 4.3–4.18.
- * Tabs: Overview | Tasks | Files | Meetings | RFIs | Punch List | Site Reports
- *       | Change Requests | Variation Orders | Finance | Chat | Activity
- */
 
-import { useState } from "react";
-import { useParams, useRouter } from "next/navigation";
-import { format, differenceInDays, parseISO } from "date-fns";
+import React, { useState, useMemo, Component, type ErrorInfo } from "react";
+import dynamic from "next/dynamic";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
-  ArrowLeft, AlertTriangle, ChevronRight, Key,
-  CheckSquare, FileText, Users, MessageSquare,
-  BarChart2, ListChecks, ClipboardList,
-  GitPullRequest, GitMerge, DollarSign, MessageCircle, Activity,
-  Layers,
+  ArrowLeft, AlertTriangle, FolderOpen, RefreshCw, Plus, Target, Ban, Pencil,
 } from "lucide-react";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useProjectStore } from "@/lib/store/project.store";
 import { useFirmStore } from "@/lib/store/firm.store";
+import { useProjects, useProject, useProjectWorkTime } from "@/hooks/useProjects";
+import { useStaff } from "@/hooks/useStaff";
 import { useTasks } from "@/hooks/useTasks";
-import { useTaskStore } from "@/lib/store/task.store";
 import { StatusBadge } from "@/components/shared/StatusBadge";
-import { Avatar, AvatarGroup } from "@/components/shared/Avatar";
-import { OverviewTab } from "@/components/project/OverviewTab";
-import { TasksTab } from "@/components/project/TasksTab";
-import { NewTaskDrawer } from "@/components/drawers/NewTaskDrawer";
-import { NewStageDrawer } from "@/components/drawers/NewStageDrawer";
-import { Target } from "lucide-react";
-import { Plus } from "lucide-react";
-import { FilesTab } from "@/components/project/FilesTab";
-import { RfiTab } from "@/components/project/RfiTab";
-import { MeetingsTab } from "@/components/project/MeetingsTab";
-import { PunchListTab } from "@/components/project/PunchListTab";
-import { SiteReportsTab } from "@/components/project/SiteReportsTab";
-import { ChangeRequestsTab } from "@/components/project/ChangeRequestsTab";
-import { VoTab } from "@/components/project/VoTab";
-import { FinanceTab } from "@/components/project/FinanceTab";
-import { ChatTab } from "@/components/project/ChatTab";
-import { ActivityTab } from "@/components/project/ActivityTab";
-import type { Project, ProjectStage } from "@/lib/store/types";
+import { DescriptionTab } from "@/components/project/DescriptionTab";
+import type { Project, Task } from "@/lib/store/types";
 
-// ─── Tab Config ───────────────────────────────────────────────────────────────
-
-const TABS = [
-  { id: "overview",        label: "Overview",         icon: <Layers size={14} strokeWidth={1.5} /> },
-  { id: "tasks",           label: "Tasks",            icon: <CheckSquare size={14} strokeWidth={1.5} /> },
-  { id: "files",           label: "Files",            icon: <FileText size={14} strokeWidth={1.5} /> },
-  { id: "meetings",        label: "Meetings",         icon: <Users size={14} strokeWidth={1.5} /> },
-  { id: "rfi",             label: "RFIs",             icon: <MessageSquare size={14} strokeWidth={1.5} /> },
-  { id: "punchlist",       label: "Punch List",       icon: <ListChecks size={14} strokeWidth={1.5} /> },
-  { id: "site-reports",    label: "Site Reports",     icon: <ClipboardList size={14} strokeWidth={1.5} /> },
-  { id: "change-requests", label: "Change Requests",  icon: <GitPullRequest size={14} strokeWidth={1.5} /> },
-  { id: "vo",              label: "Variation Orders", icon: <GitMerge size={14} strokeWidth={1.5} /> },
-  { id: "finance",         label: "Finance",          icon: <DollarSign size={14} strokeWidth={1.5} />, adminOnly: true },
-  { id: "chat",            label: "Chat",             icon: <MessageCircle size={14} strokeWidth={1.5} /> },
-  { id: "activity",        label: "Activity",         icon: <Activity size={14} strokeWidth={1.5} /> },
-] as const;
-
-type TabId = typeof TABS[number]["id"];
-
-// ─── Stage Timeline ───────────────────────────────────────────────────────────
-
-function StageTimeline({ project }: { project: Project }) {
+// Code-split everything except the default (Description) tab: each tab/drawer is downloaded when first
+// opened instead of shipping in the page chunk (perf audit F-08).
+function TabSkeleton() {
   return (
-    <div
-      style={{
-        padding: "0 28px 16px",
-        borderBottom: "1px solid var(--color-border)",
-        overflowX: "auto",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "flex-start",
-          gap: 0,
-          minWidth: "max-content",
-          position: "relative",
-        }}
-      >
-        {project.stages.map((stage, i) => {
-          const isCurrent = stage.id === project.currentStageId;
-          const isCompleted = stage.status === "completed";
-          const isPending = stage.status === "pending";
-          const needsApproval =
-            stage.isClientApprovalRequired && stage.clientApprovalStatus === "pending";
-          const isLast = i === project.stages.length - 1;
-
-          return (
-            <div
-              key={stage.id}
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                position: "relative",
-                flex: 1,
-                minWidth: 90,
-              }}
-            >
-              {/* Connector line */}
-              {!isLast && (
-                <div
-                  style={{
-                    position: "absolute",
-                    top: 11,
-                    left: "50%",
-                    right: "-50%",
-                    height: 2,
-                    background: isCompleted
-                      ? "var(--color-success)"
-                      : "var(--color-border)",
-                    zIndex: 0,
-                  }}
-                />
-              )}
-
-              {/* Stage node */}
-              <div
-                style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: "50%",
-                  background: isCompleted
-                    ? "var(--color-success)"
-                    : isCurrent
-                    ? "var(--color-accent)"
-                    : "var(--color-bg-input)",
-                  border: `2px solid ${
-                    isCompleted
-                      ? "var(--color-success)"
-                      : isCurrent
-                      ? "var(--color-accent)"
-                      : "var(--color-border)"
-                  }`,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  position: "relative",
-                  zIndex: 1,
-                  flexShrink: 0,
-                  animation: isCurrent ? "stagePulse 2s ease-in-out infinite" : "none",
-                }}
-              >
-                {isCompleted && (
-                  <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-                    <path d="M2 5l2.5 2.5L8 3" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" />
-                  </svg>
-                )}
-                {needsApproval && (
-                  <Key size={9} strokeWidth={2} color="var(--color-warning)" />
-                )}
-              </div>
-
-              {/* Label */}
-              <div
-                style={{
-                  marginTop: 6,
-                  textAlign: "center",
-                  padding: "0 4px",
-                }}
-              >
-                <p
-                  style={{
-                    fontSize: 10,
-                    fontWeight: isCurrent ? 600 : 400,
-                    color: isCompleted
-                      ? "var(--color-text-secondary)"
-                      : isCurrent
-                      ? "var(--color-text-primary)"
-                      : "var(--color-text-muted)",
-                    margin: 0,
-                    lineHeight: 1.3,
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    maxWidth: 80,
-                  }}
-                >
-                  {stage.name}
-                </p>
-                {isCurrent && (
-                  <span
-                    style={{
-                      fontSize: 9,
-                      color: "var(--color-accent)",
-                      fontWeight: 600,
-                    }}
-                  >
-                    Current
-                  </span>
-                )}
-                {needsApproval && (
-                  <span
-                    style={{
-                      fontSize: 9,
-                      color: "var(--color-warning)",
-                      fontWeight: 600,
-                    }}
-                  >
-                    Awaiting
-                  </span>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+    <div aria-busy="true" style={{ display: "flex", flexDirection: "column", gap: 12, padding: "8px 0" }}>
+      {[1, 2, 3].map((i) => (
+        <div key={i} style={{ height: 56, borderRadius: 10, background: "rgba(255,255,255,0.04)" }} />
+      ))}
     </div>
   );
 }
+const OverviewTab = dynamic(() => import("@/components/project/OverviewTab").then((m) => m.OverviewTab), { ssr: false, loading: () => <TabSkeleton /> });
+const TasksTab = dynamic(() => import("@/components/project/TasksTab").then((m) => m.TasksTab), { ssr: false, loading: () => <TabSkeleton /> });
+const MeetingsTab = dynamic(() => import("@/components/project/MeetingsTab").then((m) => m.MeetingsTab), { ssr: false, loading: () => <TabSkeleton /> });
+const SiteVisitsTab = dynamic(() => import("@/components/project/SiteVisitsTab").then((m) => m.SiteVisitsTab), { ssr: false, loading: () => <TabSkeleton /> });
+const CalendarTab = dynamic(() => import("@/components/project/CalendarTab").then((m) => m.CalendarTab), { ssr: false, loading: () => <TabSkeleton /> });
+const EditProjectDrawer = dynamic(() => import("@/components/project/EditProjectDrawer").then((m) => m.EditProjectDrawer), { ssr: false });
+const NewTaskDrawer = dynamic(() => import("@/components/drawers/NewTaskDrawer").then((m) => m.NewTaskDrawer), { ssr: false });
+const NewStageDrawer = dynamic(() => import("@/components/drawers/NewStageDrawer").then((m) => m.NewStageDrawer), { ssr: false });
 
-// ─── Placeholder tab ──────────────────────────────────────────────────────────
+// ─── Tab Config (Matches arch-os-Project-all-tabs.html reference) ───────────────
 
-function PlaceholderTab({ label }: { label: string }) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "80px 0",
-        gap: 12,
-        color: "var(--color-text-muted)",
-      }}
-    >
-      <div
-        style={{
-          width: 48,
-          height: 48,
-          borderRadius: "var(--radius-md)",
-          background: "var(--color-bg-card)",
-          border: "1px solid var(--color-border)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <Layers size={20} strokeWidth={1} />
-      </div>
-      <p style={{ margin: 0, fontSize: "var(--text-sm)", fontWeight: 500 }}>
-        {label} — coming soon
-      </p>
-    </div>
-  );
+const TABS = [
+  { id: "description", label: "Description" },
+  { id: "overview",    label: "Overview" },
+  { id: "tasks",       label: "Task" },
+  { id: "meetings",    label: "Meetings" },
+  { id: "site-visits", label: "Site Visits" },
+  { id: "calendar",    label: "Calendar" },
+] as const;
+
+type TabId = (typeof TABS)[number]["id"];
+
+// ─── Tab-Level Error Boundary ──────────────────────────────────────────────────
+
+interface TabErrorBoundaryProps {
+  children: React.ReactNode;
+  tabName: string;
+  onReset?: () => void;
+}
+
+interface TabErrorBoundaryState {
+  hasError: boolean;
+  error: Error | null;
+}
+
+class TabErrorBoundary extends Component<TabErrorBoundaryProps, TabErrorBoundaryState> {
+  constructor(props: TabErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+
+  static getDerivedStateFromError(error: Error): TabErrorBoundaryState {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    console.error(`[ProjectDetailPage] Error rendering tab "${this.props.tabName}":`, error, errorInfo);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          className="pw-card"
+          style={{
+            margin: "24px 0",
+            padding: "48px 24px",
+            textAlign: "center",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 14,
+            background: "#121212",
+            border: "1px solid #2B2B2B",
+            borderRadius: 12,
+          }}
+        >
+          <div
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 12,
+              background: "rgba(255, 107, 94, 0.1)",
+              border: "1px solid rgba(255, 107, 94, 0.3)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <AlertTriangle size={22} color="#FF6B5E" />
+          </div>
+
+          <h3 style={{ fontSize: 16, fontWeight: 500, color: "#FFFFFF", margin: 0 }}>
+            Unable to display {this.props.tabName}
+          </h3>
+
+          <p style={{ fontSize: 13, color: "#8C8C8C", maxWidth: 440, margin: 0, lineHeight: 1.5 }}>
+            {this.state.error?.message || "An unexpected error occurred while displaying this section."}
+          </p>
+
+          <button
+            type="button"
+            className="pw-fil on"
+            onClick={() => {
+              this.setState({ hasError: false, error: null });
+              this.props.onReset?.();
+            }}
+            style={{
+              marginTop: 6,
+              padding: "8px 18px",
+              fontSize: 13,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <RefreshCw size={13} /> Retry Tab
+          </button>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
 }
 
 // ─── Project Detail Page ──────────────────────────────────────────────────────
@@ -253,417 +148,555 @@ function PlaceholderTab({ label }: { label: string }) {
 export default function ProjectDetailPage() {
   const params = useParams<{ firmSlug: string; projectId: string }>();
   const router = useRouter();
-  const { user, firm } = useAuthStore();
-  const { data: tasks = [] } = useTasks(firm?.id || "");
-  const { projects } = useProjectStore();
-  const { users } = useFirmStore();
-  const [activeTab, setActiveTab] = useState<TabId>("overview");
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const clients = useFirmStore((s) => s.clients);
+  const firmSlug = params?.firmSlug;
+  const projectId = params?.projectId;
+
+  const {
+    data: apiProject,
+    isLoading: isProjectLoading,
+    error: projectError,
+    refetch,
+  } = useProject(firm?.id || "", projectId || "");
+
+  // The single-project response is authoritative (it includes its own tasks). The firm-wide project and
+  // task lists are only a fallback / instant-paint source, so reuse them if already cached (e.g. arriving
+  // from the Projects list) but do not fetch them on a direct load unless the single fetch failed (perf audit F-07).
+  const { data: apiProjects = [] } = useProjects(firm?.id || "", { enabled: Boolean(projectError) });
+  const storeProjects = useProjectStore((s) => s.projects);
+  const { data: staffUsers = [] } = useStaff(firm?.id || "");
+  const users = useFirmStore((s) => s.users);
+  const directoryUsers = staffUsers.length > 0 ? staffUsers : users;
+
+  const { data: tasks = [] } = useTasks(firm?.id || "", { enabled: Boolean(projectError) });
+
+  // Total tracked work time (sum of all task work sessions). Admin / Accounts / Team Lead only; hidden for Staff.
+  const canSeeWorkTime = user?.role === "admin" || user?.role === "accounts" || user?.role === "team_lead";
+  const { data: workTime } = useProjectWorkTime(firm?.id || "", projectId || "", canSeeWorkTime);
+  const formatWorkTime = (secs: number) => {
+    const m = Math.floor(secs / 60);
+    return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+  };
+
+  // Default to Description tab as in reference, or user choice
+  // Deep link: /projects/<id>?tab=tasks opens that tab (used by the Tasks page project links).
+  const tabParam = useSearchParams()?.get("tab");
+  const [activeTab, setActiveTab] = useState<TabId>(
+    TABS.some((t) => t.id === tabParam) ? (tabParam as TabId) : "description"
+  );
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
   const [isNewMilestoneOpen, setIsNewMilestoneOpen] = useState(false);
+  const [isEditDrawerOpen, setIsEditDrawerOpen] = useState(false);
 
-  const project = projects.find((p) => p.id === params.projectId);
+  // Resolve project from single fetch first, then list fetch, then local store
+  const project =
+    apiProject ||
+    apiProjects.find((p) => p.id === projectId) ||
+    storeProjects.find((p) => p.id === projectId);
 
-  if (!project || !user || !firm) {
+  // Filter tasks belonging to this project (from firm-wide tasks query)
+  const projectTasks = useMemo(() => {
+    if (!project?.id) return [];
+    return tasks.filter((t) => t.projectId === project.id);
+  }, [tasks, project?.id]);
+
+  const client = clients.find((c) => c.id === project?.clientId);
+
+  // Prefer authorized single-project response which contains all non-archived tasks (including unassigned template tasks)
+  const projectSpecificTasks = useMemo(() => {
+    if (!project) return [];
+    const rawTasks = apiProject?.tasks ?? project?.tasks ?? projectTasks;
+    return rawTasks
+      .filter((t): t is Task => {
+        if (!t || t.isArchived) return false;
+        if (project && t.projectId !== project.id) return false;
+        if (firm?.id && t.firmId && t.firmId !== firm.id) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const orderDiff = (a.order ?? 0) - (b.order ?? 0);
+        if (orderDiff !== 0) return orderDiff;
+        return (a.createdAt || "").localeCompare(b.createdAt || "");
+      });
+  }, [apiProject?.tasks, project?.tasks, project?.id, projectTasks, firm?.id]);
+
+  // Loading state (waiting for user/firm auth or project API query)
+  const isInitialLoading = !project && (isProjectLoading || !firm || !user);
+  if (isInitialLoading) {
     return (
       <div
         style={{
-          padding: 28,
-          color: "var(--color-text-muted)",
-          fontSize: "var(--text-sm)",
+          position: "relative",
+          minHeight: "100%",
+          background: "#080808",
+          color: "#FFFFFF",
+          fontFamily: "var(--font-sans)",
+          overflow: "hidden",
         }}
       >
-        Project not found.
+        <div aria-hidden="true" className="obsidian-glow" />
+        <div
+          style={{
+            position: "relative",
+            zIndex: 1,
+            padding: "24px 32px 48px",
+            maxWidth: 1440,
+            margin: "0 auto",
+            display: "flex",
+            flexDirection: "column",
+            gap: 24,
+          }}
+        >
+          {/* Top back button skeleton */}
+          <div style={{ width: 140, height: 28, background: "rgba(255, 255, 255, 0.05)", borderRadius: 6 }} />
+
+          {/* Header Card Skeleton */}
+          <div
+            className="pw-card"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 16,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <div style={{ width: 240, height: 32, background: "rgba(255, 255, 255, 0.08)", borderRadius: 6 }} />
+                <div style={{ width: 320, height: 16, background: "rgba(255, 255, 255, 0.04)", borderRadius: 4 }} />
+              </div>
+              <div style={{ width: 90, height: 28, background: "rgba(255, 255, 255, 0.05)", borderRadius: 99 }} />
+            </div>
+          </div>
+
+          {/* Content Skeleton */}
+          <div
+            className="pw-card"
+            style={{
+              padding: 32,
+              minHeight: 320,
+            }}
+          >
+            <div style={{ width: 180, height: 24, background: "rgba(255, 255, 255, 0.06)", borderRadius: 4, marginBottom: 20 }} />
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} style={{ height: 48, background: "rgba(255, 255, 255, 0.03)", borderRadius: 6 }} />
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
 
-  // Task progress
-  const projectTasks = tasks.filter((t) => t.projectId === project.id);
-  const doneTasks = projectTasks.filter(
-    (t) => t.status === "done" || t.status === "approved"
-  ).length;
-  const taskProgress =
-    projectTasks.length > 0
-      ? Math.round((doneTasks / projectTasks.length) * 100)
-      : 0;
+  // Error / Not Found handling
+  if (!project) {
+    const apiErr = projectError as any;
+    const isForbidden = apiErr?.status === 403 || apiErr?.code === "FORBIDDEN";
+    const isServerErr = apiErr && apiErr.status >= 500;
 
-  // Team
-  const teamUsers = users.filter((u) => project.staffIds.includes(u.id));
-  const teamLead = users.find((u) => u.id === project.teamLeadId);
+    return (
+      <div
+        style={{
+          position: "relative",
+          minHeight: "100%",
+          background: "#080808",
+          color: "#FFFFFF",
+          fontFamily: "var(--font-sans)",
+          overflow: "hidden",
+        }}
+      >
+        <div aria-hidden="true" className="obsidian-glow" />
+        <div
+          style={{
+            position: "relative",
+            zIndex: 1,
+            padding: "80px 32px",
+            maxWidth: 540,
+            margin: "0 auto",
+            textAlign: "center",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 16,
+          }}
+        >
+          <div
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: 12,
+              background: "#141414",
+              border: "1px solid rgba(255, 255, 255, 0.08)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            {isForbidden ? (
+              <AlertTriangle size={24} color="#FFA64D" />
+            ) : isServerErr ? (
+              <AlertTriangle size={24} color="#FF6B5E" />
+            ) : (
+              <FolderOpen size={24} color="#8A8580" />
+            )}
+          </div>
 
-  // Current stage
-  const currentStage = project.stages.find((s) => s.id === project.currentStageId);
+          <h2 style={{ fontSize: 20, fontWeight: 500, color: "#FFFFFF", margin: "8px 0 4px" }}>
+            {isForbidden
+              ? "Access Restricted"
+              : isServerErr
+              ? "Unable to Load Project"
+              : "Project Not Found"}
+          </h2>
 
-  // Deadline urgency
-  const daysToDeadline = project.expectedEndDate
-    ? (project.expectedEndDate ? differenceInDays(parseISO(project.expectedEndDate), new Date()) : 0)
-    : null;
+          <p style={{ fontSize: 13, color: "#CFCAC4", lineHeight: 1.5, margin: "0 0 16px" }}>
+            {isForbidden
+              ? "You do not have permission to access this project within this firm. Only assigned team members and firm administrators have access."
+              : isServerErr
+              ? "A server error occurred while retrieving project details. Please retry or check system logs."
+              : "The requested project does not exist in this firm or may have been deleted."}
+          </p>
 
-  // On hold banner
-  const isOnHold = project.status === "on_hold";
-
-  // Visible tabs (filter admin-only)
-  const visibleTabs = TABS.filter(
-    (t) => !(t as any).adminOnly || user.role === "admin" || user.role === "accounts"
-  );
+          <div style={{ display: "flex", gap: 12 }}>
+            {isServerErr && (
+              <button
+                type="button"
+                onClick={() => refetch()}
+                className="pw-add"
+                style={{
+                  padding: "8px 18px",
+                  fontSize: 13,
+                }}
+              >
+                <RefreshCw size={13} /> Retry
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => router.push(`/${firmSlug || "abc"}/projects`)}
+              className="pw-fil"
+              style={{
+                padding: "8px 18px",
+                fontSize: 13,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <ArrowLeft size={14} /> Back to Projects
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const renderTab = () => {
     switch (activeTab) {
+      case "description":
+        return (
+          <DescriptionTab
+            project={project}
+            tasks={projectSpecificTasks}
+            canEdit={user?.role === "admin" || user?.role === "team_lead"}
+          />
+        );
       case "overview":
-        return <OverviewTab project={project} />;
+        return <OverviewTab project={project} tasks={projectSpecificTasks} />;
       case "tasks":
-        return <TasksTab project={project} />;
-      case "files":
-        return <FilesTab project={project} />;
+        return (
+          <TasksTab
+            project={project}
+            tasks={projectSpecificTasks}
+            onNewTask={() => setIsNewTaskOpen(true)}
+            onNewStage={() => setIsNewMilestoneOpen(true)}
+          />
+        );
       case "meetings":
         return <MeetingsTab project={project} />;
-      case "rfi":
-        return <RfiTab project={project} />;
-      case "punchlist":
-        return <PunchListTab project={project} />;
-      case "site-reports":
-        return <SiteReportsTab project={project} />;
-      case "change-requests":
-        return <ChangeRequestsTab project={project} />;
-      case "vo":
-        return <VoTab project={project} />;
-      case "finance":
-        return <FinanceTab project={project} />;
-      case "chat":
-        return <ChatTab project={project} />;
-      case "activity":
-        return <ActivityTab project={project} />;
+      case "site-visits":
+        return <SiteVisitsTab project={project} />;
+      case "calendar":
+        return (
+          <CalendarTab
+            project={project}
+            tasks={projectSpecificTasks}
+          />
+        );
       default:
-        return <PlaceholderTab label={TABS.find((t) => t.id === activeTab)?.label ?? activeTab} />;
+        return (
+          <DescriptionTab
+            project={project}
+            tasks={projectSpecificTasks}
+            canEdit={user?.role === "admin" || user?.role === "team_lead"}
+          />
+        );
     }
   };
 
   return (
-    <>
-      <style>{`
-        @keyframes stagePulse {
-          0%, 100% { box-shadow: 0 0 0 0 rgba(229,82,48,0.4); }
-          50% { box-shadow: 0 0 0 6px rgba(229,82,48,0); }
-        }
-      `}</style>
+    <div
+      style={{
+        position: "relative",
+        minHeight: "100%",
+        background: "#080808",
+        color: "#EEEEEE",
+        fontFamily: "var(--font-sans), 'Poppins', sans-serif",
+        overflowX: "hidden",
+      }}
+    >
+      {/* Obsidian Background Glow */}
+      <div aria-hidden="true" className="obsidian-glow" />
 
-      {/* On-hold banner */}
-      {isOnHold && (
-        <div
-          style={{
-            background: "rgba(217,160,58,0.1)",
-            borderBottom: "1px solid rgba(217,160,58,0.3)",
-            padding: "8px 28px",
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
-          <AlertTriangle size={14} strokeWidth={1.5} color="var(--color-warning)" />
-          <span style={{ fontSize: "var(--text-sm)", color: "var(--color-warning)", fontWeight: 500 }}>
-            Project on hold
-          </span>
-          {project.description && (
-            <span style={{ fontSize: "var(--text-sm)", color: "var(--color-text-muted)" }}>
-              — {project.description}
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* Sticky header */}
-      <div
+      <main
         style={{
-          position: "sticky",
-          top: 52, // below topbar
-          background: "var(--color-bg-canvas)",
-          borderBottom: "1px solid var(--color-border)",
-          zIndex: 9,
+          position: "relative",
+          zIndex: 1,
+          maxWidth: 1440,
+          margin: "0 auto",
+          padding: "24px 40px 48px",
+          boxSizing: "border-box",
         }}
       >
-        {/* Breadcrumb + header */}
-        <div style={{ padding: "16px 28px 12px" }}>
-          {/* Back */}
-          <button
-            onClick={() => router.push(`/${params.firmSlug}/projects`)}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-              background: "none",
-              border: "none",
-              color: "var(--color-text-muted)",
-              fontSize: "var(--text-xs)",
-              cursor: "pointer",
-              padding: "0 0 8px",
-              marginBottom: 4,
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.color = "var(--color-text-primary)"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.color = "var(--color-text-muted)"; }}
-          >
-            <ArrowLeft size={12} strokeWidth={2} /> Projects
-          </button>
-
-          <div
-            style={{
-              display: "flex",
-              alignItems: "flex-start",
-              justifyContent: "space-between",
-              gap: 16,
-            }}
-          >
-            {/* Left: name + meta */}
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <h1
-                  style={{
-                    fontSize: "clamp(16px, 2vw, 22px)",
-                    fontFamily: "var(--font-display)",
-                    fontWeight: 700,
-                    color: "var(--color-text-primary)",
-                    margin: 0,
-                    letterSpacing: "-0.02em",
-                  }}
-                >
-                  {project.name}
-                </h1>
-                <StatusBadge status={project.status} />
-              </div>
-
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                  marginTop: 6,
-                  flexWrap: "wrap",
-                }}
-              >
-                {/* Client */}
-                <span style={{ fontSize: "var(--text-sm)", color: "var(--color-text-muted)" }}>
-                  {project.clientName}
-                </span>
-
-                <span style={{ color: "var(--color-border-strong)", fontSize: 12 }}>·</span>
-
-                {/* Current stage */}
-                {currentStage && (
-                  <span
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 5,
-                      fontSize: "var(--text-sm)",
-                      color: "var(--color-text-muted)",
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: "50%",
-                        background: "var(--color-accent)",
-                        flexShrink: 0,
-                      }}
-                    />
-                    {currentStage.name}
-                  </span>
-                )}
-
-                <span style={{ color: "var(--color-border-strong)", fontSize: 12 }}>·</span>
-
-                {/* Progress */}
-                <span style={{ fontSize: "var(--text-sm)", color: "var(--color-text-muted)" }}>
-                  {taskProgress}% complete · {doneTasks}/{projectTasks.length} tasks
-                </span>
-
-                {/* Deadline */}
-                {project.expectedEndDate && (
-                  <>
-                    <span style={{ color: "var(--color-border-strong)", fontSize: 12 }}>·</span>
-                    <span
-                      style={{
-                        fontSize: "var(--text-sm)",
-                        color:
-                          daysToDeadline !== null && daysToDeadline < 0
-                            ? "var(--color-destructive)"
-                            : daysToDeadline !== null && daysToDeadline < 30
-                            ? "var(--color-warning)"
-                            : "var(--color-text-muted)",
-                        fontWeight: daysToDeadline !== null && daysToDeadline < 30 ? 500 : 400,
-                      }}
-                    >
-                      Due {(project.expectedEndDate ? format(parseISO(project.expectedEndDate), "d MMM yyyy") : "")}
-                      {daysToDeadline !== null &&
-                        daysToDeadline < 0 &&
-                        ` (${Math.abs(daysToDeadline)}d overdue)`}
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* Right: team avatars + fee */}
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "flex-end",
-                gap: 6,
-                flexShrink: 0,
-              }}
-            >
-              <AvatarGroup
-                names={teamUsers.map((u) => u.name)}
-                colors={teamUsers.map((u) => u.avatarColor)}
-                size="sm"
-                max={5}
-              />
-              {project.feeAgreed && (
-                <span
-                  style={{
-                    fontSize: "var(--text-sm)",
-                    fontWeight: 600,
-                    color: "var(--color-text-primary)",
-                    fontFamily: "var(--font-mono)",
-                  }}
-                >
-                  ₹{(project.feeAgreed / 100000).toFixed(1)} L
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Stage timeline */}
-        <StageTimeline project={project} />
-
-        {/* Tab bar wrapper */}
-        <div
+        {/* Header: Breadcrumb & arch os branding */}
+        <header
           style={{
             display: "flex",
-            alignItems: "center",
             justifyContent: "space-between",
-            borderBottom: "1px solid var(--color-border)",
-            paddingRight: 28,
+            alignItems: "center",
           }}
         >
-          {/* Tab bar */}
+          <div
+            className="pw-sub"
+            style={{
+              fontSize: 13,
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => router.push(`/${firmSlug || "abc"}/projects`)}
+              style={{
+                background: "none",
+                border: "none",
+                color: "#8C8C8C",
+                cursor: "pointer",
+                padding: 0,
+                font: "inherit",
+                fontSize: 13,
+                transition: "color 0.15s ease",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.color = "#FFFFFF";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.color = "#8C8C8C";
+              }}
+            >
+              Projects
+            </button>
+            <span style={{ color: "#444444" }}>/</span>
+            <span style={{ color: "#EEEEEE" }}>{project.name}</span>
+          </div>
+
+          <div
+            style={{
+              fontSize: 22,
+              fontWeight: 500,
+              letterSpacing: ".02em",
+              color: "#8C8C8C",
+            }}
+          >
+            arch os
+          </div>
+        </header>
+
+        {/* Project Title, Subtitle, and 5 Navigation Tabs */}
+        <section
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-end",
+            marginTop: 28,
+            flexWrap: "wrap",
+            gap: 16,
+          }}
+        >
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <h1
+                style={{
+                  margin: 0,
+                  fontSize: 32,
+                  fontWeight: 400,
+                  color: "#FFFFFF",
+                  letterSpacing: "-0.01em",
+                }}
+              >
+                {project.name}
+              </h1>
+              {project.status && <StatusBadge status={project.status} size="sm" />}
+              {(user?.role === "admin" || (user?.role === "team_lead" && project.teamLeadId === user?.id)) && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditDrawerOpen(true)}
+                  title="Edit project details"
+                  style={{
+                    background: "rgba(255, 255, 255, 0.08)",
+                    border: "1px solid rgba(255, 255, 255, 0.15)",
+                    color: "#CFCAC4",
+                    fontSize: 12,
+                    fontWeight: 500,
+                    padding: "3px 10px",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 5,
+                    transition: "all 150ms ease",
+                  }}
+                >
+                  <Pencil size={11} /> Edit Project
+                </button>
+              )}
+              {(() => {
+                const catName =
+                  typeof project.category === "object" && project.category !== null
+                    ? project.category.name
+                    : typeof (project as any).category === "string"
+                    ? (project as any).category
+                    : null;
+                if (!catName) return null;
+                return (
+                  <span
+                    style={{
+                      padding: "3px 10px",
+                      borderRadius: 6,
+                      fontSize: 12,
+                      fontWeight: 500,
+                      background: "rgba(47, 117, 86, 0.2)",
+                      border: "1px solid rgba(47, 117, 86, 0.4)",
+                      color: "#6FDC95",
+                    }}
+                  >
+                    {catName}
+                  </span>
+                );
+              })()}
+            </div>
+
+            <div className="pw-sub" style={{ marginTop: 6, fontSize: 13 }}>
+              Client: {project.clientName || client?.name || "—"} &nbsp;·&nbsp;{" "}
+              {project.location || "—"}
+              {workTime && (
+                <>
+                  &nbsp;·&nbsp;
+                  <span
+                    data-testid="project-total-work-time"
+                    title={`${workTime.byUser?.length ? workTime.byUser.map((u) => `${u.name} ${formatWorkTime(u.seconds)}`).join(" · ") + " — " : ""}${workTime.taskCount} task${workTime.taskCount === 1 ? "" : "s"} · ${workTime.sessionCount} work session${workTime.sessionCount === 1 ? "" : "s"}${workTime.revisionSeconds > 0 ? ` · incl. ${formatWorkTime(workTime.revisionSeconds)} on client revisions` : ""}${workTime.hasOpenSession ? " · a timer is running" : ""}`}
+                  >
+                    Total work time: <strong style={{ color: "#6FDC95", fontWeight: 600 }}>{formatWorkTime(workTime.totalSeconds)}</strong>
+                  </span>
+                </>
+              )}
+            </div>
+
+            {project.status === "cancelled" && (
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: "8px 14px",
+                  borderRadius: 6,
+                  background: "rgba(255, 107, 94, 0.1)",
+                  border: "1px solid rgba(255, 107, 94, 0.25)",
+                  color: "#FF9A8F",
+                  fontSize: 12,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <Ban size={14} style={{ flexShrink: 0 }} />
+                <span>
+                  <strong>Cancelled Project:</strong> Historical details, tasks, and activity records are preserved in read-only mode.
+                  {(project as any).cancellationReason && (
+                    <span style={{ marginLeft: 8, color: "#CFCAC4" }}>
+                      Reason: <em>&ldquo;{(project as any).cancellationReason}&rdquo;</em>
+                    </span>
+                  )}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Five navigation tabs: Description, Overview, Task, Meetings, Site Visits */}
           <div
             style={{
               display: "flex",
-              alignItems: "center",
-              padding: "0 28px",
-              gap: 0,
-              overflowX: "auto",
-              flex: 1,
+              gap: 4,
+              borderBottom: "1px solid #232323",
+              flexWrap: "wrap",
             }}
           >
-            {visibleTabs.map((tab) => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                id={`tab-${tab.id}`}
-                onClick={() => setActiveTab(tab.id as TabId)}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  padding: "10px 14px",
-                  background: "none",
-                  border: "none",
-                  borderBottom: `2px solid ${isActive ? "var(--color-accent)" : "transparent"}`,
-                  color: isActive ? "var(--color-text-primary)" : "var(--color-text-muted)",
-                  fontSize: "var(--text-sm)",
-                  fontWeight: isActive ? 500 : 400,
-                  cursor: "pointer",
-                  whiteSpace: "nowrap",
-                  transition: "all var(--duration-fast)",
-                  marginBottom: -1,
-                }}
-                onMouseEnter={(e) => {
-                  if (!isActive) e.currentTarget.style.color = "var(--color-text-secondary)";
-                }}
-                onMouseLeave={(e) => {
-                  if (!isActive) e.currentTarget.style.color = "var(--color-text-muted)";
-                }}
-              >
-                {tab.icon}
-                {tab.label}
+            {TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  id={`tab-${tab.id}`}
+                  type="button"
+                  className={`pw-tab ${isActive ? "on" : ""}`}
+                  onClick={() => setActiveTab(tab.id as TabId)}
+                >
+                  {tab.label}
                 </button>
               );
             })}
           </div>
+        </section>
 
-          {/* Right actions */}
-          {activeTab === "tasks" && (
-            <button
-              onClick={() => setIsNewTaskOpen(true)}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                background: "var(--color-accent)",
-                color: "white",
-                border: "none",
-                borderRadius: "var(--radius-sm)",
-                padding: "6px 12px",
-                fontSize: "12px",
-                fontWeight: 500,
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-                marginLeft: 16,
-              }}
-            >
-              <Plus size={14} strokeWidth={2} /> New Task
-            </button>
-          )}
-          
-          {/* Milestone button */}
-          {(activeTab === "overview" || activeTab === "tasks") && (
-            <button
-              onClick={() => setIsNewMilestoneOpen(true)}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                background: "var(--color-bg-input)",
-                color: "var(--color-text-primary)",
-                border: "1px solid var(--color-border)",
-                borderRadius: "var(--radius-sm)",
-                padding: "6px 12px",
-                fontSize: "12px",
-                fontWeight: 500,
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-                marginLeft: 16,
-              }}
-            >
-              <Target size={14} strokeWidth={2} /> New Milestone
-            </button>
-          )}
+        {/* Tab Content Area with Error Boundary */}
+        <div style={{ minHeight: 600 }}>
+          <TabErrorBoundary
+            key={activeTab}
+            tabName={TABS.find((t) => t.id === activeTab)?.label || "Tab"}
+            onReset={() => refetch()}
+          >
+            {renderTab()}
+          </TabErrorBoundary>
         </div>
-      </div>
 
-      {/* Tab content */}
-      <div style={{ padding: "24px 28px", minHeight: 400 }}>{renderTab()}</div>
+        {/* Drawers */}
+        {isNewTaskOpen && (
+          <NewTaskDrawer
+            open={isNewTaskOpen}
+            onClose={() => setIsNewTaskOpen(false)}
+            projectId={project.id}
+          />
+        )}
 
-      {isNewTaskOpen && (
-        <NewTaskDrawer
-          open={isNewTaskOpen}
-          onClose={() => setIsNewTaskOpen(false)}
-          projectId={project.id}
-        />
-      )}
+        {isNewMilestoneOpen && (
+          <NewStageDrawer
+            open={isNewMilestoneOpen}
+            onClose={() => setIsNewMilestoneOpen(false)}
+            projectId={project.id}
+          />
+        )}
 
-      {isNewMilestoneOpen && (
-        <NewStageDrawer
-          open={isNewMilestoneOpen}
-          onClose={() => setIsNewMilestoneOpen(false)}
-          projectId={project.id}
-        />
-      )}
-    </>
+        {isEditDrawerOpen && (
+          <EditProjectDrawer
+            open={isEditDrawerOpen}
+            project={project}
+            onClose={() => setIsEditDrawerOpen(false)}
+            onCancelled={() => refetch()}
+            onDeleted={() => router.push(`/${firmSlug}/projects`)}
+          />
+        )}
+      </main>
+    </div>
   );
 }

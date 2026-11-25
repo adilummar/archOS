@@ -5,6 +5,8 @@ import { requireFeature } from "@/services/feature.service";
 
 export const dynamic = "force-dynamic";
 
+const REVIEW_CONTROLLED_STATUSES = ["completed", "done", "revision_requested", "review"];
+
 export const GET = withAuth(async (ctx, req, context: any) => {
   await requireFeature(ctx, "TASKS");
   const taskId = (await context.params).taskId;
@@ -32,6 +34,9 @@ export const PATCH = withAuth(async (ctx, req, context: any) => {
         await TaskService.submitTaskForReview(ctx, taskId);
       } else if (data.status === 'approved') {
         await TaskService.approveTaskSequence(ctx, taskId);
+      } else if (REVIEW_CONTROLLED_STATUSES.includes(data.status)) {
+        // These states are only reachable through submit / approve / request-revision (locked, authorized, recorded).
+        return NextResponse.json({ error: "Use the review actions to change this status" }, { status: 422 });
       } else {
         if (isAdmin || isTeamLead) {
           safeData.status = data.status;
@@ -40,7 +45,7 @@ export const PATCH = withAuth(async (ctx, req, context: any) => {
         }
       }
     } catch (e: any) {
-      return NextResponse.json({ error: e.message }, { status: 422 });
+      return NextResponse.json({ error: e.message }, { status: Number(e.statusCode) || 422 });
     }
   }
 
@@ -75,11 +80,16 @@ export const DELETE = withAuth(async (ctx, req, context: any) => {
   const mode = url.searchParams.get("mode") || "archive";
   
   const taskId = (await context.params).taskId;
-  if (mode === "hard") {
-    await TaskService.deleteTask(ctx, taskId);
-    return NextResponse.json({ success: true, deleted: true });
-  } else {
-    const task = await TaskService.archiveTask(ctx, taskId);
-    return NextResponse.json(task);
+  try {
+    if (mode === "hard") {
+      await TaskService.deleteTask(ctx, taskId);
+      return NextResponse.json({ success: true, deleted: true });
+    } else {
+      const task = await TaskService.archiveTask(ctx, taskId);
+      return NextResponse.json(task);
+    }
+  } catch (err: any) {
+    const status = err.message?.includes("Unauthorized") ? 403 : 400;
+    return NextResponse.json({ error: err.message || "Failed to process task deletion" }, { status });
   }
 });

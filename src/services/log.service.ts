@@ -38,33 +38,56 @@ export async function getGlobalLogs(ctx: AuthContext, firmId: string, limit = 10
 }
 
 // ── PROJECT LOGS — activity scoped to one project ────────────────────────
-export async function getProjectLogs(ctx: AuthContext, projectId: string, limit = 100) {
+export async function getProjectLogs(ctx: AuthContext, projectId: string, limit = 50) {
   return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        return tx.activityLog.findMany({
-          where: {
-            projectId
-          },
-          include: {
-            user: {
-              select: {
-                id: true,
-                name: true,
-                avatarInitials: true,
-                avatarColor: true
-              }
+    // 1. Authorize: verify project belongs to caller's firm and user has access
+    const project = await tx.project.findFirst({
+      where: {
+        id: projectId,
+        firmId: ctx.firmId,
+        ...(ctx.role === "admin" || ctx.role === "super_admin" || ctx.role === "accounts"
+          ? {}
+          : ctx.role === "team_lead"
+          ? {
+              OR: [
+                { teamLeadId: ctx.userId },
+                { staffMembers: { some: { userId: ctx.userId } } },
+              ],
             }
+          : {
+              staffMembers: { some: { userId: ctx.userId } },
+            }),
+      },
+      select: { id: true },
+    });
+
+    if (!project) {
+      throw Object.assign(new Error("Project not found"), { statusCode: 404 });
+    }
+
+    return tx.activityLog.findMany({
+      where: {
+        projectId,
+        firmId: ctx.firmId,
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            avatarInitials: true,
+            avatarColor: true,
           },
-          orderBy: {
-            createdAt: "desc"
-          },
-          take: limit
-        });
-      });
+        },
+      },
+      orderBy: {
+        createdAt: "desc",
+      },
+      take: limit,
     });
   });
 }
+
 
 // ── USER LOGS — all activity by a specific staff member ──────────────────
 export async function getUserLogs(ctx: AuthContext, userId: string, firmId: string, limit = 50) {

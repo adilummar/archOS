@@ -1,103 +1,122 @@
 /* ============================================================================
-   ArchStudio — Design Tokens
-   ============================================================================
-   EXTRACTED FROM /references/ (2026-08-01 pixel analysis of 10 images)
-   ----------------------------------------------------------------------------
-   Reference set summary:
-   - 5 images are dark-mode dashboards (dominant direction — confirmed by user)
-   - 1 image is a light dashboard (not selected)
-   - Largest/main reference (1253x628) defines the core surfaces:
-       canvas #080808, cards #181818, body text #A8A8A8, headings #F8F8F8,
-       accent rust-orange #F05030, sidebar #080808 (flush with canvas)
-   - Supporting dark refs: blue-tinted canvas #181820 (153514), green success
-     #50A040 (153533), teal variant #004040 (153624, not selected), warm black
-     #202018 (153609)
-   - Light ref (153345) provided the amber warning family #F0D050 / #D09030
-   ----------------------------------------------------------------------------
-   USER DECISIONS (2026-08-01):
-   - Theme: DARK  — firm portal is a dense dark professional tool
-   - Accent: RUST ORANGE  (one accent color, driven by the main dashboard ref)
-   ----------------------------------------------------------------------------
-   SIDEBAR BEHAVIOR (from references):
-   - DARK sidebar, flush with canvas (no floating card effect)
-   - Sidebar sits at --color-bg-sidebar, one step darker than page canvas
-   - Nav is icon + label; collapses to icon-only on mobile
-   ----------------------------------------------------------------------------
-   All values below are the design source of truth. No raw hex in components.
-   ========================================================================== */
+   ARCH OS — Obsidian Design Tokens
+   Authoritative Reference: arch-os-design-system.md
+   ============================================================================ */
 
 :root {
   color-scheme: dark;
 
-  /* ---- Surfaces --------------------------------------------------------- */
-  --color-bg-canvas: #0a0a0b;          /* page background — derived from #080808 */
-  --color-bg-sidebar: #070708;         /* one step darker than canvas — flush panel */
-  --color-bg-card: #131316;            /* cards, panels, drawer surfaces — from #181818 */
-  --color-bg-card-hover: #1a1a1e;      /* card hover state */
-  --color-bg-input: #0f0f12;           /* form input background (darker than card) */
-  --color-bg-subtle: #101013;          /* table stripes, inset wells, section fills */
-  --color-bg-elevated: #18181c;        /* popovers, dropdowns, command palette */
+  /* ---- Surfaces (Obsidian Spec) ------------------------------------------ */
+  --color-bg-canvas: #080808;           /* Page background (Spec: bg #080808) */
+  --color-bg-sidebar: #0B0B0B;          /* Sidebar fill (Spec: sidebar #0B0B0B) */
+  --color-sidebar-border: #2B2B2B;      /* Sidebar frame (Spec: sidebar-border #2B2B2B) */
+  --color-bg-card: #141414;             /* Card surface inset */
+  --color-bg-card-hover: #1C1C1C;       /* Card hover state */
+  --color-bg-input: #0D0D0D;            /* Form input background */
+  --color-bg-subtle: #111111;           /* Table stripes, inset wells */
+  --color-bg-elevated: #161616;         /* Popovers, dropdowns, modal card */
 
-  /* ---- Borders ---------------------------------------------------------- */
-  --color-border: #232327;             /* dividers, card borders — hairline, quiet */
-  --color-border-strong: #34343a;      /* stronger separators, active outlines */
+  /* Tile Gradients & Surfaces */
+  --color-tile-gradient: linear-gradient(160deg, #4A4743 0%, #34322F 100%); /* Standard tile */
+  --color-tile-border: rgba(255, 255, 255, 0.06);                          /* Tile edge */
+  --color-tile-row: rgba(0, 0, 0, 0.22);                                    /* Row inside tile */
+  --color-track: rgba(0, 0, 0, 0.35);                                       /* Bar and ring track */
+  --color-chip: rgba(255, 255, 255, 0.12);                                  /* Small pills */
+  --color-tile-accent: linear-gradient(160deg, #2F7556 0%, #25563F 100%);   /* Start / live timer tile */
 
-  /* ---- Text ------------------------------------------------------------- */
-  --color-text-primary: #f4f4f3;       /* headings, strong labels — from #F8F8F8 */
-  --color-text-secondary: #a8a8ac;     /* body text — from #A8A8A8 */
-  --color-text-muted: #6b6b70;         /* timestamps, metadata, placeholders */
-  --color-text-inverse: #0a0a0b;       /* text on accent fills */
+  /* ---- Borders ----------------------------------------------------------- */
+  --color-border: #2B2B2B;              /* Hairline dividers, card outlines */
+  --color-border-subtle: rgba(255, 255, 255, 0.06);
+  --color-border-strong: #3D3D3D;       /* Active borders, controls */
 
-  /* ---- Accent (ONE accent — rust orange) -------------------------------- */
-  --color-accent: #e55230;             /* buttons, active nav, progress — refined #F05030 */
-  --color-accent-hover: #f06441;       /* accent hover/active */
-  --color-accent-muted: rgb(229 82 48 / 0.12);   /* badge fills, hover washes */
-  --color-accent-strong: rgb(229 82 48 / 0.22);  /* stronger washes, selected rows */
+  /* ---- Text (Obsidian Spec) ---------------------------------------------- */
+  --color-text-primary: #FFFFFF;        /* Titles, clock (Spec: text #FFFFFF) */
+  --color-text-tile: #F3F1EE;           /* Text on tiles (Spec: text-tile #F3F1EE) */
+  --color-text-head: #E8E5E1;           /* Greeting block, section headers */
+  --color-text-secondary: #CFCAC4;      /* Captions, labels, secondary body */
+  --color-text-muted: #8A8580;          /* Subtle metadata, timestamps */
+  --color-text-disabled: #555555;       /* Disabled controls */
+  --color-text-inverse: #080808;        /* Text on light fills */
+  --color-icon: #BDB8B2;                /* Sidebar icons, action icons */
 
-  /* ---- Status ----------------------------------------------------------- */
-  --color-success: #52a45e;            /* completed, paid, confirmed — from #50A040 */
-  --color-success-muted: rgb(82 164 94 / 0.12);
-  --color-warning: #d9a03a;            /* overdue, alerts, pending — from amber #F0D050 */
-  --color-warning-muted: rgb(217 160 58 / 0.12);
-  --color-destructive: #e0483f;        /* errors, delete — true red, distinct from accent */
-  --color-destructive-muted: rgb(224 72 63 / 0.12);
-  --color-info: #5b8dd9;               /* informational accents, links on dark */
-  --color-info-muted: rgb(91 141 217 / 0.12);
+  /* ---- Status Colors (Obsidian Spec — Always Paired with Text Label) ----- */
+  /* Free (< 60% load) */
+  --color-status-free: #6FA8FF;
+  --color-status-free-text: #8FC0FF;
+  --color-status-free-muted: rgba(111, 168, 255, 0.14);
 
-  /* ---- Typography ------------------------------------------------------- */
-  --font-display: "Archivo", system-ui, sans-serif;        /* headings — geometric, architectural */
-  --font-body: "Inter", system-ui, -apple-system, sans-serif; /* all UI text */
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", monospace; /* drawing numbers, codes */
+  /* Good (60–85% load, Active attendance, Done) */
+  --color-status-good: #6FDC95;
+  --color-status-good-text: #9FE8B5;
+  --color-status-good-muted: rgba(111, 220, 149, 0.14);
 
-  --text-xs: 0.75rem;      /* 12px — metadata, timestamps */
-  --text-sm: 0.8125rem;    /* 13px — secondary body */
-  --text-base: 0.875rem;   /* 14px — default UI text (dense, professional) */
-  --text-lg: 1rem;         /* 16px — card titles, section labels */
+  /* High (86–100% load, Pending, Warning) */
+  --color-status-high: #FFA64D;
+  --color-status-high-text: #FFC38A;
+  --color-status-high-muted: rgba(255, 166, 77, 0.14);
+
+  /* Over (> 100% load, Overdue, Critical, Absent) */
+  --color-status-over: #FF6B5E;
+  --color-status-over-text: #FF9A8F;
+  --color-status-over-muted: rgba(255, 107, 94, 0.14);
+
+  /* Specific Status Tokens */
+  --color-status-overdue: #FF8A3D;
+  --color-notification-dot: #E5483A;
+  --color-chart-done: #8FDDA8;
+  --color-chart-due: rgba(255, 255, 255, 0.28);
+
+  /* Semantic Aliases for compatibility */
+  --color-success: var(--color-status-good);
+  --color-success-muted: var(--color-status-good-muted);
+  --color-warning: var(--color-status-high);
+  --color-warning-muted: var(--color-status-high-muted);
+  --color-destructive: var(--color-status-over);
+  --color-destructive-muted: var(--color-status-over-muted);
+  --color-info: var(--color-status-free);
+  --color-info-muted: var(--color-status-free-muted);
+
+  /* ---- Accent (Restrained Green & Active Sidebar) ----------------------- */
+  --color-accent: #2F7556;
+  --color-accent-hover: #3B8C67;
+  --color-accent-muted: rgba(47, 117, 86, 0.16);
+  --color-accent-strong: rgba(47, 117, 86, 0.28);
+  --color-sidebar-active: #1E2A22;      /* Sidebar active item fill */
+
+  /* ---- Typography (Poppins) --------------------------------------------- */
+  --font-sans: "Poppins", system-ui, -apple-system, sans-serif;
+  --font-display: "Poppins", system-ui, -apple-system, sans-serif;
+  --font-body: "Poppins", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", monospace;
+
+  --text-xs: 0.6875rem;    /* 11px — minimum secondary labels */
+  --text-sm: 0.8125rem;    /* 13px — row text, secondary body */
+  --text-base: 0.875rem;   /* 14px — default UI text */
+  --text-lg: 1rem;         /* 16px — greeting, card headers */
   --text-xl: 1.25rem;      /* 20px — page titles */
-  --text-2xl: 1.5rem;      /* 24px — dashboard greetings */
+  --text-2xl: 1.625rem;    /* 26px — tile big numbers */
+  --text-3xl: 2.125rem;    /* 34px — live timer & hero counts */
 
-  /* ---- Radius (precise, no playful pill shapes) ------------------------- */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  /* ---- Shapes, Radii & Spacing (Base Unit: 2px) ------------------------- */
+  --spacing-base: 2px;
+  --radius-sm: 6px;
+  --radius-md: 10px;                    /* Tile radius: 10px */
+  --radius-lg: 12px;
+  --radius-pill: 99px;                  /* Pill radius: 99px */
+  --min-touch-target: 44px;             /* Minimum touch target: 44x44px */
 
-  /* ---- Spacing ---------------------------------------------------------- */
-  --spacing-unit: 4px;     /* base unit — everything scales from this */
-
-  /* ---- Elevation -------------------------------------------------------- */
-  /* References use flat surfaces + hairlines. Shadows exist only to separate
-     floating layers (drawers, popovers) from the canvas. */
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35);
-  --shadow-elevated: 0 4px 16px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.35);
-  --shadow-drawer: -8px 0 32px rgb(0 0 0 / 0.5);
+  /* ---- Elevation & Shadows ---------------------------------------------- */
+  --shadow-card: none;
+  --shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.65);
+  --shadow-drawer: -8px 0 32px rgba(0, 0, 0, 0.7);
 
   /* ---- Motion ----------------------------------------------------------- */
   --duration-fast: 150ms;
-  --duration-base: 250ms;
+  --duration-base: 220ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Reduced motion — every animation collapses to 0ms (enforced app-wide) */
+/* Reduced motion support */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -109,13 +128,13 @@
   }
 }
 
-/* Focus — visible focus state using accent color (CLAUDE.md UI rules) */
+/* Focus — visible focus state using Obsidian restrained green */
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-status-good);
   outline-offset: 2px;
 }
 
-/* Selection — accent-tinted */
+/* Selection — tinted */
 ::selection {
   background: var(--color-accent-strong);
   color: var(--color-text-primary);

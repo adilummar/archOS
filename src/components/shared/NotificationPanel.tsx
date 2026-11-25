@@ -46,8 +46,11 @@ interface NotificationPanelProps {
 
 export function NotificationPanel({ open, onClose }: NotificationPanelProps) {
   const router = useRouter();
-  const { user, firm } = useAuthStore();
-  const { notifications, markRead, markAllRead } = useNotificationStore();
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const notifications = useNotificationStore((s) => s.notifications);
+  const markRead = useNotificationStore((s) => s.markRead);
+  const markAllRead = useNotificationStore((s) => s.markAllRead);
   const panelRef = useRef<HTMLDivElement>(null);
 
   const myNotifs = notifications

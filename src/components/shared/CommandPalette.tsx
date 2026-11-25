@@ -28,7 +28,7 @@ interface ResultItem {
   href: string;
 }
 
-const GROUP_ORDER = ["Projects", "Tasks", "Files", "Staff", "Leads", "RFIs"];
+const GROUP_ORDER = ["Projects", "Tasks", "Files", "Team", "Leads", "RFIs"];
 
 function highlight(text: string, query: string) {
   if (!query) return <>{text}</>;
@@ -55,13 +55,16 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const params = useParams<{ firmSlug: string }>();
   const firmSlug = params?.firmSlug ?? "demo";
 
-  const { user, firm } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
   const { data: tasks = [] } = useTasks(firm?.id || "");
-  const { projects } = useProjectStore();
-  const { files } = useFileStore();
-  const { users, clients, contractors } = useFirmStore();
-  const { leads } = useCrmStore();
-  const { rfis } = useRfiStore();
+  const projects = useProjectStore((s) => s.projects);
+  const files = useFileStore((s) => s.files);
+  const users = useFirmStore((s) => s.users);
+  const clients = useFirmStore((s) => s.clients);
+  const contractors = useFirmStore((s) => s.contractors);
+  const leads = useCrmStore((s) => s.leads);
+  const rfis = useRfiStore((s) => s.rfis);
 
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -155,7 +158,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
           id: `staff-${u.id}`,
           label: u.name,
           sublabel: `${u.designation} · ${u.role}`,
-          group: "Staff",
+          group: "Team",
           icon: <Users size={14} strokeWidth={1.5} />,
           href: `/${firmSlug}/settings`,
         });

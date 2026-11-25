@@ -216,11 +216,13 @@ export default function LoginPage() {
                 <label style={{ display: "block", fontSize: "var(--text-sm)", fontWeight: 500, color: "var(--color-text-secondary)", marginBottom: 6 }}>
                   Email
                 </label>
-                <input name="email" type="email"
+                <input name="email" type="text"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@firm.com"
-                  autoComplete="email"
+                  placeholder="name@123 or you@firm.com"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
                   required
                   disabled={loading}
                   style={{
@@ -323,7 +325,7 @@ export default function LoginPage() {
                 {[
                   { label: "Admin", email: "adil@coastaldesign.in" },
                   { label: "Team Lead", email: "priya@coastaldesign.in" },
-                  { label: "Staff", email: "rahul@coastaldesign.in" },
+                  { label: "Team", email: "rahul@coastaldesign.in" },
                   { label: "Accounts", email: "sanjay@coastaldesign.in" },
                 ].map((account) => (
                   <button

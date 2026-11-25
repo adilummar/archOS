@@ -1,17 +1,22 @@
 "use client";
 /**
  * Settings — admin-only firm configuration hub.
- * Sections: Firm Profile | Staff & Roles | Portal Settings | Leave Settings | Notification Preferences
+ * Sections: Firm Profile | Team & Roles | Portal Settings | Leave Settings | Notification Preferences
  */
 
 import { useEffect, useState, Suspense } from "react";
-import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { useRouter, usePathname, useSearchParams, useParams } from "next/navigation";
+import Link from "next/link";
 import {
+  ArrowLeft,
   Building2,
   Users,
   Globe,
   CalendarDays,
   Bell,
+  Clock,
+  Receipt,
+  Sliders,
   Edit2,
   Save,
   X,
@@ -25,7 +30,12 @@ import {
   GripVertical,
   Plus,
   Trash2,
+  Copy,
+  Star,
+  Layers,
 } from "lucide-react";
+import { ProjectCategoriesSection } from "@/components/settings/ProjectCategoriesSection";
+import { WorkingDaysHolidaysSection } from "@/components/settings/WorkingDaysHolidaysSection";
 import {
   DndContext,
   closestCenter,
@@ -45,6 +55,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useFirmStore } from "@/lib/store/firm.store";
 import { toast } from "@/lib/store/toast.store";
+import { useFirmSettings, useUpdateFirmSettings } from "@/hooks/useSettings";
 import { useCreateTemplate, useDeleteTemplate, useTemplates, useUpdateTemplate } from "@/hooks/useTemplates";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { DEFAULT_RESIDENTIAL_TEMPLATE_STAGES } from "@/lib/project-template";
@@ -59,12 +70,19 @@ import type { User, Role, ProjectTemplate, TemplateStage, TemplateTask } from "@
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 type Section =
-  | "firm-profile"
-  | "staff-roles"
+  | "general-profile"
+  | "attendance-hours"
+  | "working-days-holidays"
   | "project-templates"
+  | "project-categories"
+  | "staff-roles"
+  | "leave-policies"
+  | "project-config"
+  | "finance-defaults"
+  | "notifications"
+  | "firm-profile"
   | "portal-settings"
-  | "leave-settings"
-  | "notifications";
+  | "leave-settings";
 
 interface NavItem {
   id: Section;
@@ -235,22 +253,27 @@ function Input({
       required={required}
       style={{
         width: "100%",
-        padding: "8px 12px",
-        borderRadius: "var(--radius-sm)",
+        padding: "10px 14px",
+        minHeight: "40px",
+        borderRadius: "8px",
         border: "1px solid var(--color-border)",
-        background: disabled ? "var(--color-bg-canvas)" : "var(--color-bg-input)",
+        background: disabled ? "var(--color-bg-canvas)" : "#0D0D0D",
         color: disabled ? "var(--color-text-muted)" : "var(--color-text-primary)",
         fontSize: "var(--text-sm)",
         outline: "none",
-        transition: "border-color var(--duration-fast)",
+        transition: "border-color var(--duration-fast), box-shadow var(--duration-fast)",
         cursor: disabled ? "not-allowed" : "text",
         boxSizing: "border-box",
       }}
       onFocus={(e) => {
-        if (!disabled) e.target.style.borderColor = "var(--color-accent)";
+        if (!disabled) {
+          e.target.style.borderColor = "var(--color-accent)";
+          e.target.style.boxShadow = "0 0 0 1px var(--color-accent)";
+        }
       }}
       onBlur={(e) => {
         e.target.style.borderColor = "var(--color-border)";
+        e.target.style.boxShadow = "none";
       }}
     />
   );
@@ -278,10 +301,11 @@ function Select({
       disabled={disabled}
       style={{
         width: "100%",
-        padding: "8px 12px",
-        borderRadius: "var(--radius-sm)",
+        padding: "10px 14px",
+        minHeight: "40px",
+        borderRadius: "8px",
         border: "1px solid var(--color-border)",
-        background: disabled ? "var(--color-bg-canvas)" : "var(--color-bg-input)",
+        background: disabled ? "var(--color-bg-canvas)" : "#0D0D0D",
         color: disabled ? "var(--color-text-muted)" : "var(--color-text-primary)",
         fontSize: "var(--text-sm)",
         outline: "none",
@@ -318,23 +342,27 @@ function PrimaryButton({
   const styles: Record<string, React.CSSProperties> = {
     primary: {
       background: "var(--color-accent)",
-      color: "var(--color-text-inverse)",
+      color: "#080808",
       border: "none",
+      fontWeight: 600,
     },
     ghost: {
       background: "transparent",
       color: "var(--color-text-secondary)",
       border: "1px solid var(--color-border)",
+      fontWeight: 500,
     },
     danger: {
       background: "transparent",
       color: "var(--color-destructive)",
       border: "1px solid var(--color-destructive)",
+      fontWeight: 500,
     },
     muted: {
       background: "var(--color-bg-input)",
       color: "var(--color-text-muted)",
       border: "1px solid var(--color-border)",
+      fontWeight: 500,
     },
   };
 
@@ -345,11 +373,13 @@ function PrimaryButton({
       style={{
         display: "inline-flex",
         alignItems: "center",
-        gap: 6,
-        padding: iconOnly ? "7px" : "7px 14px",
-        borderRadius: "var(--radius-sm)",
+        justifyContent: "center",
+        gap: 8,
+        padding: iconOnly ? "8px" : "10px 20px",
+        minHeight: iconOnly ? "36px" : "44px",
+        borderRadius: iconOnly ? "8px" : "99px",
         fontSize: "var(--text-sm)",
-        fontWeight: 500,
+        fontFamily: "var(--font-sans)",
         cursor: disabled ? "not-allowed" : "pointer",
         transition: "all var(--duration-fast)",
         opacity: disabled ? 0.5 : 1,
@@ -359,9 +389,9 @@ function PrimaryButton({
       onMouseEnter={(e) => {
         if (disabled) return;
         if (variant === "primary") e.currentTarget.style.background = "var(--color-accent-hover)";
-        if (variant === "ghost") e.currentTarget.style.background = "var(--color-bg-card-hover)";
-        if (variant === "danger") e.currentTarget.style.background = "var(--color-destructive-muted)";
-        if (variant === "muted") e.currentTarget.style.background = "var(--color-bg-card-hover)";
+        if (variant === "ghost") e.currentTarget.style.background = "rgba(255, 255, 255, 0.05)";
+        if (variant === "danger") e.currentTarget.style.background = "rgba(255, 107, 94, 0.15)";
+        if (variant === "muted") e.currentTarget.style.background = "rgba(255, 255, 255, 0.05)";
       }}
       onMouseLeave={(e) => {
         if (disabled) return;
@@ -449,8 +479,8 @@ function Card({ children, style }: { children: React.ReactNode; style?: React.CS
       style={{
         background: "var(--color-bg-card)",
         border: "1px solid var(--color-border)",
-        borderRadius: "var(--radius-md)",
-        padding: "20px 24px",
+        borderRadius: "14px",
+        padding: "24px 28px",
         ...style,
       }}
     >
@@ -462,9 +492,10 @@ function Card({ children, style }: { children: React.ReactNode; style?: React.CS
 // ─── Section 1: Firm Profile ──────────────────────────────────────────────────
 
 function FirmProfileSection() {
-  const { firm: authFirm } = useAuthStore();
-  const { firms, updateFirm } = useFirmStore();
-  const liveFirm = firms.find((f) => f.id === authFirm?.id) ?? authFirm;
+  const authFirm = useAuthStore((s) => s.firm);
+  const { data: serverFirm, isLoading } = useFirmSettings(authFirm?.id || "");
+  const updateSettingsMut = useUpdateFirmSettings(authFirm?.id || "");
+  const liveFirm = serverFirm ?? authFirm;
 
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({
@@ -474,24 +505,69 @@ function FirmProfileSection() {
     email: liveFirm?.email ?? "",
     gstin: liveFirm?.gstin ?? "",
     website: liveFirm?.website ?? "",
+    timezone: liveFirm?.timezone ?? "Asia/Kolkata",
+    officeStartTime: liveFirm?.officeStartTime ?? "09:15",
+    officeEndTime: liveFirm?.officeEndTime ?? "18:00",
   });
 
-  const handleSave = () => {
+  useEffect(() => {
+    if (liveFirm) {
+      setForm({
+        name: liveFirm.name ?? "",
+        address: liveFirm.address ?? "",
+        phone: liveFirm.phone ?? "",
+        email: liveFirm.email ?? "",
+        gstin: liveFirm.gstin ?? "",
+        website: liveFirm.website ?? "",
+        timezone: liveFirm.timezone ?? "Asia/Kolkata",
+        officeStartTime: liveFirm.officeStartTime ?? "09:15",
+        officeEndTime: liveFirm.officeEndTime ?? "18:00",
+      });
+    }
+  }, [liveFirm]);
+
+  const handleSave = async () => {
     if (!liveFirm) return;
-    updateFirm(liveFirm.id, form);
-    toast("Firm profile saved", "success");
-    setEditing(false);
+    try {
+      await updateSettingsMut.mutateAsync(form);
+      const authStore = useAuthStore.getState();
+      if (authStore.firm && authStore.firm.id === liveFirm.id) {
+        useAuthStore.setState({
+          firm: {
+            ...authStore.firm,
+            name: form.name,
+            address: form.address,
+            phone: form.phone,
+            email: form.email,
+            gstin: form.gstin,
+            website: form.website,
+            timezone: form.timezone,
+            officeStartTime: form.officeStartTime,
+            officeEndTime: form.officeEndTime,
+          },
+        });
+      }
+      toast("Firm profile saved successfully", "success");
+      setEditing(false);
+    } catch (err: any) {
+      toast(err.message || "Failed to save firm profile", "error");
+    }
   };
 
   const handleCancel = () => {
-    setForm({
-      name: liveFirm?.name ?? "",
-      address: liveFirm?.address ?? "",
-      phone: liveFirm?.phone ?? "",
-      email: liveFirm?.email ?? "",
-      gstin: liveFirm?.gstin ?? "",
-      website: liveFirm?.website ?? "",
-    });
+    if (liveFirm) {
+      setForm({
+        name: liveFirm.name ?? "",
+        address: liveFirm.address ?? "",
+        phone: liveFirm.phone ?? "",
+        email: liveFirm.email ?? "",
+        gstin: liveFirm.gstin ?? "",
+        website: liveFirm.website ?? "",
+        timezone: liveFirm.timezone ?? "Asia/Kolkata",
+        officeStartTime: liveFirm.officeStartTime ?? "09:15",
+        officeEndTime: liveFirm.officeEndTime ?? "18:00",
+      });
+    }
     setEditing(false);
   };
 
@@ -504,7 +580,7 @@ function FirmProfileSection() {
   return (
     <div>
       <SectionTitle>Firm Profile</SectionTitle>
-      <SectionSubtitle>Basic details about your architecture firm.</SectionSubtitle>
+      <SectionSubtitle>Basic details and operational configuration for your architecture firm.</SectionSubtitle>
 
       <Card>
         {/* Header row */}
@@ -560,21 +636,25 @@ function FirmProfileSection() {
                 onClick={() => setEditing(true)}
                 icon={<Edit2 size={13} strokeWidth={2} />}
                 variant="ghost"
-                  iconOnly title="Edit Staff"></PrimaryButton>
+              >
+                Edit Profile
+              </PrimaryButton>
             ) : (
               <div style={{ display: "flex", gap: 8 }}>
                 <PrimaryButton
                   onClick={handleCancel}
                   icon={<X size={13} strokeWidth={2} />}
                   variant="ghost"
+                  disabled={updateSettingsMut.isPending}
                 >
                   Cancel
                 </PrimaryButton>
                 <PrimaryButton
                   onClick={handleSave}
                   icon={<Save size={13} strokeWidth={2} />}
+                  disabled={updateSettingsMut.isPending}
                 >
-                  Save Changes
+                  {updateSettingsMut.isPending ? "Saving..." : "Save Changes"}
                 </PrimaryButton>
               </div>
             )}
@@ -633,13 +713,40 @@ function FirmProfileSection() {
               placeholder="22AAAAA0000A1Z5"
             />
           </div>
-          <div style={{ gridColumn: "1 / -1" }}>
+          <div>
+            <FieldLabel>Timezone</FieldLabel>
+            <Input
+              value={form.timezone}
+              onChange={(v) => setForm((p) => ({ ...p, timezone: v }))}
+              disabled={!editing}
+              placeholder="Asia/Kolkata"
+            />
+          </div>
+          <div>
             <FieldLabel>Website</FieldLabel>
             <Input
               value={form.website ?? ""}
               onChange={(v) => setForm((p) => ({ ...p, website: v }))}
               disabled={!editing}
               placeholder="https://yourstudio.com"
+            />
+          </div>
+          <div>
+            <FieldLabel>Office Start Time (HH:MM)</FieldLabel>
+            <Input
+              value={form.officeStartTime}
+              onChange={(v) => setForm((p) => ({ ...p, officeStartTime: v }))}
+              disabled={!editing}
+              placeholder="09:15"
+            />
+          </div>
+          <div>
+            <FieldLabel>Office End Time (HH:MM)</FieldLabel>
+            <Input
+              value={form.officeEndTime}
+              onChange={(v) => setForm((p) => ({ ...p, officeEndTime: v }))}
+              disabled={!editing}
+              placeholder="18:00"
             />
           </div>
         </div>
@@ -656,7 +763,7 @@ function FirmProfileSection() {
               color: "var(--color-accent)",
             }}
           >
-            You are in edit mode. All changes are saved to the local store.
+            Editing mode active. Changes will be saved directly to the database.
           </div>
         )}
       </Card>
@@ -664,7 +771,506 @@ function FirmProfileSection() {
   );
 }
 
-// ─── Section 2: Staff & Roles ─────────────────────────────────────────────────
+// ─── Section 1B: Attendance & Working Hours ───────────────────────────────────
+
+function AttendanceHoursSection() {
+  const authFirm = useAuthStore((s) => s.firm);
+  const { data: serverFirm, isLoading } = useFirmSettings(authFirm?.id || "");
+  const updateSettingsMut = useUpdateFirmSettings(authFirm?.id || "");
+  const liveFirm = serverFirm ?? authFirm;
+
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState({
+    officeStartTime: liveFirm?.officeStartTime ?? "09:15",
+    officeEndTime: liveFirm?.officeEndTime ?? "18:00",
+    timezone: liveFirm?.timezone ?? "Asia/Kolkata",
+    workweekDays: Array.isArray(liveFirm?.workweekDays) && liveFirm.workweekDays.length > 0 ? liveFirm.workweekDays : [1, 2, 3, 4, 5],
+  });
+
+  useEffect(() => {
+    if (liveFirm) {
+      setForm({
+        officeStartTime: liveFirm.officeStartTime ?? "09:15",
+        officeEndTime: liveFirm.officeEndTime ?? "18:00",
+        timezone: liveFirm.timezone ?? "Asia/Kolkata",
+        workweekDays: Array.isArray(liveFirm.workweekDays) && liveFirm.workweekDays.length > 0 ? liveFirm.workweekDays : [1, 2, 3, 4, 5],
+      });
+    }
+  }, [liveFirm]);
+
+  const toggleDay = (day: number) => {
+    if (!editing) return;
+    setForm((p) => {
+      const exists = p.workweekDays.includes(day);
+      if (exists) {
+        if (p.workweekDays.length <= 1) return p;
+        return { ...p, workweekDays: p.workweekDays.filter((d) => d !== day).sort((a, b) => a - b) };
+      } else {
+        return { ...p, workweekDays: [...p.workweekDays, day].sort((a, b) => a - b) };
+      }
+    });
+  };
+
+  const handleSave = async () => {
+    if (!liveFirm) return;
+    try {
+      await updateSettingsMut.mutateAsync({
+        officeStartTime: form.officeStartTime,
+        officeEndTime: form.officeEndTime,
+        timezone: form.timezone,
+        workweekDays: form.workweekDays,
+      });
+      const authStore = useAuthStore.getState();
+      if (authStore.firm && authStore.firm.id === liveFirm.id) {
+        useAuthStore.setState({
+          firm: {
+            ...authStore.firm,
+            officeStartTime: form.officeStartTime,
+            officeEndTime: form.officeEndTime,
+            timezone: form.timezone,
+            workweekDays: form.workweekDays,
+          },
+        });
+      }
+      toast("Attendance & working hours saved successfully", "success");
+      setEditing(false);
+    } catch (err: any) {
+      toast(err.message || "Failed to save attendance settings", "error");
+    }
+  };
+
+  const handleCancel = () => {
+    if (liveFirm) {
+      setForm({
+        officeStartTime: liveFirm.officeStartTime ?? "09:15",
+        officeEndTime: liveFirm.officeEndTime ?? "18:00",
+        timezone: liveFirm.timezone ?? "Asia/Kolkata",
+        workweekDays: Array.isArray(liveFirm.workweekDays) && liveFirm.workweekDays.length > 0 ? liveFirm.workweekDays : [1, 2, 3, 4, 5],
+      });
+    }
+    setEditing(false);
+  };
+
+  const dayLabels = [
+    { day: 1, label: "Mon" },
+    { day: 2, label: "Tue" },
+    { day: 3, label: "Wed" },
+    { day: 4, label: "Thu" },
+    { day: 5, label: "Fri" },
+    { day: 6, label: "Sat" },
+    { day: 7, label: "Sun" },
+  ];
+
+  return (
+    <div>
+      <SectionTitle>Attendance & Working Hours</SectionTitle>
+      <SectionSubtitle>
+        Establish standard office working hours, timezone, and designated business workweek days.
+      </SectionSubtitle>
+
+      <Card>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 24 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <div
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: "var(--radius-md)",
+                background: "var(--color-accent-muted)",
+                border: "1px solid var(--color-accent-strong)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "var(--color-accent)",
+                flexShrink: 0,
+              }}
+            >
+              <Clock size={20} strokeWidth={1.5} />
+            </div>
+            <div>
+              <p style={{ fontSize: "var(--text-base)", fontWeight: 600, color: "var(--color-text-primary)", margin: 0 }}>
+                Working Hours Policy
+              </p>
+              <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: "2px 0 0" }}>
+                Enforces active time tracking, overtime benchmarks, and daily session boundaries.
+              </p>
+            </div>
+          </div>
+          <div>
+            {!editing ? (
+              <PrimaryButton onClick={() => setEditing(true)} icon={<Edit2 size={13} strokeWidth={2} />} variant="ghost">
+                Edit Hours
+              </PrimaryButton>
+            ) : (
+              <div style={{ display: "flex", gap: 8 }}>
+                <PrimaryButton onClick={handleCancel} icon={<X size={13} strokeWidth={2} />} variant="ghost" disabled={updateSettingsMut.isPending}>
+                  Cancel
+                </PrimaryButton>
+                <PrimaryButton onClick={handleSave} icon={<Save size={13} strokeWidth={2} />} disabled={updateSettingsMut.isPending}>
+                  {updateSettingsMut.isPending ? "Saving..." : "Save Changes"}
+                </PrimaryButton>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+          <div>
+            <FieldLabel>Office Start Time (HH:MM)</FieldLabel>
+            <Input
+              value={form.officeStartTime}
+              onChange={(v) => setForm((p) => ({ ...p, officeStartTime: v }))}
+              disabled={!editing}
+              placeholder="09:15"
+            />
+            <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: "4px 0 0" }}>
+              Expected morning arrival time for punctuality calculations.
+            </p>
+          </div>
+          <div>
+            <FieldLabel>Office End Time (HH:MM)</FieldLabel>
+            <Input
+              value={form.officeEndTime ?? "18:00"}
+              onChange={(v) => setForm((p) => ({ ...p, officeEndTime: v }))}
+              disabled={!editing}
+              placeholder="18:00"
+            />
+            <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: "4px 0 0" }}>
+              Standard end of work shift; overtime is counted beyond this threshold.
+            </p>
+          </div>
+          <div style={{ gridColumn: "1 / -1" }}>
+            <FieldLabel>Studio Timezone</FieldLabel>
+            <Input
+              value={form.timezone}
+              onChange={(v) => setForm((p) => ({ ...p, timezone: v }))}
+              disabled={!editing}
+              placeholder="Asia/Kolkata"
+            />
+            <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: "4px 0 0" }}>
+              All daily attendance sessions and midnight cutoffs are evaluated in this timezone.
+            </p>
+          </div>
+          <div style={{ gridColumn: "1 / -1" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+              <FieldLabel>Designated Workweek Days</FieldLabel>
+              {editing && (
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    type="button"
+                    onClick={() => setForm((p) => ({ ...p, workweekDays: [1, 2, 3, 4, 5] }))}
+                    style={{
+                      background: "transparent",
+                      border: "1px solid var(--color-border)",
+                      borderRadius: "var(--radius-sm)",
+                      padding: "2px 8px",
+                      fontSize: "11px",
+                      color: "var(--color-text-secondary)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    5 Days (Mon–Fri)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm((p) => ({ ...p, workweekDays: [1, 2, 3, 4, 5, 6] }))}
+                    style={{
+                      background: "transparent",
+                      border: "1px solid var(--color-border)",
+                      borderRadius: "var(--radius-sm)",
+                      padding: "2px 8px",
+                      fontSize: "11px",
+                      color: "var(--color-text-secondary)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    6 Days (Mon–Sat)
+                  </button>
+                </div>
+              )}
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {dayLabels.map(({ day, label }) => {
+                const isSelected = form.workweekDays.includes(day);
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    disabled={!editing}
+                    onClick={() => toggleDay(day)}
+                    style={{
+                      padding: "8px 16px",
+                      borderRadius: "var(--radius-sm)",
+                      border: `1px solid ${isSelected ? "var(--color-accent)" : "var(--color-border)"}`,
+                      background: isSelected ? "var(--color-accent-muted)" : "var(--color-bg-input)",
+                      color: isSelected ? "var(--color-accent)" : "var(--color-text-secondary)",
+                      fontWeight: isSelected ? 600 : 400,
+                      fontSize: "var(--text-sm)",
+                      cursor: editing ? "pointer" : "default",
+                      transition: "all var(--duration-fast)",
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        <Divider />
+
+        {/* Operational info card */}
+        <div
+          style={{
+            padding: "16px",
+            background: "var(--color-bg-canvas)",
+            borderRadius: "var(--radius-sm)",
+            border: "1px solid var(--color-border)",
+          }}
+        >
+          <p style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-primary)", margin: "0 0 6px" }}>
+            Attendance Rules & Lifecycle
+          </p>
+          <ul style={{ margin: 0, padding: "0 0 0 18px", display: "flex", flexDirection: "column", gap: 4 }}>
+            <li style={{ fontSize: "var(--text-xs)", color: "var(--color-text-secondary)", lineHeight: 1.5 }}>
+              <strong>One Session Per Day:</strong> Each employee has exactly one authoritative attendance session per firm-local date.
+            </li>
+            <li style={{ fontSize: "var(--text-xs)", color: "var(--color-text-secondary)", lineHeight: 1.5 }}>
+              <strong>Break & Idle Time:</strong> Pauses and meal breaks are tracked in non-overlapping intervals and excluded from billable active work.
+            </li>
+            <li style={{ fontSize: "var(--text-xs)", color: "var(--color-text-secondary)", lineHeight: 1.5 }}>
+              <strong>Automatic Checkout Prevention:</strong> Sessions unclosed at midnight trigger an administrative missed checkout preview for correction.
+            </li>
+          </ul>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+// ─── Section 1C: Finance & Business Defaults ──────────────────────────────────
+
+function FinanceDefaultsSection() {
+  const authFirm = useAuthStore((s) => s.firm);
+  const { data: serverFirm, isLoading } = useFirmSettings(authFirm?.id || "");
+  const updateSettingsMut = useUpdateFirmSettings(authFirm?.id || "");
+  const liveFirm = serverFirm ?? authFirm;
+
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState({
+    defaultCurrency: "INR",
+    gstin: liveFirm?.gstin ?? "",
+    defaultFeeStructure: "per_stage",
+  });
+
+  useEffect(() => {
+    if (liveFirm) {
+      const anyFirm = liveFirm as any;
+      setForm({
+        defaultCurrency: anyFirm.defaultCurrency ?? anyFirm.settings?.defaultCurrency ?? "INR",
+        gstin: liveFirm.gstin ?? "",
+        defaultFeeStructure: anyFirm.defaultFeeStructure ?? anyFirm.settings?.defaultFeeStructure ?? "per_stage",
+      });
+    }
+  }, [liveFirm]);
+
+  const handleSave = async () => {
+    if (!liveFirm) return;
+    try {
+      await updateSettingsMut.mutateAsync({
+        gstin: form.gstin,
+        defaultCurrency: form.defaultCurrency,
+        defaultFeeStructure: form.defaultFeeStructure,
+      });
+      const authStore = useAuthStore.getState();
+      if (authStore.firm && authStore.firm.id === liveFirm.id) {
+        useAuthStore.setState({
+          firm: {
+            ...authStore.firm,
+            gstin: form.gstin,
+            settings: {
+              ...authStore.firm.settings,
+              defaultCurrency: form.defaultCurrency,
+              defaultFeeStructure: form.defaultFeeStructure,
+            },
+          },
+        });
+      }
+      toast("Finance defaults saved successfully", "success");
+      setEditing(false);
+    } catch (err: any) {
+      toast(err.message || "Failed to save finance defaults", "error");
+    }
+  };
+
+  const handleCancel = () => {
+    if (liveFirm) {
+      const anyFirm = liveFirm as any;
+      setForm({
+        defaultCurrency: anyFirm.defaultCurrency ?? anyFirm.settings?.defaultCurrency ?? "INR",
+        gstin: liveFirm.gstin ?? "",
+        defaultFeeStructure: anyFirm.defaultFeeStructure ?? anyFirm.settings?.defaultFeeStructure ?? "per_stage",
+      });
+    }
+    setEditing(false);
+  };
+
+  return (
+    <div>
+      <SectionTitle>Finance & Billing Defaults</SectionTitle>
+      <SectionSubtitle>
+        Configure standard billing currencies, taxation IDs, and project fee computation models.
+      </SectionSubtitle>
+
+      <Card>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 24 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <div
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: "var(--radius-md)",
+                background: "var(--color-accent-muted)",
+                border: "1px solid var(--color-accent-strong)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "var(--color-accent)",
+                flexShrink: 0,
+              }}
+            >
+              <Receipt size={20} strokeWidth={1.5} />
+            </div>
+            <div>
+              <p style={{ fontSize: "var(--text-base)", fontWeight: 600, color: "var(--color-text-primary)", margin: 0 }}>
+                Financial Baseline
+              </p>
+              <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: "2px 0 0" }}>
+                Default commercial values applied when new projects or invoices are created.
+              </p>
+            </div>
+          </div>
+          <div>
+            {!editing ? (
+              <PrimaryButton onClick={() => setEditing(true)} icon={<Edit2 size={13} strokeWidth={2} />} variant="ghost">
+                Edit Finance
+              </PrimaryButton>
+            ) : (
+              <div style={{ display: "flex", gap: 8 }}>
+                <PrimaryButton onClick={handleCancel} icon={<X size={13} strokeWidth={2} />} variant="ghost" disabled={updateSettingsMut.isPending}>
+                  Cancel
+                </PrimaryButton>
+                <PrimaryButton onClick={handleSave} icon={<Save size={13} strokeWidth={2} />} disabled={updateSettingsMut.isPending}>
+                  {updateSettingsMut.isPending ? "Saving..." : "Save Changes"}
+                </PrimaryButton>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+          <div>
+            <FieldLabel>Default Billing Currency</FieldLabel>
+            <select
+              value={form.defaultCurrency}
+              onChange={(e) => setForm((p) => ({ ...p, defaultCurrency: e.target.value }))}
+              disabled={!editing}
+              style={{
+                width: "100%",
+                padding: "8px 12px",
+                borderRadius: "var(--radius-sm)",
+                border: "1px solid var(--color-border)",
+                background: !editing ? "var(--color-bg-canvas)" : "var(--color-bg-input)",
+                color: !editing ? "var(--color-text-muted)" : "var(--color-text-primary)",
+                fontSize: "var(--text-sm)",
+                outline: "none",
+                cursor: !editing ? "not-allowed" : "pointer",
+                boxSizing: "border-box",
+              }}
+            >
+              <option value="INR">INR — Indian Rupee (₹)</option>
+              <option value="USD">USD — US Dollar ($)</option>
+              <option value="EUR">EUR — Euro (€)</option>
+              <option value="GBP">GBP — British Pound (£)</option>
+              <option value="AED">AED — UAE Dirham</option>
+              <option value="CAD">CAD — Canadian Dollar ($)</option>
+              <option value="AUD">AUD — Australian Dollar ($)</option>
+              <option value="SGD">SGD — Singapore Dollar ($)</option>
+            </select>
+            <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: "4px 0 0" }}>
+              Standard currency for new project quotes, invoices, and payment tracking.
+            </p>
+          </div>
+
+          <div>
+            <FieldLabel>GSTIN / Tax Identifier</FieldLabel>
+            <Input
+              value={form.gstin}
+              onChange={(v) => setForm((p) => ({ ...p, gstin: v }))}
+              disabled={!editing}
+              placeholder="22AAAAA0000A1Z5"
+            />
+            <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: "4px 0 0" }}>
+              Goods & Services Tax Identification Number displayed on official invoices.
+            </p>
+          </div>
+
+          <div style={{ gridColumn: "1 / -1" }}>
+            <FieldLabel>Default Fee Structure</FieldLabel>
+            <select
+              value={form.defaultFeeStructure}
+              onChange={(e) => setForm((p) => ({ ...p, defaultFeeStructure: e.target.value }))}
+              disabled={!editing}
+              style={{
+                width: "100%",
+                padding: "8px 12px",
+                borderRadius: "var(--radius-sm)",
+                border: "1px solid var(--color-border)",
+                background: !editing ? "var(--color-bg-canvas)" : "var(--color-bg-input)",
+                color: !editing ? "var(--color-text-muted)" : "var(--color-text-primary)",
+                fontSize: "var(--text-sm)",
+                outline: "none",
+                cursor: !editing ? "not-allowed" : "pointer",
+                boxSizing: "border-box",
+              }}
+            >
+              <option value="per_stage">Per Stage (Milestone based billing)</option>
+              <option value="lump_sum">Lump Sum (Fixed project contract)</option>
+              <option value="percentage">Percentage (Percentage of construction cost)</option>
+            </select>
+            <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: "4px 0 0" }}>
+              Pre-selected fee structure when instantiating new projects from templates.
+            </p>
+          </div>
+        </div>
+
+        <Divider />
+
+        {/* Milestone Billing Notice */}
+        <div
+          style={{
+            padding: "16px",
+            background: "var(--color-bg-canvas)",
+            borderRadius: "var(--radius-sm)",
+            border: "1px solid var(--color-border)",
+          }}
+        >
+          <p style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-primary)", margin: "0 0 6px" }}>
+            Milestone Billing & Payment Terms
+          </p>
+          <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-secondary)", margin: 0, lineHeight: 1.5 }}>
+            When a stage is marked as a Payment Milestone in Templates, completing all tasks in that stage triggers an automatic draft invoice notification according to the fee percentage allocated.
+          </p>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+const GeneralProfileSection = FirmProfileSection;
+
+// ─── Section 2: Team & Roles ─────────────────────────────────────────────────
 
 interface StaffRowState {
   role: Role;
@@ -695,7 +1301,7 @@ function StaffRow({
   const roleOptions: { value: Role; label: string }[] = [
     { value: "admin", label: "Admin" },
     { value: "team_lead", label: "Team Lead" },
-    { value: "staff", label: "Staff" },
+    { value: "staff", label: "Team" },
     { value: "accounts", label: "Accounts" },
   ];
 
@@ -792,7 +1398,7 @@ function StaffRow({
             onClick={() => onReactivate(user.id)}
             icon={<RotateCcw size={12} strokeWidth={2} />}
             variant="muted"
-              iconOnly title="Reactivate Staff"></PrimaryButton>
+              iconOnly title="Reactivate Team Member"></PrimaryButton>
         ) : (
           <>
             <PrimaryButton
@@ -815,13 +1421,13 @@ function StaffRow({
                 onClick={() => onEdit(user)}
                 icon={<Edit2 size={12} strokeWidth={2} />}
                 variant="ghost"
-                  iconOnly title="Edit Staff"></PrimaryButton>
+                  iconOnly title="Edit Team Member"></PrimaryButton>
             )}
             <PrimaryButton
               onClick={() => onDiscontinue(user.id)}
               icon={<Ban size={12} strokeWidth={2} />}
               variant="danger"
-              iconOnly title="Discontinue Staff"></PrimaryButton>
+              iconOnly title="Discontinue Team Member"></PrimaryButton>
           </>
         )}
       </div>
@@ -830,7 +1436,7 @@ function StaffRow({
 }
 
 function StaffRolesSection() {
-  const { firm: authFirm } = useAuthStore();
+  const authFirm = useAuthStore((s) => s.firm);
   const { data: staff = [], isLoading, isError } = useStaff(authFirm?.id || "");
   const queryClient = useQueryClient();
   const addStaffMutation = useAddStaff(authFirm?.id || "");
@@ -849,7 +1455,7 @@ function StaffRolesSection() {
     try {
       await editStaffMember(id, patch);
       queryClient.invalidateQueries({ queryKey: staffKeys.all(authFirm?.id || "") });
-      toast("Staff member updated", "success");
+      toast("Team member updated", "success");
     } catch (e: any) {
       toast(e.message || "Failed to update", "error");
     }
@@ -859,7 +1465,7 @@ function StaffRolesSection() {
     try {
       await suspendStaffMember(id);
       queryClient.invalidateQueries({ queryKey: staffKeys.all(authFirm?.id || "") });
-      toast("Staff member discontinued", "warning");
+      toast("Team member discontinued", "warning");
     } catch (e: any) {
       toast(e.message || "Failed to discontinue", "error");
     }
@@ -869,7 +1475,7 @@ function StaffRolesSection() {
     try {
       await unsuspendStaffMember(id);
       queryClient.invalidateQueries({ queryKey: staffKeys.all(authFirm?.id || "") });
-      toast("Staff member reactivated", "success");
+      toast("Team member reactivated", "success");
     } catch (e: any) {
       toast(e.message || "Failed to reactivate", "error");
     }
@@ -893,7 +1499,7 @@ function StaffRolesSection() {
       toast("Profile updated successfully", "success");
       setEditUser(null);
     } catch (err: any) {
-      toast(err.message || "Failed to update staff", "error");
+      toast(err.message || "Failed to update team member", "error");
     } finally {
       setActionLoading(false);
     }
@@ -916,11 +1522,11 @@ function StaffRolesSection() {
       
       await addStaffMutation.mutateAsync(data);
       
-      toast("Staff added successfully", "success");
+      toast("Team member added successfully", "success");
       setShowAddModal(false);
       // No reload needed, TanStack Query invalidates automatically
     } catch (err: any) {
-      toast(err.message || "Failed to add staff", "error");
+      toast(err.message || "Failed to add team member", "error");
     } finally {
       setActionLoading(false);
     }
@@ -945,13 +1551,13 @@ function StaffRolesSection() {
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
         <div>
-          <SectionTitle>Staff &amp; Roles</SectionTitle>
+          <SectionTitle>Team &amp; Roles</SectionTitle>
           <SectionSubtitle>
             Manage team members, their roles, designations, and cost rates.
           </SectionSubtitle>
         </div>
         <PrimaryButton onClick={() => setShowAddModal(true)} icon={<Plus size={14} strokeWidth={2} />}>
-          Add Staff Member
+          Add Team Member
         </PrimaryButton>
       </div>
 
@@ -987,13 +1593,13 @@ function StaffRolesSection() {
         {isLoading ? (
           <Card>
             <p style={{ textAlign: "center", color: "var(--color-text-muted)", fontSize: "var(--text-sm)", padding: "24px 0", margin: 0 }}>
-              Loading staff...
+              Loading team...
             </p>
           </Card>
         ) : isError ? (
           <Card>
             <p style={{ textAlign: "center", color: "#ef4444", fontSize: "var(--text-sm)", padding: "24px 0", margin: 0 }}>
-              Failed to load staff list.
+              Failed to load team list.
             </p>
           </Card>
         ) : active.length === 0 ? (
@@ -1007,7 +1613,7 @@ function StaffRolesSection() {
                 margin: 0,
               }}
             >
-              No staff yet — invite team members to get started.
+              No team yet — invite team members to get started.
             </p>
           </Card>
         ) : (
@@ -1049,7 +1655,7 @@ function StaffRolesSection() {
             ) : (
               <ChevronRight size={14} strokeWidth={2} />
             )}
-            Discontinued Staff ({discontinued.length})
+            Discontinued Team ({discontinued.length})
           </button>
 
           {showDiscontinued && (
@@ -1076,7 +1682,7 @@ function StaffRolesSection() {
           <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)" }} onClick={() => setShowAddModal(false)} />
           <div style={{ position: "relative", width: "100%", maxWidth: 440, background: "var(--color-bg-card)", borderRadius: "var(--radius-lg)", border: "1px solid var(--color-border)", overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: "0 20px 40px rgba(0,0,0,0.2)" }}>
             <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--color-border)", display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--color-bg-canvas)" }}>
-              <h3 style={{ margin: 0, fontSize: "var(--text-base)", fontWeight: 700, color: "var(--color-text-primary)" }}>Add Staff Member</h3>
+              <h3 style={{ margin: 0, fontSize: "var(--text-base)", fontWeight: 700, color: "var(--color-text-primary)" }}>Add Team Member</h3>
               <button onClick={() => setShowAddModal(false)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-text-muted)" }}><X size={18} /></button>
             </div>
             <form onSubmit={handleAddStaff} style={{ padding: 24, display: "flex", flexDirection: "column", gap: 16 }}>
@@ -1084,14 +1690,14 @@ function StaffRolesSection() {
               <div><FieldLabel>Email</FieldLabel><Input name="email" type="email" value={undefined as any} onChange={() => {}} placeholder="email@studio.com" required /></div>
               <div><FieldLabel>Password</FieldLabel><Input name="password" type="text" value={undefined as any} onChange={() => {}} placeholder="Temporary Password" required /></div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                <div><FieldLabel>Role</FieldLabel><select name="role" style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}><option value="staff">Staff</option><option value="team_lead">Team Lead</option><option value="admin">Admin</option><option value="accounts">Accounts</option></select></div>
+                <div><FieldLabel>Role</FieldLabel><select name="role" style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}><option value="staff">Team</option><option value="team_lead">Team Lead</option><option value="admin">Admin</option><option value="accounts">Accounts</option></select></div>
                 <div><FieldLabel>Cost / Hr</FieldLabel><Input name="costRatePerHour" type="number" value={undefined as any} onChange={() => {}} placeholder="â‚¹" /></div>
               </div>
               <div><FieldLabel>Designation</FieldLabel><Input name="designation" value={undefined as any} onChange={() => {}} placeholder="e.g. Senior Architect" /></div>
               <div style={{ marginTop: 8, display: "flex", gap: 12, justifyContent: "flex-end" }}>
                 <button type="button" onClick={() => setShowAddModal(false)} style={{ padding: "9px 20px", background: "var(--color-bg-input)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-md)", cursor: "pointer", color: "var(--color-text-primary)", fontWeight: 600 }}>Cancel</button>
                 <button type="submit" disabled={actionLoading} style={{ padding: "9px 20px", background: "var(--color-accent)", color: "var(--color-text-inverse)", border: "none", borderRadius: "var(--radius-md)", cursor: actionLoading ? "not-allowed" : "pointer", fontWeight: 700, opacity: actionLoading ? 0.7 : 1 }}>
-                  {actionLoading ? "Adding..." : "Add Staff Member"}
+                  {actionLoading ? "Adding..." : "Add Team Member"}
                 </button>
               </div>
             </form>
@@ -1133,7 +1739,7 @@ function StaffRolesSection() {
           <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)" }} onClick={() => setEditUser(null)} />
           <div style={{ position: "relative", width: "100%", maxWidth: 440, background: "var(--color-bg-card)", borderRadius: "var(--radius-lg)", border: "1px solid var(--color-border)", overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: "0 20px 40px rgba(0,0,0,0.2)" }}>
             <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--color-border)", display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--color-bg-canvas)" }}>
-              <h3 style={{ margin: 0, fontSize: "var(--text-base)", fontWeight: 700, color: "var(--color-text-primary)" }}>Edit Staff Member</h3>
+              <h3 style={{ margin: 0, fontSize: "var(--text-base)", fontWeight: 700, color: "var(--color-text-primary)" }}>Edit Team Member</h3>
               <button onClick={() => setEditUser(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-text-muted)" }}><X size={18} /></button>
             </div>
             <form onSubmit={handleEditSubmit} style={{ padding: 24, display: "flex", flexDirection: "column", gap: 16 }}>
@@ -1143,7 +1749,7 @@ function StaffRolesSection() {
                 <div>
                   <FieldLabel>Role</FieldLabel>
                   <select name="role" value={editUser.role} onChange={(e) => setEditUser({...editUser, role: e.target.value as any})} style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}>
-                    <option value="staff">Staff</option>
+                    <option value="staff">Team</option>
                     <option value="team_lead">Team Lead</option>
                     <option value="admin">Admin</option>
                     <option value="accounts">Accounts</option>
@@ -1167,39 +1773,77 @@ function StaffRolesSection() {
 }
 
 function PortalSettingsSection() {
-  const { firm: authFirm } = useAuthStore();
-  const { firms, updateFirmSettings, updateFirm } = useFirmStore();
-  const liveFirm = firms.find((f) => f.id === authFirm?.id) ?? authFirm;
-  const s = liveFirm?.settings;
+  const authFirm = useAuthStore((s) => s.firm);
+  const { data: serverFirm, isLoading } = useFirmSettings(authFirm?.id || "");
+  const updateSettingsMut = useUpdateFirmSettings(authFirm?.id || "");
+  const liveFirm = serverFirm ?? authFirm;
 
   const [form, setForm] = useState({
-    defaultFileRequestWindowDays: String(s?.defaultFileRequestWindowDays ?? 7),
-    clientApprovalReminderDays: String(s?.clientApprovalReminderDays ?? 3),
-    clientApprovalEscalateDays: String(s?.clientApprovalEscalateDays ?? 7),
-    maxClientSessions: String(s?.maxClientSessions ?? 3),
-    drawingNumberingEnabled: s?.drawingNumberingEnabled ?? true,
-      minimumTaskLeadTimeDays: String(liveFirm?.minimumTaskLeadTimeDays ?? 3),
-      priorityPeriodDays: String(liveFirm?.priorityPeriodDays ?? 7),
-    });
+    defaultFileRequestWindowDays: "7",
+    clientApprovalReminderDays: "3",
+    clientApprovalEscalateDays: "7",
+    maxClientSessions: "3",
+    drawingNumberingEnabled: true,
+    minimumTaskLeadTimeDays: "3",
+    priorityPeriodDays: "7",
+  });
 
-  const handleSave = () => {
+  useEffect(() => {
+    if (liveFirm) {
+      const defaultFileRequestWindowDays = "defaultFileRequestWindowDays" in liveFirm
+        ? (liveFirm as any).defaultFileRequestWindowDays
+        : liveFirm.settings?.defaultFileRequestWindowDays ?? 7;
+      const clientApprovalReminderDays = "clientApprovalReminderDays" in liveFirm
+        ? (liveFirm as any).clientApprovalReminderDays
+        : liveFirm.settings?.clientApprovalReminderDays ?? 3;
+      const clientApprovalEscalateDays = "clientApprovalEscalateDays" in liveFirm
+        ? (liveFirm as any).clientApprovalEscalateDays
+        : liveFirm.settings?.clientApprovalEscalateDays ?? 7;
+      const maxClientSessions = "maxClientSessions" in liveFirm
+        ? (liveFirm as any).maxClientSessions
+        : liveFirm.settings?.maxClientSessions ?? 3;
+      const drawingNumberingEnabled = "drawingNumberingEnabled" in liveFirm
+        ? (liveFirm as any).drawingNumberingEnabled
+        : liveFirm.settings?.drawingNumberingEnabled ?? true;
+
+      setForm({
+        defaultFileRequestWindowDays: String(defaultFileRequestWindowDays),
+        clientApprovalReminderDays: String(clientApprovalReminderDays),
+        clientApprovalEscalateDays: String(clientApprovalEscalateDays),
+        maxClientSessions: String(maxClientSessions),
+        drawingNumberingEnabled: Boolean(drawingNumberingEnabled),
+        minimumTaskLeadTimeDays: String(liveFirm.minimumTaskLeadTimeDays ?? 3),
+        priorityPeriodDays: String(liveFirm.priorityPeriodDays ?? 7),
+      });
+    }
+  }, [liveFirm]);
+
+  const handleSave = async () => {
     if (!liveFirm) return;
-    updateFirm(liveFirm.id, {
+    try {
+      await updateSettingsMut.mutateAsync({
         minimumTaskLeadTimeDays: parseInt(form.minimumTaskLeadTimeDays) || 3,
         priorityPeriodDays: parseInt(form.priorityPeriodDays) || 7,
+        defaultFileRequestWindowDays: parseInt(form.defaultFileRequestWindowDays) || 7,
+        clientApprovalReminderDays: parseInt(form.clientApprovalReminderDays) || 3,
+        clientApprovalEscalateDays: parseInt(form.clientApprovalEscalateDays) || 7,
+        maxClientSessions: parseInt(form.maxClientSessions) || 3,
+        drawingNumberingEnabled: form.drawingNumberingEnabled,
       });
       const authStore = useAuthStore.getState();
       if (authStore.firm && authStore.firm.id === liveFirm.id) {
-        useAuthStore.setState({ firm: { ...authStore.firm, minimumTaskLeadTimeDays: parseInt(form.minimumTaskLeadTimeDays) || 3, priorityPeriodDays: parseInt(form.priorityPeriodDays) || 7 } });
+        useAuthStore.setState({
+          firm: {
+            ...authStore.firm,
+            minimumTaskLeadTimeDays: parseInt(form.minimumTaskLeadTimeDays) || 3,
+            priorityPeriodDays: parseInt(form.priorityPeriodDays) || 7,
+          },
+        });
       }
-      updateFirmSettings(liveFirm.id, {
-      defaultFileRequestWindowDays: parseInt(form.defaultFileRequestWindowDays) || 7,
-      clientApprovalReminderDays: parseInt(form.clientApprovalReminderDays) || 3,
-      clientApprovalEscalateDays: parseInt(form.clientApprovalEscalateDays) || 7,
-      maxClientSessions: parseInt(form.maxClientSessions) || 3,
-      drawingNumberingEnabled: form.drawingNumberingEnabled,
-    });
-    toast("Portal settings saved", "success");
+      toast("Portal settings saved successfully", "success");
+    } catch (err: any) {
+      toast(err.message || "Failed to save portal settings", "error");
+    }
   };
 
   const numberInputStyle: React.CSSProperties = {
@@ -1262,7 +1906,6 @@ function PortalSettingsSection() {
             </div>
           </div>
 
-          
           {/* Row 1.5 */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
             <div>
@@ -1292,31 +1935,31 @@ function PortalSettingsSection() {
                 Minimum days in advance a task must be assigned. Requires override otherwise.
               </p>
             </div>
-              <div>
-                <label style={{ fontSize: "10px", color: "var(--color-text-muted)", display: "block", marginBottom: "4px", textTransform: "uppercase", letterSpacing: "0.08em" }}>Due Date Warning Limit (days)</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={form.priorityPeriodDays}
-                  onChange={(e) => setForm((p) => ({ ...p, priorityPeriodDays: e.target.value }))}
-                  style={{
-                    width: "100%",
-                    padding: "8px 12px",
-                    borderRadius: "var(--radius-sm)",
-                    border: "1px solid var(--color-border)",
-                    background: "var(--color-bg-input)",
-                    color: "var(--color-text-primary)",
-                    fontSize: "var(--text-sm)",
-                    outline: "none",
-                    boxSizing: "border-box"
-                  }}
-                  onFocus={(e) => (e.target.style.borderColor = "var(--color-accent)")}
-                  onBlur={(e) => (e.target.style.borderColor = "var(--color-border)")}
-                />
-                <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: "4px 0 0" }}>
-                  Days before a deadline to show a warning badge on projects/tasks.
-                </p>
-              </div>
+            <div>
+              <label style={{ fontSize: "10px", color: "var(--color-text-muted)", display: "block", marginBottom: "4px", textTransform: "uppercase", letterSpacing: "0.08em" }}>Due Date Warning Limit (days)</label>
+              <input
+                type="number"
+                min={1}
+                value={form.priorityPeriodDays}
+                onChange={(e) => setForm((p) => ({ ...p, priorityPeriodDays: e.target.value }))}
+                style={{
+                  width: "100%",
+                  padding: "8px 12px",
+                  borderRadius: "var(--radius-sm)",
+                  border: "1px solid var(--color-border)",
+                  background: "var(--color-bg-input)",
+                  color: "var(--color-text-primary)",
+                  fontSize: "var(--text-sm)",
+                  outline: "none",
+                  boxSizing: "border-box"
+                }}
+                onFocus={(e) => (e.target.style.borderColor = "var(--color-accent)")}
+                onBlur={(e) => (e.target.style.borderColor = "var(--color-border)")}
+              />
+              <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: "4px 0 0" }}>
+                Days before a deadline to show a warning badge on projects/tasks.
+              </p>
+            </div>
           </div>
           {/* Row 2 */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1399,8 +2042,9 @@ function PortalSettingsSection() {
             <PrimaryButton
               onClick={handleSave}
               icon={<Save size={14} strokeWidth={2} />}
+              disabled={updateSettingsMut.isPending}
             >
-              Save Settings
+              {updateSettingsMut.isPending ? "Saving..." : "Save Settings"}
             </PrimaryButton>
           </div>
         </div>
@@ -1412,11 +2056,44 @@ function PortalSettingsSection() {
 // ─── Section 4: Leave Settings ────────────────────────────────────────────────
 
 function LeaveSettingsSection() {
-  const { firm: authFirm } = useAuthStore();
-  const [annualEntitlement, setAnnualEntitlement] = useState("21");
+  const authFirm = useAuthStore((s) => s.firm);
+  const { data: serverFirm, isLoading } = useFirmSettings(authFirm?.id || "");
+  const updateSettingsMut = useUpdateFirmSettings(authFirm?.id || "");
+  const liveFirm = serverFirm ?? authFirm;
 
-  const handleSave = () => {
-    toast("Leave settings saved", "success");
+  const [annualEntitlement, setAnnualEntitlement] = useState("21");
+  const [workweekDays, setWorkweekDays] = useState<number[]>([1, 2, 3, 4, 5]);
+
+  useEffect(() => {
+    if (liveFirm && liveFirm.annualLeaveQuota !== undefined) {
+      setAnnualEntitlement(String(liveFirm.annualLeaveQuota));
+    }
+    if (liveFirm && Array.isArray(liveFirm.workweekDays)) {
+      setWorkweekDays(liveFirm.workweekDays);
+    }
+  }, [liveFirm]);
+
+  const handleSave = async () => {
+    if (!liveFirm) return;
+    try {
+      await updateSettingsMut.mutateAsync({
+        annualLeaveQuota: parseInt(annualEntitlement) || 21,
+        workweekDays,
+      });
+      const authStore = useAuthStore.getState();
+      if (authStore.firm && authStore.firm.id === liveFirm.id) {
+        useAuthStore.setState({
+          firm: {
+            ...authStore.firm,
+            annualLeaveQuota: parseInt(annualEntitlement) || 21,
+            workweekDays,
+          },
+        });
+      }
+      toast("Leave settings saved successfully", "success");
+    } catch (err: any) {
+      toast(err.message || "Failed to save leave settings", "error");
+    }
   };
 
   return (
@@ -1461,10 +2138,10 @@ function LeaveSettingsSection() {
               }}
             >
               {[
-                "Staff submit leave requests specifying start date, end date, and reason.",
+                "Team members submit leave requests specifying start date, end date, and reason.",
                 "Requests go to admin for approval or rejection.",
                 "Approved leave is automatically reflected in the attendance module.",
-                "Annual entitlement is used to track remaining leave balance per staff member.",
+                "Annual entitlement is used to track remaining leave balance per team member.",
                 "Carry-forward policies are not yet automated — manage manually for now.",
               ].map((item, i) => (
                 <li
@@ -1514,8 +2191,89 @@ function LeaveSettingsSection() {
                 margin: "4px 0 0",
               }}
             >
-              Number of paid leave days each staff member is entitled to per calendar year.
+              Number of paid leave days each team member is entitled to per calendar year.
             </p>
+          </div>
+
+          <div style={{ borderTop: "1px solid var(--color-border)", paddingTop: 20 }}>
+            <FieldLabel>Standard Workweek Days</FieldLabel>
+            <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: "0 0 12px" }}>
+              Designate active office workdays used for attendance tracking and business-day leave calculations.
+            </p>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 12 }}>
+              {[
+                { id: 1, label: "Mon" },
+                { id: 2, label: "Tue" },
+                { id: 3, label: "Wed" },
+                { id: 4, label: "Thu" },
+                { id: 5, label: "Fri" },
+                { id: 6, label: "Sat" },
+                { id: 7, label: "Sun" },
+              ].map((day) => {
+                const isSelected = workweekDays.includes(day.id);
+                return (
+                  <button
+                    key={day.id}
+                    type="button"
+                    onClick={() => {
+                      if (isSelected) {
+                        if (workweekDays.length > 1) {
+                          setWorkweekDays(workweekDays.filter((d) => d !== day.id));
+                        }
+                      } else {
+                        setWorkweekDays([...workweekDays, day.id].sort((a, b) => a - b));
+                      }
+                    }}
+                    style={{
+                      padding: "8px 16px",
+                      borderRadius: "var(--radius-sm)",
+                      border: `1px solid ${isSelected ? "var(--color-accent)" : "var(--color-border)"}`,
+                      background: isSelected ? "var(--color-accent-muted)" : "var(--color-bg-input)",
+                      color: isSelected ? "var(--color-accent)" : "var(--color-text-secondary)",
+                      fontSize: "var(--text-sm)",
+                      fontWeight: isSelected ? 600 : 400,
+                      cursor: "pointer",
+                      transition: "all var(--duration-fast)",
+                    }}
+                  >
+                    {day.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>Presets:</span>
+              <button
+                type="button"
+                onClick={() => setWorkweekDays([1, 2, 3, 4, 5])}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  padding: 0,
+                  fontSize: "var(--text-xs)",
+                  color: "var(--color-accent)",
+                  cursor: "pointer",
+                  textDecoration: "underline",
+                }}
+              >
+                Mon–Fri (5 Days)
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkweekDays([1, 2, 3, 4, 5, 6])}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  padding: 0,
+                  fontSize: "var(--text-xs)",
+                  color: "var(--color-accent)",
+                  cursor: "pointer",
+                  textDecoration: "underline",
+                }}
+              >
+                Mon–Sat (6 Days)
+              </button>
+            </div>
           </div>
 
           <div
@@ -1536,8 +2294,9 @@ function LeaveSettingsSection() {
             <PrimaryButton
               onClick={handleSave}
               icon={<Save size={14} strokeWidth={2} />}
+              disabled={updateSettingsMut.isPending}
             >
-              Save Leave Settings
+              {updateSettingsMut.isPending ? "Saving..." : "Save Leave Settings"}
             </PrimaryButton>
           </div>
         </div>
@@ -1624,7 +2383,7 @@ const NOTIF_PREFS: NotifPref[] = [
   {
     key: "leave_request_new",
     label: "Leave request submitted",
-    description: "When a staff member submits a leave request (admin)",
+    description: "When a team member submits a leave request (admin)",
     group: "Leave",
   },
   {
@@ -1649,13 +2408,36 @@ const NOTIF_PREFS: NotifPref[] = [
 ];
 
 function NotificationsSection() {
+  const user = useAuthStore((s) => s.user);
+  const storageKey = user?.id ? `archos_notif_prefs_${user.id}` : "archos_notif_prefs";
+
   const [prefs, setPrefs] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(NOTIF_PREFS.map((n) => [n.key, true]))
   );
 
+  useEffect(() => {
+    if (typeof window !== "undefined" && user?.id) {
+      try {
+        const stored = localStorage.getItem(`archos_notif_prefs_${user.id}`);
+        if (stored) {
+          setPrefs(JSON.parse(stored));
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [user?.id]);
+
   const groups = Array.from(new Set(NOTIF_PREFS.map((n) => n.group)));
 
   const handleSave = () => {
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(prefs));
+      } catch {
+        // ignore storage errors
+      }
+    }
     toast("Notification preferences saved", "success");
   };
 
@@ -1802,29 +2584,49 @@ function AccessDenied() {
 
 const NAV_ITEMS: NavItem[] = [
   {
-    id: "firm-profile",
-    label: "Firm Profile",
+    id: "general-profile",
+    label: "General Profile",
     icon: <Building2 size={15} strokeWidth={1.5} />,
   },
   {
-    id: "staff-roles",
-    label: "Staff & Roles",
-    icon: <Users size={15} strokeWidth={1.5} />,
+    id: "attendance-hours",
+    label: "Attendance & Hours",
+    icon: <Clock size={15} strokeWidth={1.5} />,
+  },
+  {
+    id: "working-days-holidays",
+    label: "Working Days & Holidays",
+    icon: <CalendarDays size={15} strokeWidth={1.5} />,
   },
   {
     id: "project-templates",
-    label: "Project Templates",
+    label: "Templates & Workflows",
     icon: <LayoutTemplate size={15} strokeWidth={1.5} />,
   },
   {
-    id: "portal-settings",
-    label: "Portal Settings",
-    icon: <Globe size={15} strokeWidth={1.5} />,
+    id: "project-categories",
+    label: "Project Categories",
+    icon: <Layers size={15} strokeWidth={1.5} />,
   },
   {
-    id: "leave-settings",
-    label: "Leave Settings",
+    id: "staff-roles",
+    label: "Team & Roles",
+    icon: <Users size={15} strokeWidth={1.5} />,
+  },
+  {
+    id: "leave-policies",
+    label: "Leave & Policies",
     icon: <CalendarDays size={15} strokeWidth={1.5} />,
+  },
+  {
+    id: "project-config",
+    label: "Project Configuration",
+    icon: <Sliders size={15} strokeWidth={1.5} />,
+  },
+  {
+    id: "finance-defaults",
+    label: "Finance & Billing",
+    icon: <Receipt size={15} strokeWidth={1.5} />,
   },
   {
     id: "notifications",
@@ -1834,17 +2636,34 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 function SettingsContent() {
-  const { user } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
   const [ready, setReady] = useState(false);
   
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const params = useParams<{ firmSlug: string }>();
+  const firmSlug = params?.firmSlug ?? "";
   
-  const sectionParam = searchParams.get("section") as Section | null;
-  const activeSection = (sectionParam && NAV_ITEMS.some((i) => i.id === sectionParam))
-    ? sectionParam
-    : "firm-profile";
+  const isAuthorized = user?.role === "admin" || user?.role === "team_lead";
+  const availableNavItems = user?.role === "team_lead"
+    ? NAV_ITEMS.filter((item) => item.id === "project-templates" || item.id === "notifications")
+    : NAV_ITEMS;
+
+  const rawSectionParam = searchParams.get("section");
+  const normalizedParam: Section | null =
+    rawSectionParam === "firm-profile"
+      ? "general-profile"
+      : rawSectionParam === "portal-settings"
+      ? "project-config"
+      : rawSectionParam === "leave-settings"
+      ? "leave-policies"
+      : (rawSectionParam as Section | null);
+
+  const defaultSection: Section = user?.role === "team_lead" ? "project-templates" : "general-profile";
+  const activeSection: Section = (normalizedParam && availableNavItems.some((i) => i.id === normalizedParam))
+    ? normalizedParam
+    : defaultSection;
 
   const handleSectionChange = (id: Section) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -1853,15 +2672,14 @@ function SettingsContent() {
   };
 
   useEffect(() => {
-    const t = setTimeout(() => setReady(true), 1200);
-    return () => clearTimeout(t);
+    setReady(true);
   }, []);
 
   if (!user) return null;
 
   if (!ready) return <SettingsSkeleton />;
 
-  if (user.role !== "admin") return <AccessDenied />;
+  if (!isAuthorized) return <AccessDenied />;
 
   return (
     <>
@@ -1872,24 +2690,64 @@ function SettingsContent() {
         }
       `}</style>
 
-      <div className="flex flex-col md:flex-row min-h-[calc(100vh-60px)] bg-canvas">
+      <div className="flex flex-col md:flex-row min-h-[calc(100vh-60px)] bg-[#080808] relative">
+        {/* Top green ambiance glow */}
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 h-96 opacity-30 z-0"
+          style={{
+            background: "radial-gradient(ellipse 80% 50% at 50% -20%, rgba(111, 220, 149, 0.15), transparent 70%)",
+          }}
+        />
+
         {/* ── Left sidebar nav ── */}
-        <aside className="w-full md:w-[228px] shrink-0 border-b md:border-b-0 md:border-r border-border p-4 md:py-7 md:px-3 flex flex-row md:flex-col gap-1 overflow-x-auto md:overflow-y-auto whitespace-nowrap sticky top-[60px] md:h-[calc(100vh-60px)] z-10 bg-canvas">
+        <nav aria-label="Settings navigation" className="w-full md:w-[240px] shrink-0 border-b md:border-b-0 md:border-r border-[#2B2B2B] p-4 md:py-6 md:px-3 flex flex-row md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto whitespace-nowrap sticky top-0 md:h-[calc(100vh-52px)] z-10 bg-[#0B0B0B]">
+          <Link
+            href={`/${firmSlug}/dashboard`}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "8px 12px",
+              marginBottom: 8,
+              borderRadius: "8px",
+              border: "1px solid #2B2B2B",
+              background: "rgba(255, 255, 255, 0.04)",
+              color: "#CFCAC4",
+              fontSize: "12px",
+              fontWeight: 500,
+              textDecoration: "none",
+              transition: "all var(--duration-fast)",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = "rgba(255, 255, 255, 0.08)";
+              e.currentTarget.style.color = "#FFFFFF";
+              e.currentTarget.style.borderColor = "#3D3D3D";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = "rgba(255, 255, 255, 0.04)";
+              e.currentTarget.style.color = "#CFCAC4";
+              e.currentTarget.style.borderColor = "#2B2B2B";
+            }}
+          >
+            <ArrowLeft size={14} strokeWidth={1.8} />
+            <span>Back to Dashboard</span>
+          </Link>
+
           <p
             style={{
-              fontSize: "var(--text-xs)",
+              fontSize: "11px",
               fontWeight: 700,
-              color: "var(--color-text-muted)",
+              color: "#8C877D",
               letterSpacing: "0.08em",
               textTransform: "uppercase",
-              padding: "0 10px 10px",
+              padding: "0 12px 6px",
               margin: 0,
             }}
           >
             Settings
           </p>
 
-          {NAV_ITEMS.map((item) => {
+          {availableNavItems.map((item) => {
             const isActive = activeSection === item.id;
             return (
               <button
@@ -1899,34 +2757,35 @@ function SettingsContent() {
                   display: "flex",
                   alignItems: "center",
                   gap: 10,
-                  padding: "8px 12px",
-                  borderRadius: "var(--radius-sm)",
-                  border: "none",
-                  background: isActive ? "var(--color-accent-muted)" : "transparent",
-                  color: isActive ? "var(--color-accent)" : "var(--color-text-secondary)",
-                  fontSize: "var(--text-sm)",
+                  padding: "10px 14px",
+                  borderRadius: "99px",
+                  border: isActive ? "1px solid rgba(111, 220, 149, 0.25)" : "1px solid transparent",
+                  background: isActive ? "rgba(111, 220, 149, 0.12)" : "transparent",
+                  color: isActive ? "#6FDC95" : "#CFCAC4",
+                  fontSize: "13px",
                   fontWeight: isActive ? 600 : 400,
                   cursor: "pointer",
                   textAlign: "left",
                   width: "100%",
+                  minHeight: "42px",
                   transition: "all var(--duration-fast)",
                 }}
                 onMouseEnter={(e) => {
                   if (!isActive) {
-                    e.currentTarget.style.background = "var(--color-bg-card-hover)";
-                    e.currentTarget.style.color = "var(--color-text-primary)";
+                    e.currentTarget.style.background = "rgba(255, 255, 255, 0.05)";
+                    e.currentTarget.style.color = "#F5F2EB";
                   }
                 }}
                 onMouseLeave={(e) => {
                   if (!isActive) {
                     e.currentTarget.style.background = "transparent";
-                    e.currentTarget.style.color = "var(--color-text-secondary)";
+                    e.currentTarget.style.color = "#CFCAC4";
                   }
                 }}
               >
                 <span
                   style={{
-                    color: isActive ? "var(--color-accent)" : "var(--color-text-muted)",
+                    color: isActive ? "#6FDC95" : "#8C877D",
                     display: "flex",
                     alignItems: "center",
                     flexShrink: 0,
@@ -1937,18 +2796,37 @@ function SettingsContent() {
                 {item.label}
                 {isActive && (
                   <span style={{ marginLeft: "auto" }}>
-                    <ChevronRight size={12} strokeWidth={2} style={{ color: "var(--color-accent)" }} />
+                    <ChevronRight size={12} strokeWidth={2} style={{ color: "#6FDC95" }} />
                   </span>
                 )}
               </button>
             );
           })}
-        </aside>
+        </nav>
 
         {/* ── Main content ── */}
-        <main className="flex-1 p-4 md:py-7 md:px-9 min-w-0 max-w-[900px]">
+        <main className="flex-1 p-4 md:py-8 md:px-10 min-w-0 max-w-[960px] relative z-1">
           {/* Page heading */}
           <div style={{ marginBottom: 32 }}>
+            <div style={{ marginBottom: 10 }}>
+              <Link
+                href={`/${firmSlug}/dashboard`}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  color: "#8C877D",
+                  fontSize: 13,
+                  textDecoration: "none",
+                  transition: "color 150ms ease",
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.color = "#FFFFFF")}
+                onMouseLeave={(e) => (e.currentTarget.style.color = "#8C877D")}
+              >
+                <ArrowLeft size={14} strokeWidth={1.8} />
+                <span>Back to Dashboard</span>
+              </Link>
+            </div>
             <h1
               style={{
                 fontSize: "clamp(20px, 2vw, 26px)",
@@ -1968,16 +2846,20 @@ function SettingsContent() {
                 margin: 0,
               }}
             >
-              Manage firm configuration, team, portal, and notification preferences.
+              Manage firm configuration, team, working hours, templates, finance, and notification preferences.
             </p>
           </div>
 
           {/* Section content */}
-          {activeSection === "firm-profile" && <FirmProfileSection />}
-          {activeSection === "staff-roles" && <StaffRolesSection />}
+          {(activeSection === "general-profile" || activeSection === "firm-profile") && (user.role === "admin" ? <GeneralProfileSection /> : <AccessDenied />)}
+          {activeSection === "attendance-hours" && (user.role === "admin" ? <AttendanceHoursSection /> : <AccessDenied />)}
+          {activeSection === "working-days-holidays" && (user.role === "admin" ? <WorkingDaysHolidaysSection /> : <AccessDenied />)}
           {activeSection === "project-templates" && <ProjectTemplatesSection />}
-          {activeSection === "portal-settings" && <PortalSettingsSection />}
-          {activeSection === "leave-settings" && <LeaveSettingsSection />}
+          {activeSection === "project-categories" && (user.role === "admin" ? <ProjectCategoriesSection /> : <AccessDenied />)}
+          {activeSection === "staff-roles" && (user.role === "admin" ? <StaffRolesSection /> : <AccessDenied />)}
+          {(activeSection === "leave-policies" || activeSection === "leave-settings") && (user.role === "admin" ? <LeaveSettingsSection /> : <AccessDenied />)}
+          {(activeSection === "project-config" || activeSection === "portal-settings") && (user.role === "admin" ? <PortalSettingsSection /> : <AccessDenied />)}
+          {activeSection === "finance-defaults" && (user.role === "admin" ? <FinanceDefaultsSection /> : <AccessDenied />)}
           {activeSection === "notifications" && <NotificationsSection />}
         </main>
       </div>
@@ -2064,11 +2946,59 @@ function SortableStageItem({
           <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 16 }}>
             <input
               type="checkbox"
+              id={`stage-milestone-${stage.id}`}
               checked={stage.isPaymentMilestone}
               onChange={(e) => onUpdate({ isPaymentMilestone: e.target.checked })}
             />
-            <span style={{ fontSize: "var(--text-sm)", color: "var(--color-text-secondary)" }}>Payment Milestone</span>
+            <label htmlFor={`stage-milestone-${stage.id}`} style={{ fontSize: "var(--text-sm)", color: "var(--color-text-secondary)", cursor: "pointer" }}>
+              Payment Milestone
+            </label>
+            {stage.isPaymentMilestone && (
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 2, marginLeft: 4 }}>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={stage.paymentPercentage ?? ""}
+                  placeholder="%"
+                  onChange={(e) => onUpdate({ paymentPercentage: parseFloat(e.target.value) || 0 })}
+                  style={{
+                    width: 48,
+                    padding: "3px 6px",
+                    fontSize: "var(--text-xs)",
+                    borderRadius: "var(--radius-sm)",
+                    border: "1px solid var(--color-border)",
+                    background: "var(--color-bg-input)",
+                    color: "var(--color-text-primary)",
+                    textAlign: "center",
+                  }}
+                  title="Milestone Payment Percentage"
+                />
+                <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>%</span>
+              </div>
+            )}
           </div>
+        </div>
+
+        <div>
+          <input
+            type="text"
+            value={stage.description ?? ""}
+            placeholder="Stage description / scope of work summary (optional)"
+            onChange={(e) => onUpdate({ description: e.target.value })}
+            style={{
+              width: "100%",
+              padding: "4px 8px",
+              fontSize: "var(--text-xs)",
+              borderRadius: "var(--radius-sm)",
+              border: "1px solid var(--color-border)",
+              background: "var(--color-bg-input)",
+              color: "var(--color-text-secondary)",
+              outline: "none",
+            }}
+            onFocus={(e) => (e.target.style.borderColor = "var(--color-accent)")}
+            onBlur={(e) => (e.target.style.borderColor = "var(--color-border)")}
+          />
         </div>
 
         {/* Tasks List */}
@@ -2100,7 +3030,7 @@ function SortableStageItem({
               <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>No tasks defined.</span>
             ) : null}
             {(stage.tasks || []).map((task, tIndex) => (
-              <div key={task.id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div key={task.id} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 <div style={{ width: 4, height: 4, borderRadius: 2, background: "var(--color-text-muted)", flexShrink: 0 }} />
                 <input
                   type="text"
@@ -2112,11 +3042,27 @@ function SortableStageItem({
                     onUpdate({ tasks: newTasks });
                   }}
                   style={{
-                    flex: 1, padding: "4px 8px", fontSize: "var(--text-xs)", borderRadius: "var(--radius-sm)",
+                    flex: "1 1 180px", padding: "4px 8px", fontSize: "var(--text-xs)", borderRadius: "var(--radius-sm)",
                     border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)", outline: "none"
                   }}
-                  onFocus={(e) => e.target.style.borderColor = "var(--color-accent)"}
-                  onBlur={(e) => e.target.style.borderColor = "var(--color-border)"}
+                  onFocus={(e) => (e.target.style.borderColor = "var(--color-accent)")}
+                  onBlur={(e) => (e.target.style.borderColor = "var(--color-border)")}
+                />
+                <input
+                  type="text"
+                  value={task.description ?? ""}
+                  placeholder="Task instructions (optional)"
+                  onChange={(e) => {
+                    const newTasks = [...(stage.tasks || [])];
+                    newTasks[tIndex] = { ...task, description: e.target.value };
+                    onUpdate({ tasks: newTasks });
+                  }}
+                  style={{
+                    flex: "1 1 180px", padding: "4px 8px", fontSize: "var(--text-xs)", borderRadius: "var(--radius-sm)",
+                    border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-secondary)", outline: "none"
+                  }}
+                  onFocus={(e) => (e.target.style.borderColor = "var(--color-accent)")}
+                  onBlur={(e) => (e.target.style.borderColor = "var(--color-border)")}
                 />
                 <select
                   value={task.priority}
@@ -2129,13 +3075,12 @@ function SortableStageItem({
                     width: 90, padding: "4px", fontSize: "var(--text-xs)", borderRadius: "var(--radius-sm)",
                     border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)", outline: "none"
                   }}
-                  onFocus={(e) => e.target.style.borderColor = "var(--color-accent)"}
-                  onBlur={(e) => e.target.style.borderColor = "var(--color-border)"}
+                  onFocus={(e) => (e.target.style.borderColor = "var(--color-accent)")}
+                  onBlur={(e) => (e.target.style.borderColor = "var(--color-border)")}
                 >
                   <option value="low">Low</option>
                   <option value="normal">Normal</option>
                   <option value="high">High</option>
-                  
                 </select>
                 <button
                   onClick={() => {
@@ -2173,7 +3118,8 @@ function SortableStageItem({
 }
 
 function ProjectTemplatesSection() {
-  const { user, firm } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
   const isAdmin = user?.role === "admin";
   const { data: firmTemplates = [], isLoading: isLoadingTemplates } = useTemplates(firm?.id || "");
   const createTemplateMut = useCreateTemplate(firm?.id || "");
@@ -2253,6 +3199,52 @@ function ProjectTemplatesSection() {
     }
   };
 
+  const handleDuplicateTemplate = async () => {
+    if (!activeTemplate || createTemplateMut.isPending) return;
+    try {
+      const duplicated = await createTemplateMut.mutateAsync({
+        name: `${activeTemplate.name} (Copy)`,
+        description: activeTemplate.description ?? "",
+        feeStructure: activeTemplate.feeStructure ?? "per_stage",
+        defaultFileRequestWindowDays: activeTemplate.defaultFileRequestWindowDays ?? 7,
+        isDefault: false,
+        stages: activeTemplate.stages.map((stg, i) => ({
+          name: stg.name,
+          order: i,
+          defaultDurationDays: stg.defaultDurationDays,
+          description: stg.description ?? "",
+          isClientApprovalRequired: stg.isClientApprovalRequired ?? false,
+          isPaymentMilestone: stg.isPaymentMilestone ?? false,
+          paymentPercentage: stg.paymentPercentage,
+          drawingTypesExpected: stg.drawingTypesExpected ?? [],
+          tasks: (stg.tasks ?? []).map((tsk, ti) => ({
+            title: tsk.title,
+            description: tsk.description ?? "",
+            order: ti,
+            priority: tsk.priority ?? "medium",
+          })),
+        })),
+      });
+      setActiveTemplateId(duplicated.id);
+      toast(`Template duplicated as "${duplicated.name}"`, "success");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Failed to duplicate template", "error");
+    }
+  };
+
+  const handleSetDefaultTemplate = async (template: ProjectTemplate) => {
+    if (!template || updateTemplateMut.isPending || template.isDefault) return;
+    try {
+      await updateTemplateMut.mutateAsync({
+        templateId: template.id,
+        data: { isDefault: true },
+      });
+      toast(`"${template.name}" set as default template`, "success");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Failed to set default template", "error");
+    }
+  };
+
   const handleDeleteTemplate = async () => {
     if (!templateToDelete || deleteTemplateMut.isPending) return;
     try {
@@ -2294,6 +3286,7 @@ function ProjectTemplatesSection() {
       description: "",
       isClientApprovalRequired: false,
       isPaymentMilestone: false,
+      paymentPercentage: 0,
       drawingTypesExpected: [],
     };
     persistTemplate(activeTemplate.id, {
@@ -2397,35 +3390,124 @@ function ProjectTemplatesSection() {
 
         {activeTemplate && (
           <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-            {isAdmin && (
-              <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: -10 }}>
-                <button
-                  type="button"
-                  onClick={() => setTemplateToDelete(activeTemplate)}
-                  disabled={deleteTemplateMut.isPending}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    padding: "7px 16px",
-                    borderRadius: "99px",
-                    border: "1px solid rgba(255, 107, 94, 0.3)",
-                    background: "rgba(255, 107, 94, 0.1)",
-                    color: "#FF6B5E",
-                    fontSize: "12px",
-                    fontWeight: 500,
-                    cursor: "pointer",
-                    fontFamily: "var(--font-sans)",
-                    transition: "all 0.15s ease",
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255, 107, 94, 0.2)")}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = "rgba(255, 107, 94, 0.1)")}
-                >
-                  <Trash2 size={13} />
-                  Delete Template
-                </button>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: -6 }}>
+              {/* Default Template indicator or button */}
+              <div>
+                {activeTemplate.isDefault ? (
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "5px 12px",
+                      borderRadius: "99px",
+                      background: "rgba(200, 169, 126, 0.15)",
+                      color: "var(--color-accent)",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                    }}
+                  >
+                    <Star size={13} fill="currentColor" />
+                    Default Template
+                  </span>
+                ) : isAdmin ? (
+                  <button
+                    type="button"
+                    onClick={() => handleSetDefaultTemplate(activeTemplate)}
+                    disabled={updateTemplateMut.isPending}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "6px 14px",
+                      borderRadius: "99px",
+                      border: "1px solid var(--color-border)",
+                      background: "transparent",
+                      color: "var(--color-text-secondary)",
+                      fontSize: "12px",
+                      fontWeight: 500,
+                      cursor: "pointer",
+                      transition: "all var(--duration-fast)",
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.borderColor = "var(--color-accent)";
+                      e.currentTarget.style.color = "var(--color-accent)";
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.borderColor = "var(--color-border)";
+                      e.currentTarget.style.color = "var(--color-text-secondary)";
+                    }}
+                  >
+                    <Star size={13} />
+                    Set as Default
+                  </button>
+                ) : null}
               </div>
-            )}
+
+              {/* Action buttons: Duplicate and Delete */}
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={handleDuplicateTemplate}
+                    disabled={createTemplateMut.isPending}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "6px 14px",
+                      borderRadius: "99px",
+                      border: "1px solid var(--color-border)",
+                      background: "var(--color-bg-card)",
+                      color: "var(--color-text-primary)",
+                      fontSize: "12px",
+                      fontWeight: 500,
+                      cursor: "pointer",
+                      transition: "all var(--duration-fast)",
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.borderColor = "var(--color-accent)";
+                      e.currentTarget.style.color = "var(--color-accent)";
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.borderColor = "var(--color-border)";
+                      e.currentTarget.style.color = "var(--color-text-primary)";
+                    }}
+                  >
+                    <Copy size={13} />
+                    {createTemplateMut.isPending ? "Duplicating..." : "Duplicate"}
+                  </button>
+                )}
+
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setTemplateToDelete(activeTemplate)}
+                    disabled={deleteTemplateMut.isPending}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "6px 14px",
+                      borderRadius: "99px",
+                      border: "1px solid rgba(255, 107, 94, 0.3)",
+                      background: "rgba(255, 107, 94, 0.1)",
+                      color: "#FF6B5E",
+                      fontSize: "12px",
+                      fontWeight: 500,
+                      cursor: "pointer",
+                      fontFamily: "var(--font-sans)",
+                      transition: "all 0.15s ease",
+                    }}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255, 107, 94, 0.2)")}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = "rgba(255, 107, 94, 0.1)")}
+                  >
+                    <Trash2 size={13} />
+                    Delete Template
+                  </button>
+                )}
+              </div>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label style={{ fontSize: "var(--text-sm)", fontWeight: 500, color: "var(--color-text-primary)", display: "block", marginBottom: 6 }}>

@@ -1,7 +1,7 @@
 export type Role = 'admin' | 'team_lead' | 'staff' | 'accounts'
 export type PortalRole = 'client' | 'contractor'
 export type ProjectStatus = 'active' | 'on_hold' | 'completed' | 'cancelled'
-export type TaskStatus = 'future' | 'active' | 'assigned' | 'in_progress' | 'submitted_for_review' | 'revision_requested' | 'completed' | 'blocked' | 'todo' | 'done' | 'review' | 'approved'
+export type TaskStatus = 'future' | 'active' | 'assigned' | 'in_progress' | 'submitted_for_review' | 'revision_requested' | 'completed' | 'blocked' | 'todo' | 'done' | 'review' | 'approved' | 'cancelled'
 export type Priority = 'low' | 'normal' | 'high'
 export type ApprovalStatus = 'pending' | 'approved' | 'revision_requested' | 'rejected'
 export type FileStatus = 'informational' | 'final' | 'contractor_view' | 'superseded'
@@ -28,6 +28,12 @@ export interface Firm {
   phone: string; email: string; gstin: string; website?: string
   planType: 'starter' | 'professional' | 'enterprise'
   priorityPeriodDays: number; minimumTaskLeadTimeDays: number;
+  timezone?: string;
+  officeStartTime?: string;
+  officeEndTime?: string | null;
+  annualLeaveQuota?: number;
+  workweekDays?: number[];
+  saturdayPolicy?: string;
   settings: FirmSettings; createdAt: string
 }
 
@@ -36,10 +42,12 @@ export interface FirmSettings {
   clientApprovalReminderDays: number
   clientApprovalEscalateDays: number
   defaultCurrency: string
+  defaultFeeStructure?: string
   drawingNumberingEnabled: boolean
   maxClientSessions: number
   portalBranding: { primaryColor?: string; logoUrl?: string }
 }
+
 
 export interface User {
   id: string; firmId: string; name: string; email: string; phone: string
@@ -101,16 +109,56 @@ export interface ProjectStage {
   isArchived?: boolean; archivedAt?: string; updatedAt?: string
 }
 
+export interface ProjectCategory {
+  id: string;
+  firmId: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  _count?: {
+    projects: number;
+  };
+}
+
 export interface Project {
   id: string; firmId: string; name: string; clientId: string; clientName: string
   contractorIds: string[]; templateId?: string; status: ProjectStatus
+  categoryId?: string | null; category?: ProjectCategory | null
   stages: ProjectStage[]; currentStageId: string
-  staffIds: string[]; teamLeadId?: string; location: string
+  staffIds: string[]; inactiveStaffIds?: string[]; teamLeadId?: string; location: string
   startDate?: string; expectedEndDate?: string; actualEndDate?: string
   projectValue?: number; feeAgreed: number
   feeStructure: 'lump_sum' | 'percentage' | 'per_stage'
   description?: string; fileRequestWindowDays: number
   chatEnabled: boolean; createdAt: string; updatedAt: string
+  cancellationReason?: string
+  cancelledAt?: string
+  cancelledById?: string
+  activityLogs?: ActivityLog[]
+  plotArea?: string
+  projectArea?: string
+  keyConstraints?: string
+  tasks?: Task[]
+  teamLead?: {
+    id: string;
+    name: string;
+    avatarInitials?: string;
+    avatarColor?: string;
+  } | null;
+  staffMembers?: Array<{
+    userId: string;
+    status?: string;
+    isActive?: boolean;
+    user?: {
+      id: string;
+      name: string;
+      avatarInitials?: string;
+      avatarColor?: string;
+    };
+  }>;
 }
 
 export interface Subtask {
@@ -127,10 +175,16 @@ export interface Task {
   startDate?: string; completedAt?: string
   approvalStatus?: ApprovalStatus; approvalNote?: string; approvedById?: string
   pendingChangeRequestId?: string; pendingVOId?: string
-  subtasks: Subtask[]; tags?: string[]
+  /** Full subtask rows. ABSENT in the slim list view (GET /api/v1/tasks?view=list) - use getSubtaskProgress(). */
+  subtasks?: Subtask[]; tags?: string[]
   reviewCycles?: any[]
+  /** Persisted count of explicit rework requests (0 for tasks that never had one). */
+  revisionCount?: number; firstSubmittedAt?: string; lastSubmittedAt?: string; approvedAt?: string
+  /** Slim list view only (perf audit C7): subtask counts and a review-history flag replace the full arrays. */
+  subtaskTotal?: number; subtaskDone?: number; hasReviewCycles?: boolean
   isBlocked: boolean; blockedReason?: string
-  isArchived?: boolean; archivedAt?: string
+  isAtRisk?: boolean; riskReason?: string
+  isArchived?: boolean; archivedAt?: string; cancellationReason?: string; cancelledAt?: string; cancelledById?: string
   createdAt: string; updatedAt: string
 }
 
@@ -309,6 +363,12 @@ export interface ActivityLog {
   id: string; firmId: string; userId: string; userName: string
   projectId?: string; entity: string; entityId: string
   action: string; description: string; createdAt: string
+  user?: {
+    id: string;
+    name: string;
+    avatarInitials?: string;
+    avatarColor?: string;
+  };
 }
 
 

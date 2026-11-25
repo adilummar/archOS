@@ -22,19 +22,18 @@ export const GET = withAuth(async (ctx, req) => {
     return NextResponse.json(tasks);
   }
   
+  const assignedOnlyParam = url.searchParams.get("assignedOnly");
+  const assignedOnly = assignedOnlyParam !== null ? assignedOnlyParam !== "false" : true;
+  
   // Default to all tasks by firm
   let tasks = [];
   if (ctx.role === 'admin' || ctx.role === 'super_admin' || ctx.role === 'accounts') {
-     tasks = await TaskService.getAllTasksByFirm(ctx, firmId || ctx.firmId);
+     // Perf audit C7: opt-in slim payload. Without ?view=list the response is unchanged.
+     tasks = url.searchParams.get("view") === "list"
+       ? await TaskService.getTaskListView(ctx, firmId || ctx.firmId, { assignedOnly })
+       : await TaskService.getAllTasksByFirm(ctx, firmId || ctx.firmId, { assignedOnly });
   } else if (ctx.role === 'team_lead') {
-     const active = await TaskService.getTeamLeadActiveTasks(ctx, ctx.userId);
-     const review = await TaskService.getTeamLeadReviewQueue(ctx, ctx.userId);
-     const assigned = await TaskService.getStaffAssignedTasks(ctx, ctx.userId);
-     const map = new Map();
-     active.forEach((t) => map.set(t.id, t));
-     review.forEach((t) => map.set(t.id, t));
-     assigned.forEach((t) => map.set(t.id, t));
-     tasks = Array.from(map.values());
+     tasks = await TaskService.getTeamLeadTaskUnion(ctx, ctx.userId);
   } else {
      tasks = await TaskService.getStaffAssignedTasks(ctx, ctx.userId);
   }

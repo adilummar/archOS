@@ -14,9 +14,9 @@ export default function ClientRequestsPage() {
   const params = useParams<{ projectId: string }>();
   const projectId = params?.projectId;
 
-  const { fileRequests } = useRequestStore();
-  const { rfis } = useRfiStore();
-  const { portalSession } = useAuthStore();
+  const fileRequests = useRequestStore((s) => s.fileRequests);
+  const rfis = useRfiStore((s) => s.rfis);
+  const portalSession = useAuthStore((s) => s.portalSession);
 
   const [activeTab, setActiveTab] = useState<"files" | "rfis">("files");
   const [isLoading, setIsLoading] = useState(true);

@@ -17,12 +17,12 @@ export const PATCH = withAuth(async (ctx, req, context: any) => {
   const { id } = await context.params;
   const data = await req.json();
 
-  if (data.action === "suspend") {
+  if (data.action === "suspend" || data.action === "deactivate") {
     const res = await UserService.updateUser(ctx, id, { status: "discontinued" });
     return NextResponse.json(res);
   }
   
-  if (data.action === "unsuspend") {
+  if (data.action === "unsuspend" || data.action === "reactivate") {
     const res = await UserService.updateUser(ctx, id, { status: "active" });
     return NextResponse.json(res);
   }
@@ -38,7 +38,18 @@ export const PATCH = withAuth(async (ctx, req, context: any) => {
     return NextResponse.json(res);
   }
 
-  if (data.action === "edit" || data.name || data.phone || data.designation || data.role || data.costRatePerHour !== undefined) {
+  if (
+    data.action === "edit" ||
+    data.action === "credentials" ||
+    data.name !== undefined ||
+    data.email !== undefined ||
+    data.phone !== undefined ||
+    data.designation !== undefined ||
+    data.role !== undefined ||
+    data.costRatePerHour !== undefined ||
+    data.password !== undefined ||
+    data.status !== undefined
+  ) {
     const res = await UserService.updateUser(ctx, id, data);
     return NextResponse.json(res);
   }

@@ -41,7 +41,8 @@ const VARIANT_CONFIG: Record<
 };
 
 export function ToastProvider() {
-  const { toasts, dismiss } = useToastStore();
+  const toasts = useToastStore((s) => s.toasts);
+  const dismiss = useToastStore((s) => s.dismiss);
 
   return (
     <div

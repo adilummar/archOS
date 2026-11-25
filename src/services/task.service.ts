@@ -1,6 +1,12 @@
 import type { AuthContext } from "./auth.service";
+import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
-import { withAuthTx } from "@/lib/db-tx";
+import { withAuthTx, type AuthTx } from "@/lib/db-tx";
+import { isWorkingDay } from "@/lib/working-days";
+import { embedTaskMeta, extractTaskMeta } from "@/lib/task-meta";
+import { hasOpenClientRevisionTx } from "./client-revision.service";
+import { computeSequenceBlocker } from "@/lib/task-sequence";
+import { beginTaskWorkSessionTx, assertNoStaleOrAmbiguousSessionsTx, closeTaskSessionsTx, lockUsersForWorkTx } from "@/lib/work-session-coordinator";
 
 /** Convert "YYYY-MM-DD" strings to a full Date object. Passes through Date objects unchanged. */
 function toDateTime(val: any): Date | undefined {
@@ -10,9 +16,44 @@ function toDateTime(val: any): Date | undefined {
   return new Date(val);
 }
 
+async function validateWorkingDueDate(tx: any, firmId: string, dueDateInput: any) {
+  if (!dueDateInput) return;
+  const dateStr = typeof dueDateInput === "string"
+    ? dueDateInput.slice(0, 10)
+    : (dueDateInput instanceof Date ? dueDateInput.toISOString().slice(0, 10) : String(dueDateInput).slice(0, 10));
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return;
+
+  const [firm, holidays] = await Promise.all([
+    tx.firm.findUnique({
+      where: { id: firmId },
+      select: { workweekDays: true, saturdayPolicy: true, timezone: true }
+    }),
+    tx.firmHoliday.findMany({
+      where: { firmId },
+      select: { date: true, name: true, isRecurring: true }
+    })
+  ]);
+
+  const calendar = {
+    workweekDays: firm?.workweekDays?.length ? firm.workweekDays : [1, 2, 3, 4, 5],
+    saturdayPolicy: firm?.saturdayPolicy || "all_off",
+    timezone: firm?.timezone || "Asia/Kolkata",
+    holidays: holidays.map((h: any) => ({ date: h.date, name: h.name, isRecurring: Boolean(h.isRecurring) })),
+  };
+
+  const status = isWorkingDay(dateStr, calendar);
+  if (!status.isWorking) {
+    throw Object.assign(
+      new Error(`Task completion date cannot fall on a non-working day (${status.reason || 'Non-working day'}). Please select a working day.`),
+      { code: "VALIDATION_ERROR", statusCode: 400 }
+    );
+  }
+}
+
 export async function applySingleStaffAutoAssignment(tx: any, projectId: string, firmId: string) {
   const projectStaff = await tx.projectStaff.findMany({
-    where: { projectId },
+    where: { projectId, status: 'active' },
     include: { user: true }
   });
   const activeStaff = projectStaff.filter((ps: any) => ps.user.role === 'staff' && ps.user.status === 'active' && ps.user.firmId === firmId);
@@ -61,7 +102,7 @@ export async function getTasksByProject(ctx: AuthContext, projectId: string) {
       throw new Error("Project not found");
     }
 
-    return tx.task.findMany({
+    const tasks = await tx.task.findMany({
       where: { projectId, firmId: ctx.firmId, isArchived: false },
       include: {
         assignee: { select: { id: true, name: true, avatarInitials: true, avatarColor: true } },
@@ -72,13 +113,33 @@ export async function getTasksByProject(ctx: AuthContext, projectId: string) {
       },
       orderBy: { createdAt: "desc" },
     });
+
+    return tasks.map((t: any) => {
+      const meta = extractTaskMeta(t.description);
+      return {
+        ...t,
+        cancellationReason: meta.cancellationReason,
+        cancelledAt: meta.cancelledAt,
+        cancelledById: meta.cancelledById,
+        cleanDescription: meta.cleanDescription,
+      };
+    });
   });
 }
 
-export async function getAllTasksByFirm(ctx: AuthContext, firmId: string) {
+export async function getAllTasksByFirm(ctx: AuthContext, firmId: string, options?: { assignedOnly?: boolean }) {
   return withAuthTx(ctx, async (tx) => {
     let where: any = { firmId, isArchived: false };
-    if (ctx.role !== "admin") {
+    const filterAssigned = options?.assignedOnly !== false;
+    if (filterAssigned) {
+      where.assigneeId = { not: null };
+      where.assignee = {
+        is: {
+          status: { not: "discontinued" }
+        }
+      };
+    }
+    if (ctx.role !== "admin" && ctx.role !== "super_admin" && ctx.role !== "accounts") {
       where = {
         ...where,
         OR: [
@@ -94,7 +155,7 @@ export async function getAllTasksByFirm(ctx: AuthContext, firmId: string) {
         ]
       };
     }
-    return tx.task.findMany({
+    const tasks = await tx.task.findMany({
       where,
       include: {
         project: { select: { id: true, name: true, stages: { select: { id: true, name: true, order: true } } } },
@@ -104,6 +165,96 @@ export async function getAllTasksByFirm(ctx: AuthContext, firmId: string) {
         reviewCycles: true,
       },
       orderBy: { createdAt: "desc" },
+    });
+
+    return tasks.map((t: any) => {
+      const meta = extractTaskMeta(t.description);
+      return {
+        ...t,
+        cancellationReason: meta.cancellationReason,
+        cancelledAt: meta.cancelledAt,
+        cancelledById: meta.cancelledById,
+        cleanDescription: meta.cleanDescription,
+      };
+    });
+  });
+}
+
+const LIST_VIEW_ROLES = ["admin", "super_admin", "accounts"];
+
+/** Raw row of the slim list query (see getTaskListView). */
+type TaskListRow = {
+  metaDesc: string | null;
+  subtaskTotal: number;
+  subtaskDone: number;
+  hasReviewCycles: boolean;
+  [column: string]: unknown;
+};
+
+/**
+ * Slim "list view" of the firm task list (perf audit C7). Opt-in via GET /api/v1/tasks?view=list.
+ *
+ * Same rows, same filters and same ordering as getAllTasksByFirm for the admin/accounts roles, but:
+ *  - only scalar columns (no description / project / stage / assignee / subtasks / reviewCycles),
+ *  - null columns are omitted,
+ *  - subtask counts and a review-history flag replace the nested arrays,
+ *  - cancellation metadata is still extracted from the description server-side.
+ * Runs inside withAuthTx, so RLS applies exactly as before. Other roles keep the full shape.
+ */
+export async function getTaskListView(ctx: AuthContext, firmId: string, options?: { assignedOnly?: boolean }) {
+  if (!LIST_VIEW_ROLES.includes(ctx.role)) {
+    throw Object.assign(new Error("List view is not available for this role"), { statusCode: 403 });
+  }
+  const assignedOnly = options?.assignedOnly !== false;
+  return withAuthTx(ctx, async (tx) => {
+    const rows = assignedOnly
+      ? await tx.$queryRaw<TaskListRow[]>`
+          SELECT t.id, t."firmId", t."projectId", t."stageId", t."assigneeId", t."assignerId", t.title, t."order",
+                 t.status, t.priority, t."dueDate", t."startedAt", t."startDate", t."completedAt",
+                 t."approvalStatus", t."approvalNote", t."approvedById", t."isBlocked", t."blockedReason",
+                 t."isAtRisk", t."riskReason", t.tags, t."isArchived", t."archivedAt", t."createdAt", t."updatedAt",
+                 t."revisionCount", t."firstSubmittedAt", t."lastSubmittedAt", t."approvedAt",
+                 CASE WHEN t.description LIKE '%<!--%meta:%' THEN t.description END AS "metaDesc",
+                 COALESCE(st.total, 0)::int AS "subtaskTotal", COALESCE(st.done, 0)::int AS "subtaskDone",
+                 EXISTS (SELECT 1 FROM "TaskReviewCycle" r WHERE r."taskId" = t.id) AS "hasReviewCycles"
+          FROM "Task" t
+          JOIN "User" a ON a.id = t."assigneeId"
+          LEFT JOIN LATERAL (
+            SELECT count(*) AS total, count(*) FILTER (WHERE s.completed) AS done FROM "Subtask" s WHERE s."taskId" = t.id
+          ) st ON true
+          WHERE t."firmId" = ${firmId} AND NOT t."isArchived" AND a.status <> 'discontinued'
+          ORDER BY t."createdAt" DESC`
+      : await tx.$queryRaw<TaskListRow[]>`
+          SELECT t.id, t."firmId", t."projectId", t."stageId", t."assigneeId", t."assignerId", t.title, t."order",
+                 t.status, t.priority, t."dueDate", t."startedAt", t."startDate", t."completedAt",
+                 t."approvalStatus", t."approvalNote", t."approvedById", t."isBlocked", t."blockedReason",
+                 t."isAtRisk", t."riskReason", t.tags, t."isArchived", t."archivedAt", t."createdAt", t."updatedAt",
+                 t."revisionCount", t."firstSubmittedAt", t."lastSubmittedAt", t."approvedAt",
+                 CASE WHEN t.description LIKE '%<!--%meta:%' THEN t.description END AS "metaDesc",
+                 COALESCE(st.total, 0)::int AS "subtaskTotal", COALESCE(st.done, 0)::int AS "subtaskDone",
+                 EXISTS (SELECT 1 FROM "TaskReviewCycle" r WHERE r."taskId" = t.id) AS "hasReviewCycles"
+          FROM "Task" t
+          LEFT JOIN LATERAL (
+            SELECT count(*) AS total, count(*) FILTER (WHERE s.completed) AS done FROM "Subtask" s WHERE s."taskId" = t.id
+          ) st ON true
+          WHERE t."firmId" = ${firmId} AND NOT t."isArchived"
+          ORDER BY t."createdAt" DESC`;
+
+    return rows.map((row) => {
+      const { metaDesc, ...rest } = row;
+      const out: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(rest)) {
+        if (value !== null && value !== undefined) out[key] = value;
+      }
+      // `tags` is a non-null text[] column (the full view always sends it, [] when empty): keep that contract.
+      if (!Array.isArray(out.tags)) out.tags = [];
+      if (metaDesc) {
+        const meta = extractTaskMeta(metaDesc);
+        if (meta.cancellationReason !== undefined) out.cancellationReason = meta.cancellationReason;
+        if (meta.cancelledAt !== undefined) out.cancelledAt = meta.cancelledAt;
+        if (meta.cancelledById !== undefined) out.cancelledById = meta.cancelledById;
+      }
+      return out;
     });
   });
 }
@@ -130,6 +281,60 @@ export async function getTasksByUser(ctx: AuthContext, userId: string, firmId: s
 export async function createTask(ctx: AuthContext, data: any) {
   if (ctx.role === 'staff') throw new Error('Unauthorized: Staff cannot create tasks');
   return withAuthTx(ctx, async (tx) => {
+    data.firmId = ctx.firmId;
+    if (!data.assignerId) data.assignerId = ctx.userId;
+    if (data.dueDate) {
+      await validateWorkingDueDate(tx, ctx.firmId, data.dueDate);
+    }
+    if (data.assigneeId) {
+      const assigneeUser = await tx.user.findFirst({
+        where: { id: data.assigneeId, firmId: ctx.firmId },
+        select: { id: true, status: true },
+      });
+      if (!assigneeUser) {
+        throw new Error("Assignee not found in this firm");
+      }
+      if (assigneeUser.status !== "active") {
+        throw new Error("Cannot assign task to an inactive staff member");
+      }
+      if (data.projectId) {
+        const prj = await tx.project.findFirst({
+          where: { id: data.projectId, firmId: ctx.firmId },
+          select: {
+            status: true,
+            teamLeadId: true,
+            staffMembers: {
+              where: { userId: data.assigneeId, status: "active" },
+              select: { userId: true },
+            },
+          },
+        });
+        if (prj?.status === "cancelled") {
+          throw new Error("Cannot create tasks for a cancelled project");
+        }
+        const isLead = prj?.teamLeadId === data.assigneeId;
+        const isMember = prj && prj.staffMembers.length > 0;
+        if (!isLead && !isMember) {
+          throw new Error("Assignee is not an active member of this project");
+        }
+      }
+    }
+    if (data.stageId) {
+      if (!data.projectId) {
+        throw new Error("Project is required when stage is specified");
+      }
+      const stage = await tx.projectStage.findFirst({
+        where: {
+          id: data.stageId,
+          projectId: data.projectId,
+          isArchived: false,
+        },
+        select: { id: true, projectId: true },
+      });
+      if (!stage) {
+        throw new Error("Invalid stage: The selected stage does not belong to this project or is archived");
+      }
+    }
     const task = await tx.task.create({ data });
     await tx.activityLog.create({
       data: {
@@ -154,13 +359,66 @@ export async function createTask(ctx: AuthContext, data: any) {
 
 export async function updateTask(ctx: AuthContext, taskId: string, data: any, _firmId?: string, _actorId?: string) {
   return withAuthTx(ctx, async (tx) => {
-    const existing = await tx.task.findUnique({ where: { id: taskId } });
+    const existing = await tx.task.findUnique({ 
+      where: { id: taskId },
+      include: {
+        stage: { select: { plannedEndDate: true } },
+        project: { select: { expectedEndDate: true } }
+      }
+    });
     if (!existing) throw new Error('Task not found');
     if (ctx.role === 'staff' && existing.assigneeId !== ctx.userId) throw new Error('Unauthorized');
+    
     // Convert date-only strings (YYYY-MM-DD) to full ISO DateTime for Prisma
     const updateData = { ...data };
-    if (updateData.dueDate && typeof updateData.dueDate === "string" && updateData.dueDate.length === 10) {
-      updateData.dueDate = new Date(updateData.dueDate + "T00:00:00.000Z");
+    if (updateData.dueDate !== undefined) {
+      if (updateData.dueDate && typeof updateData.dueDate === "string" && updateData.dueDate.length === 10) {
+        updateData.dueDate = new Date(updateData.dueDate + "T00:00:00.000Z");
+      }
+      if (updateData.dueDate) {
+        await validateWorkingDueDate(tx, ctx.firmId, updateData.dueDate);
+        const dueStr = (updateData.dueDate instanceof Date)
+          ? updateData.dueDate.toISOString().slice(0, 10)
+          : String(updateData.dueDate).slice(0, 10);
+
+        let atRisk = false;
+        let riskReason: string | null = null;
+        if (existing.stage?.plannedEndDate) {
+          const sEnd = existing.stage.plannedEndDate.toISOString().slice(0, 10);
+          if (dueStr > sEnd) {
+            atRisk = true;
+            riskReason = `Due date exceeds milestone planned end date (${sEnd})`;
+          }
+        }
+        if (!atRisk && existing.project?.expectedEndDate) {
+          const pEnd = existing.project.expectedEndDate.toISOString().slice(0, 10);
+          if (dueStr > pEnd) {
+            atRisk = true;
+            riskReason = `Due date exceeds contractual project handover date (${pEnd})`;
+          }
+        }
+        updateData.isAtRisk = atRisk;
+        updateData.riskReason = riskReason;
+      } else {
+        updateData.isAtRisk = false;
+        updateData.riskReason = null;
+      }
+    }
+    // Assignee changes go through the single shared assignment rules (assignTaskTx): Admin / the project's Team Lead
+    // only, active staff member of the project, no status change. Everything else in this patch is applied below.
+    if (updateData.assigneeId) {
+      if (updateData.assigneeId !== existing.assigneeId) {
+        await assignTaskTx(tx, ctx, taskId, updateData.assigneeId);
+      }
+      delete updateData.assigneeId;
+    }
+    // A completed task with an open post-completion client revision keeps its completed state: the original completion
+    // must not be reversed while the revision is running (close or cancel the revision first).
+    if (existing.status === 'completed' && updateData.status && updateData.status !== 'completed' && await hasOpenClientRevisionTx(tx, taskId)) {
+      throw Object.assign(new Error('Cannot change the status of a completed task while a client revision is open. Close or cancel the revision first.'), { statusCode: 409 });
+    }
+    if (existing.status === 'in_progress' && updateData.status && updateData.status !== 'in_progress') {
+      await closeTaskSessionsTx(tx, ctx, taskId, 'closed', updateData.status);
     }
     const task = await tx.task.update({ where: { id: taskId }, data: updateData });
     await tx.activityLog.create({
@@ -203,11 +461,28 @@ export async function deleteTask(ctx: AuthContext, taskId: string, _firmId?: str
       throw new Error("Cannot hard-delete task with logged time segments; archive it instead.");
     }
 
+    const hasWorkSessions = await tx.taskWorkSession.findFirst({
+      where: { taskId },
+      select: { id: true },
+    });
+    if (hasWorkSessions) {
+      throw new Error("Cannot hard-delete task with recorded work session history; archive it instead.");
+    }
+
     if (existing.reviewCycles.length > 0 || existing.assignmentOverrides.length > 0) {
       throw new Error("Cannot hard-delete task with review or assignment history; archive it instead.");
     }
 
-    if (existing.status !== "future" && existing.status !== "todo") {
+    const hasClientRevisions = await tx.taskClientRevision.findFirst({ where: { taskId }, select: { id: true } });
+    if (hasClientRevisions) {
+      throw new Error("Cannot hard-delete task with client revision history; archive it instead.");
+    }
+
+    if (existing.assigneeId) {
+      throw new Error("Cannot hard-delete an assigned task; cancel or archive it instead.");
+    }
+
+    if (existing.status !== "future" && existing.status !== "todo" && existing.status !== "active") {
       throw new Error("Cannot hard-delete task with active or completed status; archive it instead.");
     }
 
@@ -246,6 +521,33 @@ export async function archiveTask(ctx: AuthContext, taskId: string) {
       return existing;
     }
 
+    // Guard against stale or ambiguous work sessions
+    await assertNoStaleOrAmbiguousSessionsTx(tx, ctx, { taskId });
+
+    if (await hasOpenClientRevisionTx(tx, taskId)) {
+      throw Object.assign(new Error('Cannot archive a task while a client revision is open. Close or cancel the revision first.'), { statusCode: 409 });
+    }
+
+    // Safely close any active timers
+    const now = new Date();
+    await closeTaskSessionsTx(tx, ctx, taskId, 'archived', existing.status, now, { includeRevisions: true });
+    const activeSegments = await tx.taskTimeSegment.findMany({
+      where: { taskId, endTime: null },
+    });
+    for (const seg of activeSegments) {
+      const durationMinutes = Math.floor(
+        (now.getTime() - new Date(seg.startTime).getTime()) / 60000
+      );
+      await tx.taskTimeSegment.update({
+        where: { id: seg.id },
+        data: { endTime: now, durationMinutes, status: "completed" },
+      });
+    }
+    await tx.attendanceSession.updateMany({
+      where: { currentTaskId: taskId },
+      data: { currentTaskId: null },
+    });
+
     const task = await tx.task.update({
       where: { id: taskId },
       data: {
@@ -267,6 +569,103 @@ export async function archiveTask(ctx: AuthContext, taskId: string) {
     });
 
     return task;
+  });
+}
+
+export async function cancelTask(ctx: AuthContext, taskId: string, reason: string) {
+  if (ctx.role !== 'admin' && ctx.role !== 'team_lead') throw new Error('Unauthorized: Staff cannot cancel tasks');
+  if (!reason || reason.trim().length < 10) throw new Error('Cancellation reason must be at least 10 characters');
+
+  return withAuthTx(ctx, async (tx) => {
+    const existing = await tx.task.findFirst({
+      where: { id: taskId, firmId: ctx.firmId },
+      include: {
+        project: { select: { id: true, teamLeadId: true, name: true } },
+      },
+    });
+    if (!existing) throw new Error("Task not found");
+
+    if (ctx.role === "team_lead" && existing.project.teamLeadId !== ctx.userId) {
+      throw new Error("Unauthorized: Only designated Team Lead can cancel tasks in this project");
+    }
+
+    if (existing.status === "cancelled") {
+      throw new Error("Task is already cancelled");
+    }
+
+    if (existing.status === "completed" || existing.status === "approved" || existing.status === "done") {
+      throw new Error("Cannot cancel a completed task; archive it instead.");
+    }
+
+    // Guard against stale or ambiguous work sessions
+    await assertNoStaleOrAmbiguousSessionsTx(tx, ctx, { taskId });
+
+    const trimmedReason = reason.trim();
+    const cancelledAtIso = new Date().toISOString();
+    const now = new Date();
+
+    await closeTaskSessionsTx(tx, ctx, taskId, 'cancelled', 'cancelled', now, { includeRevisions: true });
+
+    // Close any active TaskTimeSegment
+    const activeSegments = await tx.taskTimeSegment.findMany({
+      where: { taskId, endTime: null },
+    });
+    for (const seg of activeSegments) {
+      const durationMinutes = Math.floor(
+        (now.getTime() - new Date(seg.startTime).getTime()) / 60000
+      );
+      await tx.taskTimeSegment.update({
+        where: { id: seg.id },
+        data: { endTime: now, durationMinutes, status: "completed" },
+      });
+    }
+
+    // Reset currentTaskId on active attendance sessions
+    await tx.attendanceSession.updateMany({
+      where: { currentTaskId: taskId },
+      data: { currentTaskId: null },
+    });
+
+    const updatedDesc = embedTaskMeta(existing.description, {
+      cancellationReason: trimmedReason,
+      cancelledAt: cancelledAtIso,
+      cancelledById: ctx.userId,
+    });
+
+    const updatedTask = await tx.task.update({
+      where: { id: taskId },
+      data: {
+        status: "cancelled",
+        description: updatedDesc,
+      },
+      include: {
+        project: { select: { id: true, name: true } },
+        stage: { select: { id: true, name: true } },
+        assignee: { select: { id: true, name: true, avatarInitials: true, avatarColor: true } },
+        subtasks: { orderBy: { createdAt: "asc" } },
+        reviewCycles: true,
+      },
+    });
+
+    await tx.activityLog.create({
+      data: {
+        firmId: ctx.firmId,
+        userId: ctx.userId,
+        projectId: existing.projectId,
+        entity: "task",
+        entityId: taskId,
+        action: "cancelled",
+        description: `Task "${existing.title}" cancelled: ${trimmedReason}`,
+      },
+    });
+
+    return {
+      ...updatedTask,
+      cancellationReason: trimmedReason,
+      cancelledAt: cancelledAtIso,
+      cancelledById: ctx.userId,
+      cleanDescription: extractTaskMeta(updatedDesc).cleanDescription,
+    };
   });
 }
 
@@ -293,73 +692,38 @@ export async function reorderStageTasks(ctx: AuthContext, stageId: string, order
       throw new Error("Invalid task list: one or more tasks do not belong to this stage");
     }
 
-    const tempOffset = 10000;
-    for (let i = 0; i < orderedTaskIds.length; i++) {
-      await tx.task.update({
-        where: { id: orderedTaskIds[i] },
-        data: { order: tempOffset + i },
-      });
-    }
+    // Perf audit C6.3: ONE statement instead of 2n sequential updates (80 tasks = 166 round trips).
+    // The old "temporary +10000 offset" pass is not needed: Task.order has no unique constraint.
+    // Rows are locked in id order so two concurrent reorders cannot deadlock; updatedAt rises with the new order
+    // exactly as the old one-by-one updates made it rise (and is written as UTC wall-clock like Prisma does).
+    const orders = orderedTaskIds.map((_, i) => i + 1);
+    await tx.$executeRaw`
+      WITH locked AS (
+        SELECT id FROM "Task"
+        WHERE id = ANY(${orderedTaskIds}::text[]) AND "stageId" = ${stageId} AND "firmId" = ${ctx.firmId}
+        ORDER BY id FOR UPDATE
+      )
+      UPDATE "Task" t
+      SET "order" = v.ord, "updatedAt" = (clock_timestamp() AT TIME ZONE 'UTC') + (v.ord * interval '1 millisecond')
+      FROM unnest(${orderedTaskIds}::text[], ${orders}::int[]) AS v(id, ord)
+      WHERE t.id = v.id AND t.id IN (SELECT id FROM locked)`;
 
-    const updatedTasks = [];
-    for (let i = 0; i < orderedTaskIds.length; i++) {
-      const updated = await tx.task.update({
-        where: { id: orderedTaskIds[i] },
-        data: { order: i + 1 },
-      });
-      updatedTasks.push(updated);
-    }
-
-    return updatedTasks;
+    // Same objects (scalar columns) and the same order the caller sent, as before.
+    return tx.task.findMany({ where: { id: { in: orderedTaskIds } }, orderBy: { order: "asc" } });
   });
 }
 
-export async function reviewTask(ctx: AuthContext, taskId: string, reviewerId: string, firmId: string, data: any) {
-  return withAuthTx(ctx, async (tx) => {
-    const existing = await tx.task.findUnique({
-      where: { id: taskId },
-      include: { reviewCycles: true }
-    });
-    if (!existing) throw new Error("Task not found");
-    const revisionNumber = existing.reviewCycles.length + 1;
-
-    const cycle = await tx.taskReviewCycle.create({
-      data: {
-        taskId,
-        reviewerId,
-        revisionNumber,
-        remark: data.approvalNote,
-        statusRequested: data.approvalStatus,
-        previousDueDate: existing.dueDate,
-        requestedDueDate: data.newDueDate
-      }
-    });
-
-    const task = await tx.task.update({
-      where: { id: taskId },
-      data: {
-        approvalStatus: data.approvalStatus,
-        approvalNote: data.approvalNote,
-        approvedById: reviewerId,
-        status: data.approvalStatus === "approved" ? "approved" : "in_progress",
-        dueDate: toDateTime(data.newDueDate) || existing.dueDate
-      }
-    });
-
-    await tx.activityLog.create({
-      data: {
-        firmId,
-        userId: reviewerId,
-        projectId: existing.projectId,
-        entity: "task",
-        entityId: taskId,
-        action: data.approvalStatus,
-        description: "Task reviewed: " + data.approvalStatus
-      }
-    });
-
-    return task;
-  });
+/**
+ * LEGACY entry point, kept so older callers still work. It no longer trusts the client: reviewerId/firmId arguments are
+ * ignored (the authenticated context is the reviewer) and the decision goes through the same locked, authorized,
+ * revision-counting functions as the dedicated approve / request-revision endpoints.
+ */
+export async function reviewTask(ctx: AuthContext, taskId: string, _reviewerId: string, _firmId: string, data: { approvalStatus?: string; approvalNote?: string; newDueDate?: Date }) {
+  if (data?.approvalStatus === "approved") return approveTaskSequence(ctx, taskId);
+  if (data?.approvalStatus === "revision_requested") {
+    return requestTaskRevisionSequence(ctx, taskId, data.approvalNote ?? "", data.newDueDate ?? null);
+  }
+  throw Object.assign(new Error("Invalid review decision"), { statusCode: 400 });
 }
 
 export async function assignTaskWithOverride(ctx: AuthContext, data: any) {
@@ -367,6 +731,21 @@ export async function assignTaskWithOverride(ctx: AuthContext, data: any) {
     const task = await tx.task.findUnique({ where: { id: data.taskId }, include: { project: true } });
     if (!task) throw new Error("Task not found");
     if (task.project.teamLeadId !== ctx.userId) throw new Error("Only Team Lead can override assignment");
+
+    // Guard against stale or ambiguous work sessions
+    await assertNoStaleOrAmbiguousSessionsTx(tx, ctx, { taskId: data.taskId });
+
+    // Block override if current assignee has an open work session on this task
+    const openSession = await tx.taskWorkSession.findFirst({
+      where: { taskId: data.taskId, endedAt: null },
+      select: { id: true }
+    });
+    if (openSession) {
+      throw Object.assign(
+        new Error('Cannot override assignment while current assignee has an active work session. Ask them to switch or pause first.'),
+        { statusCode: 409 }
+      );
+    }
 
     await tx.taskAssignmentOverride.create({
       data: {
@@ -438,8 +817,71 @@ export async function getTaskById(ctx: AuthContext, taskId: string) {
       throw Object.assign(new Error("Task not found"), { statusCode: 404 });
     }
 
-    return task;
+    const meta = extractTaskMeta(task.description);
+
+    // Read-only explanation for a locked task: which earlier task is the project waiting on? Computed with the same
+    // ordering as activateNextTask. It changes nothing (no status, activation or assignment) and is only attached for
+    // 'future' tasks, so every other task detail response is identical to before.
+    const sequenceBlocker = task.status === "future" && !task.isArchived ? await loadSequenceBlockerTx(tx, ctx, task) : null;
+    // Early-release marker, only for tasks that can be in that state (todo / in_progress); other responses unchanged.
+    const releasedEarly = task.status === "todo" || task.status === "in_progress" ? await getReleasedEarlyTx(tx, task.id) : undefined;
+
+    return {
+      ...task,
+      cancellationReason: meta.cancellationReason,
+      cancelledAt: meta.cancelledAt,
+      cancelledById: meta.cancelledById,
+      cleanDescription: meta.cleanDescription,
+      ...(task.status === "future" ? { sequenceBlocker } : {}),
+      ...(releasedEarly !== undefined ? { releasedEarly } : {}),
+    };
   });
+}
+
+/** Read-only: the earlier open task a locked task is waiting on (same ordering as activateNextTask). */
+async function loadSequenceBlockerTx(tx: AuthTx, ctx: AuthContext, task: { id: string; projectId: string }) {
+  const projectTasks = await tx.task.findMany({
+    where: { projectId: task.projectId, firmId: ctx.firmId, isArchived: false },
+    orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+    select: {
+      id: true, title: true, status: true, order: true, stageId: true, assigneeId: true,
+      assignee: { select: { name: true } },
+    },
+  });
+  const stages = await tx.projectStage.findMany({
+    where: { projectId: task.projectId, isArchived: false },
+    orderBy: { order: "asc" },
+    select: { id: true, name: true, order: true },
+  });
+  return computeSequenceBlocker(
+    task.id,
+    stages,
+    projectTasks.map(
+      (t: { id: string; title: string; status: string; order: number; stageId: string | null; assigneeId: string | null; assignee: { name: string } | null }) => ({
+        id: t.id,
+        title: t.title,
+        status: t.status,
+        order: t.order,
+        // A task without a stage is not part of the stage sequence; "" never matches a stage id.
+        stageId: t.stageId ?? "",
+        assigneeId: t.assigneeId,
+        assigneeName: t.assignee?.name ?? null,
+      })
+    )
+  );
+}
+
+/**
+ * Read-only: was this task released early (ahead of the sequence) and not locked again since? Derived from the audit
+ * trail (ActivityLog), so no new column is needed. Returns null when it was not released early.
+ */
+async function getReleasedEarlyTx(tx: AuthTx, taskId: string): Promise<{ at: Date; byName: string | null } | null> {
+  const last = await tx.activityLog.findFirst({
+    where: { entity: "task", entityId: taskId, action: { in: [RELEASED_ACTION, RELOCKED_ACTION] } },
+    orderBy: { createdAt: "desc" },
+    select: { action: true, createdAt: true, user: { select: { name: true } } },
+  });
+  return last && last.action === RELEASED_ACTION ? { at: last.createdAt, byName: last.user?.name ?? null } : null;
 }
 
 export async function addSubtask(ctx: AuthContext, data: any) {
@@ -532,8 +974,9 @@ export async function deleteSubtask(ctx: AuthContext, subtaskId: string) {
 
 // ─── SEQUENTIAL WORKFLOW ACTIONS ─────────────────────────────────────────────
 
-export async function getTeamLeadActiveTasks(ctx: AuthContext, teamLeadId: string) {
-  return withAuthTx(ctx, async (tx) => {
+/** Transaction-scoped query body (shared by the single-query wrapper and the one-transaction union below). */
+async function teamLeadActiveTasksTx(tx: AuthTx, teamLeadId: string) {
+  return (async () => {
     const tasks = await tx.task.findMany({
       where: {
         status: { in: ['active', 'todo', 'assigned', 'in_progress', 'revision_requested', 'submitted_for_review', 'review'] },
@@ -554,11 +997,39 @@ export async function getTeamLeadActiveTasks(ctx: AuthContext, teamLeadId: strin
       }
     }
     return Array.from(currentByProject.values());
+  })();
+}
+
+/**
+ * Finished tasks of the projects a team lead leads (for the Tasks page "Done" filter). The active query above returns
+ * only the current task per project, so completed work needs its own query. Newest first, capped for payload size.
+ */
+async function teamLeadDoneTasksTx(tx: AuthTx, teamLeadId: string) {
+  return tx.task.findMany({
+    where: {
+      status: { in: ['completed', 'done', 'approved'] },
+      isArchived: false,
+      assigneeId: { not: null },
+      project: { teamLeadId },
+    },
+    include: {
+      project: { select: { id: true, name: true } },
+      stage: { select: { id: true, name: true } },
+      assignee: { select: { id: true, name: true, avatarInitials: true, avatarColor: true } },
+      subtasks: { orderBy: { createdAt: "asc" } },
+    },
+    orderBy: { updatedAt: 'desc' },
+    take: 300,
   });
 }
 
-export async function getTeamLeadReviewQueue(ctx: AuthContext, teamLeadId: string) {
-  return withAuthTx(ctx, async (tx) => {
+export async function getTeamLeadActiveTasks(ctx: AuthContext, teamLeadId: string) {
+  return withAuthTx(ctx, (tx) => teamLeadActiveTasksTx(tx, teamLeadId));
+}
+
+/** Transaction-scoped query body (shared by the single-query wrapper and the one-transaction union below). */
+async function teamLeadReviewQueueTx(tx: AuthTx, teamLeadId: string) {
+  return (async () => {
     return tx.task.findMany({
       where: {
         status: { in: ['submitted_for_review', 'review'] },
@@ -573,15 +1044,19 @@ export async function getTeamLeadReviewQueue(ctx: AuthContext, teamLeadId: strin
       },
       orderBy: { updatedAt: 'desc' }
     });
-  });
+  })();
 }
 
-export async function getStaffAssignedTasks(ctx: AuthContext, staffId: string) {
-  return withAuthTx(ctx, async (tx) => {
+export async function getTeamLeadReviewQueue(ctx: AuthContext, teamLeadId: string) {
+  return withAuthTx(ctx, (tx) => teamLeadReviewQueueTx(tx, teamLeadId));
+}
+
+/** Transaction-scoped query body (shared by the single-query wrapper and the one-transaction union below). */
+async function staffAssignedTasksTx(tx: AuthTx, staffId: string) {
+  return (async () => {
     return tx.task.findMany({
       where: {
         assigneeId: staffId,
-        status: { in: ['active', 'todo', 'assigned', 'in_progress', 'revision_requested', 'submitted_for_review', 'review'] }
       },
       include: {
         project: { select: { id: true, name: true } },
@@ -590,8 +1065,33 @@ export async function getStaffAssignedTasks(ctx: AuthContext, staffId: string) {
         reviewCycles: { orderBy: { createdAt: 'desc' }, take: 1 },
         subtasks: { orderBy: { createdAt: "asc" } },
       },
-      orderBy: { dueDate: 'asc' }
+      orderBy: { updatedAt: 'desc' }
     });
+  })();
+}
+
+export async function getStaffAssignedTasks(ctx: AuthContext, staffId: string) {
+  return withAuthTx(ctx, (tx) => staffAssignedTasksTx(tx, staffId));
+}
+
+/**
+ * Everything a team lead's "all tasks" view needs, in ONE transaction (perf audit C4).
+ * Previously the route ran three sequential transactions (each BEGIN + role setup + COMMIT).
+ * Same three queries, same precedence (active, then review queue, then assigned - later entries win),
+ * same RLS context; only the transaction boundary changes.
+ */
+export async function getTeamLeadTaskUnion(ctx: AuthContext, teamLeadId: string) {
+  return withAuthTx(ctx, async (tx) => {
+    const active = await teamLeadActiveTasksTx(tx, teamLeadId);
+    const review = await teamLeadReviewQueueTx(tx, teamLeadId);
+    const assigned = await staffAssignedTasksTx(tx, teamLeadId);
+    const done = await teamLeadDoneTasksTx(tx, teamLeadId);
+    const map = new Map<string, unknown>();
+    done.forEach((t) => map.set(t.id, t));
+    active.forEach((t) => map.set(t.id, t));
+    review.forEach((t) => map.set(t.id, t));
+    assigned.forEach((t) => map.set(t.id, t));
+    return Array.from(map.values());
   });
 }
 
@@ -625,7 +1125,7 @@ export async function assignActiveTask(ctx: AuthContext, taskId: string, dueDate
       }
     }
 
-    const projectStaff = task.project.staffMembers.filter((sm: any) => sm.userId !== task.project.teamLeadId);
+    const projectStaff = task.project.staffMembers.filter((sm: any) => sm.userId !== task.project.teamLeadId && sm.status === "active");
     let finalAssigneeId = assigneeId;
     if (projectStaff.length === 1) {
        finalAssigneeId = projectStaff[0].userId;
@@ -635,9 +1135,9 @@ export async function assignActiveTask(ctx: AuthContext, taskId: string, dueDate
        throw new Error('Project has multiple staff. Assignee must be selected.');
     }
 
-    const isMember = projectStaff.some((sm: any) => sm.userId === finalAssigneeId);
+    const isMember = projectStaff.some((sm: any) => sm.userId === finalAssigneeId && sm.status === "active");
     if (!isMember) {
-       throw new Error('Assignee is not a member of this project');
+       throw new Error('Assignee is not an active member of this project');
     }
 
     const assigneeUser = await tx.user.findUnique({ where: { id: finalAssigneeId } });
@@ -665,7 +1165,8 @@ export async function assignActiveTask(ctx: AuthContext, taskId: string, dueDate
         entity: 'task',
         entityId: taskId,
         action: 'assigned',
-        description: 'Task was assigned to staff'
+        description: 'Task was assigned to staff',
+        metadata: { fromStatus: task.status, toStatus: 'assigned', assigneeId: finalAssigneeId }
       }
     });
 
@@ -673,48 +1174,275 @@ export async function assignActiveTask(ctx: AuthContext, taskId: string, dueDate
   });
 }
 
-/**
- * Internal: starts a task inside an EXISTING transaction.
- * Used by checkIn (attendance) and the public startTask endpoint.
- * Startable states: assigned | active | revision_requested
- * 'in_progress' is a no-op (idempotent).
- */
-export async function startTaskTx(tx: any, ctx: AuthContext, taskId: string) {
-  const task = await tx.task.findUnique({ where: { id: taskId } });
-  if (!task) throw new Error('Task not found');
-  if (task.firmId !== ctx.firmId) throw new Error('Task does not belong to this firm');
-  if (task.assigneeId !== ctx.userId && ctx.role !== 'admin') {
-    throw new Error('Unauthorized: task is not assigned to you');
-  }
-  if (task.status === 'in_progress') {
-    return task; // idempotent
-  }
-  if (!['assigned', 'active', 'revision_requested'].includes(task.status)) {
-    throw new Error(`Task cannot be started from state: ${task.status}`);
-  }
+// ─── FLEXIBLE (CROSS-MILESTONE) ASSIGNMENT ───────────────────────────────────
+// Assignment is independent of the milestone sequence: it sets WHO owns a task and nothing else. It never changes
+// status, startedAt, dueDate, priority, stage or order, never activates a milestone and never starts a task.
+// (The sequential flow - activateNextTask / applySingleStaffAutoAssignment / assignActiveTask - is unchanged; a
+// pre-assigned 'future' task keeps its assignee when the sequence later activates it.)
+const ASSIGN_BLOCKED_STATUSES = ['completed', 'done', 'approved', 'cancelled'];
+export const MAX_BULK_ASSIGN = 200;
 
-  const now = new Date();
-  const updatedTask = await tx.task.update({
-    where: { id: taskId },
-    data: {
-      status: 'in_progress',
-      startedAt: task.startedAt ?? now,
-    }
+/** Assigns / reassigns ONE task inside an existing transaction. Returns whether the assignee actually changed. */
+export async function assignTaskTx(tx: AuthTx, ctx: AuthContext, taskId: string, assigneeId: string) {
+  if (ctx.role !== 'admin' && ctx.role !== 'team_lead') {
+    throw Object.assign(new Error('Unauthorized: only Admin and Team Lead can assign tasks'), { statusCode: 403 });
+  }
+  if (typeof assigneeId !== 'string' || !assigneeId.trim()) {
+    throw Object.assign(new Error('Assignee is required'), { statusCode: 422 });
+  }
+  const task = await tx.task.findFirst({
+    where: { id: taskId, firmId: ctx.firmId },
+    include: { project: { select: { id: true, status: true, teamLeadId: true } } },
   });
+  if (!task) throw Object.assign(new Error('Task not found'), { statusCode: 404 });
+  if (ctx.role === 'team_lead' && task.project.teamLeadId !== ctx.userId) {
+    throw Object.assign(new Error('Unauthorized: you do not lead this project'), { statusCode: 403 });
+  }
+  if (task.isArchived) throw Object.assign(new Error('Archived tasks cannot be assigned'), { statusCode: 422 });
+  if (ASSIGN_BLOCKED_STATUSES.includes(task.status)) {
+    throw Object.assign(new Error(`Tasks that are ${task.status} cannot be assigned`), { statusCode: 422 });
+  }
+  if (task.project.status === 'cancelled') {
+    throw Object.assign(new Error('Tasks of a cancelled project cannot be assigned'), { statusCode: 422 });
+  }
 
+  const assignee = await tx.user.findFirst({
+    where: { id: assigneeId, firmId: ctx.firmId },
+    select: { id: true, name: true, role: true, status: true },
+  });
+  if (!assignee) throw Object.assign(new Error('Assignee not found in this firm'), { statusCode: 404 });
+  if (assignee.status !== 'active') throw Object.assign(new Error('Assignee must be an active user'), { statusCode: 422 });
+  if (assignee.role !== 'staff') throw Object.assign(new Error('Assignee must be a staff member'), { statusCode: 422 });
+  const membership = await tx.projectStaff.findFirst({
+    where: { projectId: task.projectId, userId: assigneeId, status: 'active' },
+    select: { userId: true },
+  });
+  if (!membership) throw Object.assign(new Error('Assignee is not an active member of this project'), { statusCode: 422 });
+
+  if (task.assigneeId === assigneeId) return { task, changed: false };
+
+  if (task.assigneeId) {
+    // Guard against stale or ambiguous work sessions
+    await assertNoStaleOrAmbiguousSessionsTx(tx, ctx, { taskId });
+
+    // Do not pull a task away from someone whose work timer is still running on it.
+    const openSession = await tx.taskWorkSession.findFirst({
+      where: { taskId, endedAt: null },
+      select: { id: true },
+    });
+    const openTimer = await tx.taskTimeSegment.findFirst({
+      where: { taskId, endTime: null, status: 'active' },
+      select: { id: true },
+    });
+    if (openSession || openTimer) {
+      throw Object.assign(
+        new Error('Cannot reassign while the current assignee has an open work timer on this task. Ask them to switch task or pause first.'),
+        { statusCode: 409 }
+      );
+    }
+  }
+
+  const previous = task.assigneeId
+    ? await tx.user.findUnique({ where: { id: task.assigneeId }, select: { name: true } })
+    : null;
+  // The previous assignee's work period ends here (status and startedAt stay); the new assignee starts / resumes explicitly.
+  if (task.assigneeId) await closeTaskSessionsTx(tx, ctx, taskId, 'reassigned', task.status);
+
+  const updated = await tx.task.update({
+    where: { id: taskId },
+    data: { assigneeId, assignerId: ctx.userId },
+    include: { assignee: { select: { id: true, name: true, avatarInitials: true, avatarColor: true } } },
+  });
   await tx.activityLog.create({
     data: {
-      firmId: task.firmId,
+      firmId: ctx.firmId,
       userId: ctx.userId,
       projectId: task.projectId,
       entity: 'task',
       entityId: taskId,
-      action: 'started',
-      description: 'Task started by staff'
-    }
+      action: previous ? 'reassigned' : 'assigned',
+      description: previous
+        ? `Task reassigned from ${previous.name} to ${assignee.name}`
+        : `Task assigned to ${assignee.name}`,
+      metadata: { fromStatus: task.status, toStatus: task.status, previousAssigneeId: task.assigneeId, assigneeId },
+    },
   });
+  return { task: updated, changed: true };
+}
 
-  return updatedTask;
+export async function assignTask(ctx: AuthContext, taskId: string, assigneeId: string) {
+  return withAuthTx(ctx, async (tx) => (await assignTaskTx(tx, ctx, taskId, assigneeId)).task);
+}
+
+/** Assigns many tasks of ONE project (any milestones, any order) to one staff member, all-or-nothing. */
+export async function assignTasksBulk(ctx: AuthContext, projectId: string, taskIds: string[], assigneeId: string) {
+  if (!Array.isArray(taskIds) || taskIds.length === 0 || taskIds.some((id) => typeof id !== 'string' || !id.trim())) {
+    throw Object.assign(new Error('At least one task is required'), { statusCode: 422 });
+  }
+  const ids = Array.from(new Set(taskIds));
+  if (ids.length > MAX_BULK_ASSIGN) {
+    throw Object.assign(new Error(`At most ${MAX_BULK_ASSIGN} tasks can be assigned at once`), { statusCode: 422 });
+  }
+  return withAuthTx(ctx, async (tx) => {
+    const inProject = await tx.task.count({ where: { id: { in: ids }, projectId, firmId: ctx.firmId } });
+    if (inProject !== ids.length) {
+      throw Object.assign(new Error('One or more tasks were not found in this project'), { statusCode: 404 });
+    }
+    let assigned = 0;
+    let unchanged = 0;
+    for (const id of ids) {
+      const { changed } = await assignTaskTx(tx, ctx, id, assigneeId);
+      if (changed) assigned++; else unchanged++;
+    }
+    return { assigned, unchanged, total: ids.length };
+  });
+}
+
+// ─── CONTROLLED EARLY RELEASE ─────────────────────────────────────────────────
+// Concepts: ASSIGNED (someone is responsible) is not RELEASED (the task may be started now) is not IN PROGRESS (the
+// assignee explicitly started it). "Released" is represented by the existing status model: 'future' is locked, 'todo'
+// is ready-to-start (the same state tasks created by "Add Task" have), and every start gate already accepts 'todo'.
+// Releasing therefore changes ONE task's status future -> todo and nothing else: no milestone is activated, no other
+// task is unlocked, nothing is started and no work session is created. The assignee still has to click Start Task.
+// The audit trail is the ActivityLog ('released' / 'relocked'); no schema change.
+export const RELEASED_ACTION = 'released';
+export const RELOCKED_ACTION = 'relocked';
+
+/** Authorizes and locks the task row for a release / lock-again decision (Admin, or the project's own Team Lead). */
+async function lockTaskForRelease(tx: AuthTx, ctx: AuthContext, taskId: string) {
+  if (ctx.role !== 'admin' && ctx.role !== 'team_lead') {
+    throw httpError('Unauthorized: only Admin and the project Team Lead can release or lock tasks', 403);
+  }
+  // Serialize concurrent decisions on the same task: the second request waits, then sees the committed state.
+  await tx.$queryRaw`SELECT id FROM "Task" WHERE id = ${taskId} FOR UPDATE`;
+  const task = await tx.task.findFirst({
+    where: { id: taskId, firmId: ctx.firmId },
+    include: { project: { select: { id: true, status: true, teamLeadId: true } } },
+  });
+  if (!task) throw httpError('Task not found', 404);
+  if (ctx.role === 'team_lead' && task.project.teamLeadId !== ctx.userId) {
+    throw httpError('Unauthorized: you do not lead this project', 403);
+  }
+  if (task.isArchived) throw httpError('Archived tasks cannot be released or locked', 422);
+  if (task.project.status === 'cancelled') throw httpError('Tasks of a cancelled project cannot be released or locked', 422);
+  return task;
+}
+
+/** Releases ONE locked task for work ahead of the sequence. Returns the updated task. */
+export async function releaseTaskTx(tx: AuthTx, ctx: AuthContext, taskId: string) {
+  const task = await lockTaskForRelease(tx, ctx, taskId);
+
+  if (task.status !== 'future') {
+    if (['todo', 'assigned', 'active'].includes(task.status)) {
+      throw httpError('This task is already available to start', 409);
+    }
+    throw httpError(`Only locked tasks can be released (this task is ${task.status})`, 422);
+  }
+  if (!task.assigneeId) throw httpError('Assign a staff member before releasing the task', 422);
+
+  // The responsible person must still be an active staff member of this project (same rules as assignment).
+  const assignee = await tx.user.findFirst({
+    where: { id: task.assigneeId, firmId: ctx.firmId },
+    select: { id: true, name: true, role: true, status: true },
+  });
+  if (!assignee || assignee.status !== 'active' || assignee.role !== 'staff') {
+    throw httpError('The assignee must be an active staff member. Reassign the task before releasing it', 422);
+  }
+  const membership = await tx.projectStaff.findFirst({
+    where: { projectId: task.projectId, userId: task.assigneeId, status: 'active' },
+    select: { userId: true },
+  });
+  if (!membership) throw httpError('The assignee is not an active member of this project. Reassign the task before releasing it', 422);
+
+  const blocker = await loadSequenceBlockerTx(tx, ctx, task);
+
+  // Status-guarded write: if anything changed the task since the lock, exactly zero rows match and we refuse.
+  const res = await tx.task.updateMany({ where: { id: taskId, firmId: ctx.firmId, status: 'future' }, data: { status: 'todo' } });
+  if (res.count !== 1) throw httpError('The task changed while it was being released. Please refresh and try again', 409);
+
+  await tx.activityLog.create({
+    data: {
+      firmId: ctx.firmId,
+      userId: ctx.userId,
+      projectId: task.projectId,
+      entity: 'task',
+      entityId: taskId,
+      action: RELEASED_ACTION,
+      description: `Task released for work ahead of the sequence${blocker ? ` (${blocker.tasksAhead} earlier open task${blocker.tasksAhead === 1 ? '' : 's'})` : ''}`,
+      metadata: {
+        fromStatus: 'future', toStatus: 'todo', assigneeId: task.assigneeId, actorRole: ctx.role,
+        tasksAhead: blocker?.tasksAhead ?? 0, blockedByTaskId: blocker?.currentTaskId ?? null,
+      },
+    },
+  });
+  return tx.task.findUnique({
+    where: { id: taskId },
+    include: { assignee: { select: { id: true, name: true, avatarInitials: true, avatarColor: true } } },
+  });
+}
+
+export async function releaseTask(ctx: AuthContext, taskId: string) {
+  return withAuthTx(ctx, async (tx) => releaseTaskTx(tx, ctx, taskId));
+}
+
+/**
+ * Locks a released task again. Only while it is still exactly as it was released: status 'todo', never started, no work
+ * session or time segment, and its latest release/lock event is a release. A task that was simply created as 'todo'
+ * (Add Task) was never released, so it cannot be locked here.
+ */
+export async function relockTaskTx(tx: AuthTx, ctx: AuthContext, taskId: string) {
+  const task = await lockTaskForRelease(tx, ctx, taskId);
+
+  if (task.status !== 'todo') throw httpError('Only a released task that has not been started can be locked again', 409);
+  if (task.startedAt) throw httpError('This task has already been started and cannot be locked again', 409);
+  const sessions = await tx.taskWorkSession.count({ where: { taskId } });
+  const segments = await tx.taskTimeSegment.count({ where: { taskId } });
+  if (sessions > 0 || segments > 0) throw httpError('Work has been recorded on this task, so it cannot be locked again', 409);
+  if (!(await getReleasedEarlyTx(tx, taskId))) throw httpError('This task was not released early, so it cannot be locked again', 422);
+
+  const res = await tx.task.updateMany({ where: { id: taskId, firmId: ctx.firmId, status: 'todo', startedAt: null }, data: { status: 'future' } });
+  if (res.count !== 1) throw httpError('The task changed while it was being locked. Please refresh and try again', 409);
+
+  await tx.activityLog.create({
+    data: {
+      firmId: ctx.firmId,
+      userId: ctx.userId,
+      projectId: task.projectId,
+      entity: 'task',
+      entityId: taskId,
+      action: RELOCKED_ACTION,
+      description: 'Task locked again until it is next in the sequence',
+      metadata: { fromStatus: 'todo', toStatus: 'future', actorRole: ctx.role },
+    },
+  });
+  return tx.task.findUnique({
+    where: { id: taskId },
+    include: { assignee: { select: { id: true, name: true, avatarInitials: true, avatarColor: true } } },
+  });
+}
+
+export async function relockTask(ctx: AuthContext, taskId: string) {
+  return withAuthTx(ctx, async (tx) => relockTaskTx(tx, ctx, taskId));
+}
+
+// ─── WORK SESSIONS (server-authoritative active-work time) ────────────────────
+// A work session is opened by the explicit Start / Resume action and closed by submit-for-review (or cancel,
+// archive, reassignment, or a manual status change away from in_progress). Duration is derived from the two
+// persisted timestamps; nothing depends on a browser timer or an open tab. A partial unique index guarantees at
+// most one OPEN session per task and user, so duplicate / concurrent starts cannot create two sessions.
+
+export type { WorkSessionEvent } from "@/lib/work-session-coordinator";
+
+/**
+ * Internal: starts a task inside an EXISTING transaction.
+ * Used by the public startTask endpoint (attendance check-in uses beginWorkSessionTx directly).
+ * Startable states: todo | assigned | active | revision_requested (same set as attendance check-in).
+ * 'in_progress' never changes the status: it only makes sure the assignee has an open work session (resume after a
+ * reassignment); with an open session it is a no-op (idempotent).
+ */
+export async function startTaskTx(tx: any, ctx: AuthContext, taskId: string) {
+  const coordResult = await beginTaskWorkSessionTx(tx, ctx, taskId, { autoSwitch: true });
+  return coordResult.task;
 }
 
 /** Public endpoint wrapper: starts a task in its own transaction. */
@@ -722,8 +1450,80 @@ export async function startTask(ctx: AuthContext, taskId: string) {
   return withAuthTx(ctx, async (tx) => startTaskTx(tx, ctx, taskId));
 }
 
+/** Pauses the active timer on a task (closes active work session with reason 'paused'). */
+export async function pauseTaskTx(tx: AuthTx, ctx: AuthContext, taskId: string) {
+  const task = await tx.task.findUnique({ where: { id: taskId } });
+  if (!task) throw httpError('Task not found', 404);
+  if (task.assigneeId !== ctx.userId && ctx.role !== 'admin') {
+    throw httpError('Unauthorized: task is not assigned to you', 403);
+  }
+  const now = new Date();
+  const openSegments = await tx.taskTimeSegment.findMany({
+    where: { taskId, endTime: null, session: { userId: ctx.userId } },
+  });
+  for (const seg of openSegments) {
+    const durationMinutes = Math.floor((now.getTime() - new Date(seg.startTime).getTime()) / 60000);
+    await tx.taskTimeSegment.update({
+      where: { id: seg.id },
+      data: { endTime: now, durationMinutes, status: 'completed' },
+    });
+  }
+  await closeTaskSessionsTx(tx, ctx, taskId, 'paused', task.status, now);
+  return { success: true, taskId, status: task.status };
+}
+
+export async function pauseTask(ctx: AuthContext, taskId: string) {
+  return withAuthTx(ctx, async (tx) => pauseTaskTx(tx, ctx, taskId));
+}
+
+// ─── REVIEW WORKFLOW: submit → (approve | request rework) ────────────────────
+// Approval is an OUTCOME, not a persisted status: it moves the task to the existing final `completed` status and
+// activates the next task (existing sequential rules). Revisions are counted ONLY from explicit rework requests
+// (Task.revisionCount + one TaskRevision row each). Resubmission and approval never change the count.
+
+function httpError(message: string, statusCode: number) {
+  return Object.assign(new Error(message), { statusCode });
+}
+
+/** Reviewer eligibility: firm admin, or the project's team lead. Same rule as before; no new reviewers are introduced. */
+function canReviewTask(ctx: AuthContext, task: { project: { teamLeadId: string | null } }) {
+  return ctx.role === 'admin' || ctx.role === 'super_admin' || task.project.teamLeadId === ctx.userId;
+}
+
+/** Locks the task row and returns it with the project; every review decision starts here so decisions serialize. */
+async function lockTaskForReviewDecision(tx: AuthTx, ctx: AuthContext, taskId: string) {
+  await tx.$queryRaw`SELECT id FROM "Task" WHERE id = ${taskId} FOR UPDATE`;
+  const task = await tx.task.findFirst({ where: { id: taskId, firmId: ctx.firmId }, include: { project: true } });
+  if (!task) throw httpError('Task not found', 404);
+  if (!canReviewTask(ctx, task)) throw httpError('Unauthorized: you are not a reviewer for this task', 403);
+  // A reviewer cannot decide their own submission. Admins keep the existing exception so a solo firm is not blocked.
+  if (task.assigneeId === ctx.userId && ctx.role !== 'admin' && ctx.role !== 'super_admin') {
+    throw httpError('Unauthorized: you cannot review your own submission', 403);
+  }
+  if (task.status !== 'submitted_for_review' && task.status !== 'review') {
+    throw httpError('Task is not awaiting review (a decision may already have been made)', 409);
+  }
+  return task;
+}
+
+/** Closes the review cycle of the latest rework request that was resubmitted and is still undecided. */
+async function decideOpenRevisionTx(tx: AuthTx, taskId: string, outcome: 'approved' | 'revision_requested', ctx: AuthContext, now: Date) {
+  const open = await tx.taskRevision.findFirst({
+    where: { taskId, outcome: 'pending', resubmittedAt: { not: null } },
+    orderBy: { revisionNumber: 'desc' },
+    select: { id: true },
+  });
+  if (open) {
+    await tx.taskRevision.update({ where: { id: open.id }, data: { outcome, decidedAt: now, decidedById: ctx.userId } });
+  }
+}
+
 export async function submitTaskForReview(ctx: AuthContext, taskId: string) {
   return withAuthTx(ctx, async (tx) => {
+    // Lock order: user work lock (L0) before the task row (same order as start / cancel).
+    const preSubmit = await tx.task.findUnique({ where: { id: taskId }, select: { assigneeId: true } });
+    await lockUsersForWorkTx(tx, [preSubmit?.assigneeId ?? ctx.userId]);
+    await tx.$queryRaw`SELECT id FROM "Task" WHERE id = ${taskId} FOR UPDATE`;
     const task = await tx.task.findUnique({ where: { id: taskId } });
     if (!task) throw new Error('Task not found');
     if (task.assigneeId !== ctx.userId && ctx.role !== 'admin') {
@@ -732,11 +1532,20 @@ export async function submitTaskForReview(ctx: AuthContext, taskId: string) {
     if (!['active', 'todo', 'assigned', 'in_progress', 'revision_requested', 'submitted_for_review', 'review'].includes(task.status)) {
       throw new Error('Task cannot be submitted from current state');
     }
+    // Repeated submit requests are a no-op (no duplicate event, no second status change).
+    if (task.status === 'submitted_for_review' || task.status === 'review') return task;
 
     const now = new Date();
+    // A resubmission answers the latest rework request that has not been resubmitted yet. The task is normally
+    // 'in_progress' again by then (staff resumed work), so this is detected from the revision record, not the status.
+    const openRevision = await tx.taskRevision.findFirst({
+      where: { taskId, outcome: 'pending', resubmittedAt: null },
+      orderBy: { revisionNumber: 'desc' },
+      select: { id: true },
+    });
+    const isResubmission = !!openRevision;
 
     // ── Close any open TaskTimeSegment for this task by this staff ────────────
-    // Find open segments for this taskId belonging to this user's sessions
     const openSegments = await tx.taskTimeSegment.findMany({
       where: {
         taskId,
@@ -753,12 +1562,24 @@ export async function submitTaskForReview(ctx: AuthContext, taskId: string) {
         data: { endTime: now, durationMinutes }
       });
     }
-    // ──────────────────────────────────────────────────────────────────────────
 
+    // Stop active work: persist the end timestamp and duration of every open work session.
+    const ended = await closeTaskSessionsTx(tx, ctx, taskId, 'submitted', 'submitted_for_review', now);
+
+    // The first submission time is never overwritten by a resubmission.
     const updatedTask = await tx.task.update({
       where: { id: taskId },
-      data: { status: 'submitted_for_review' }
+      data: {
+        status: 'submitted_for_review',
+        firstSubmittedAt: task.firstSubmittedAt ?? now,
+        lastSubmittedAt: now,
+      }
     });
+
+    if (openRevision) {
+      // Stamp the revision cycle being answered. Never touches older cycles.
+      await tx.taskRevision.update({ where: { id: openRevision.id }, data: { resubmittedAt: now } });
+    }
 
     await tx.activityLog.create({
       data: {
@@ -767,8 +1588,12 @@ export async function submitTaskForReview(ctx: AuthContext, taskId: string) {
         projectId: task.projectId,
         entity: 'task',
         entityId: taskId,
-        action: 'submitted_for_review',
-        description: 'Task submitted for review'
+        action: isResubmission ? 'resubmitted_for_review' : 'submitted_for_review',
+        description: isResubmission ? 'Task resubmitted for review after rework' : 'Task submitted for review',
+        metadata: {
+          fromStatus: task.status, toStatus: 'submitted_for_review', actorRole: ctx.role,
+          revisionCount: task.revisionCount, sessionIds: ended.closedIds, sessionSeconds: ended.closedSeconds,
+        }
       }
     });
 
@@ -777,29 +1602,32 @@ export async function submitTaskForReview(ctx: AuthContext, taskId: string) {
 }
 
 export async function requestTaskRevisionSequence(ctx: AuthContext, taskId: string, remark: string, newDueDate?: Date | null) {
-  return withAuthTx(ctx, async (tx) => {
-    const task = await tx.task.findUnique({ where: { id: taskId }, include: { reviewCycles: true, project: true } });
-    if (!task) throw new Error('Task not found');
-    if (!remark || remark.trim() === '') throw new Error('Remark is required for revision');
-    if (task.project.teamLeadId !== ctx.userId && ctx.role !== 'admin') {
-      throw new Error('Unauthorized');
-    }
-    if (task.status !== 'submitted_for_review') {
-      throw new Error('Task is not in review');
-    }
-    if (newDueDate && Number.isNaN(newDueDate.getTime())) {
-      throw new Error('Invalid due date');
-    }
+  const feedback = typeof remark === 'string' ? remark.trim() : '';
+  if (!feedback) throw httpError('Feedback is required to request rework', 400);
+  if (newDueDate && Number.isNaN(newDueDate.getTime())) throw httpError('Invalid due date', 400);
 
-    const revisionNumber = task.reviewCycles.length + 1;
+  return withAuthTx(ctx, async (tx) => {
+    const task = await lockTaskForReviewDecision(tx, ctx, taskId);
+    const now = new Date();
+    const revisionNumber = task.revisionCount + 1;
     const parsedNewDue = newDueDate ? toDateTime(newDueDate) : undefined;
+
+    // The previous cycle (if the submission answered one) ends with this decision.
+    await decideOpenRevisionTx(tx, taskId, 'revision_requested', ctx, now);
+
+    await tx.taskRevision.create({
+      data: {
+        firmId: task.firmId, taskId, revisionNumber, reviewerId: ctx.userId, assigneeId: task.assigneeId,
+        reason: 'Rework requested', feedback, requestedAt: now, outcome: 'pending',
+      },
+    });
 
     await tx.taskReviewCycle.create({
       data: {
         taskId,
         reviewerId: ctx.userId,
         revisionNumber,
-        remark,
+        remark: feedback,
         statusRequested: 'revision_requested',
         previousDueDate: task.dueDate,
         requestedDueDate: parsedNewDue ?? null
@@ -810,9 +1638,10 @@ export async function requestTaskRevisionSequence(ctx: AuthContext, taskId: stri
       where: { id: taskId },
       data: {
         status: 'revision_requested',
+        revisionCount: revisionNumber,
         ...(parsedNewDue ? { dueDate: parsedNewDue } : {}),
         approvalStatus: 'revision_requested',
-        approvalNote: remark,
+        approvalNote: feedback,
         approvedById: ctx.userId
       }
     });
@@ -825,7 +1654,11 @@ export async function requestTaskRevisionSequence(ctx: AuthContext, taskId: stri
         entity: 'task',
         entityId: taskId,
         action: 'revision_requested',
-        description: 'Revision requested for task'
+        description: `Rework requested (revision ${revisionNumber})`,
+        metadata: {
+          fromStatus: task.status, toStatus: 'revision_requested', actorRole: ctx.role,
+          revisionNumber, feedback, assigneeId: task.assigneeId,
+        }
       }
     });
 
@@ -835,22 +1668,16 @@ export async function requestTaskRevisionSequence(ctx: AuthContext, taskId: stri
 
 export async function approveTaskSequence(ctx: AuthContext, taskId: string) {
   return withAuthTx(ctx, async (tx) => {
-    const task = await tx.task.findUnique({ where: { id: taskId }, include: { reviewCycles: true, project: true } });
-    if (!task) throw new Error('Task not found');
-    if (task.project.teamLeadId !== ctx.userId && ctx.role !== 'admin') {
-      throw new Error('Unauthorized');
-    }
-    if (task.status !== 'submitted_for_review') {
-      throw new Error('Task is not in review');
-    }
+    const task = await lockTaskForReviewDecision(tx, ctx, taskId);
+    const now = new Date();
 
-    const revisionNumber = task.reviewCycles.length + 1;
+    await decideOpenRevisionTx(tx, taskId, 'approved', ctx, now);
 
     await tx.taskReviewCycle.create({
       data: {
         taskId,
         reviewerId: ctx.userId,
-        revisionNumber,
+        revisionNumber: task.revisionCount, // approval never increments the revision count
         remark: 'Approved',
         statusRequested: 'approved',
         previousDueDate: task.dueDate,
@@ -862,7 +1689,8 @@ export async function approveTaskSequence(ctx: AuthContext, taskId: string) {
       where: { id: taskId },
       data: {
         status: 'completed',
-        completedAt: new Date(),
+        completedAt: now,
+        approvedAt: now,
         approvalStatus: 'approved',
         approvalNote: 'Approved',
         approvedById: ctx.userId
@@ -877,7 +1705,8 @@ export async function approveTaskSequence(ctx: AuthContext, taskId: string) {
         entity: 'task',
         entityId: taskId,
         action: 'approved',
-        description: 'Task approved and completed'
+        description: 'Task approved and completed',
+        metadata: { fromStatus: task.status, toStatus: 'completed', actorRole: ctx.role, revisionCount: task.revisionCount }
       }
     });
 
@@ -905,7 +1734,7 @@ async function activateNextTask(ctx: AuthContext, tx: any, projectId: string) {
   for (const stage of stages) {
     let stageAllCompleted = true;
     for (const task of stage.tasks) {
-      if (task.status !== 'completed') {
+      if (task.status !== 'completed' && task.status !== 'cancelled') {
         stageAllCompleted = false;
         if (!nextTaskToActivate) {
           nextTaskToActivate = task;
@@ -942,3 +1771,258 @@ async function activateNextTask(ctx: AuthContext, tx: any, projectId: string) {
 
 
 
+
+
+// ─── TASK HISTORY & WORK-TIME SUMMARY ────────────────────────────────────────
+
+/**
+ * Chronological task history (existing ActivityLog) + work sessions + a timing summary.
+ * Authorized: Admin, the project's Team Lead (or a lead who is a project member), the assignee. Tenant scoped.
+ * Historical tasks are returned as they are: no start time or session is ever invented for them.
+ */
+export async function getTaskHistory(ctx: AuthContext, taskId: string) {
+  return withAuthTx(ctx, async (tx) => {
+    const task = await tx.task.findFirst({
+      where: { id: taskId, firmId: ctx.firmId },
+      include: { project: { select: { teamLeadId: true, staffMembers: { select: { userId: true } } } } },
+    });
+    const isAdmin = ctx.role === 'admin' || ctx.role === 'super_admin' || ctx.role === 'accounts';
+    const isLead = ctx.role === 'team_lead' && !!task &&
+      (task.project.teamLeadId === ctx.userId || task.project.staffMembers.some((m: { userId: string }) => m.userId === ctx.userId));
+    const isAssignee = ctx.role === 'staff' && !!task && task.assigneeId === ctx.userId;
+    // Staff assigned to a post-completion CLIENT REVISION of this task (but not its original assignee) may open it, and
+    // see only the client-revision events of the revisions they are/were assigned to (never the original task's history).
+    const myRevisionIds = ctx.role === 'staff' && !!task
+      ? (await tx.taskClientRevision.findMany({
+          where: { firmId: ctx.firmId, taskId, OR: [{ assigneeId: ctx.userId }, { events: { some: { assigneeId: ctx.userId } } }] },
+          select: { id: true },
+        })).map((r) => r.id)
+      : [];
+    const revisionOnlyViewer = !isAssignee && myRevisionIds.length > 0;
+    if (!task || (!isAdmin && !isLead && !isAssignee && !revisionOnlyViewer)) {
+      throw Object.assign(new Error('Task not found'), { statusCode: 404 });
+    }
+
+    const [allLogs, sessions, revisionRowsAll] = await Promise.all([
+      tx.activityLog.findMany({ where: { firmId: ctx.firmId, entity: 'task', entityId: taskId }, orderBy: { createdAt: 'asc' } }),
+      // ORIGINAL task work only: revision work sessions (clientRevisionId set) are reported by the client-revision API, never merged here.
+      revisionOnlyViewer ? Promise.resolve([]) : tx.taskWorkSession.findMany({ where: { firmId: ctx.firmId, taskId, clientRevisionId: null }, orderBy: { startedAt: 'asc' } }),
+      revisionOnlyViewer ? Promise.resolve([]) : tx.taskRevision.findMany({ where: { firmId: ctx.firmId, taskId }, orderBy: { revisionNumber: 'asc' } }),
+    ]);
+    const revisionRows = revisionRowsAll;
+    // Client-revision events are visible to admins/leads; to staff only for the revisions they were assigned to.
+    const seesAllRevisions = isAdmin || isLead;
+    const logs = allLogs.filter((l) => {
+      if (!l.action.startsWith('client_revision_')) return !revisionOnlyViewer;
+      if (seesAllRevisions) return true;
+      const rid = (l.metadata as { clientRevisionId?: string } | null)?.clientRevisionId;
+      return !!rid && myRevisionIds.includes(rid);
+    });
+    const userIds = Array.from(new Set([
+      ...logs.map((l) => l.userId), ...sessions.map((x) => x.userId), ...sessions.map((x) => x.startedById),
+      ...revisionRows.flatMap((r) => [r.reviewerId, r.assigneeId, r.decidedById]),
+    ].filter((v): v is string => !!v)));
+    const users = userIds.length
+      ? await tx.user.findMany({ where: { id: { in: userIds }, firmId: ctx.firmId }, select: { id: true, name: true } })
+      : [];
+    const nameOf = new Map(users.map((u) => [u.id, u.name]));
+
+    const serverNow = new Date();
+    const events = logs.map((l) => {
+      const meta = (l.metadata ?? {}) as { fromStatus?: string; toStatus?: string; actorRole?: string; revisionNumber?: number; feedback?: string };
+      return {
+        id: l.id, action: l.action, description: l.description,
+        userId: l.userId, userName: l.userId ? nameOf.get(l.userId) ?? null : null,
+        at: l.createdAt, fromStatus: meta.fromStatus ?? null, toStatus: meta.toStatus ?? null,
+        actorRole: meta.actorRole ?? null, revisionNumber: meta.revisionNumber ?? null, feedback: meta.feedback ?? null,
+      };
+    });
+    // Template-generated tasks log no per-task 'created' row: show a derived one without writing anything.
+    if (!revisionOnlyViewer && !events.some((e) => e.action === 'created')) {
+      events.unshift({ id: 'derived-created', action: 'created', description: 'Task created', userId: null, userName: null, at: task.createdAt, fromStatus: null, toStatus: null, actorRole: null, revisionNumber: null, feedback: null });
+    }
+    events.sort((a, b) => a.at.getTime() - b.at.getTime());
+
+    const sessionRows = sessions.map((x) => ({
+      id: x.id, userId: x.userId, userName: nameOf.get(x.userId) ?? null, startedById: x.startedById,
+      startedAt: x.startedAt, endedAt: x.endedAt, durationSeconds: x.durationSeconds,
+      startEvent: x.startEvent, endReason: x.endReason, open: x.endedAt === null,
+    }));
+    const closedSeconds = sessions.reduce((n, x) => n + (x.endedAt ? x.durationSeconds ?? 0 : 0), 0);
+    const openSeconds = sessions.reduce((n, x) => n + (x.endedAt ? 0 : Math.max(0, Math.round((serverNow.getTime() - x.startedAt.getTime()) / 1000))), 0);
+    const last = (actions: string[]) => [...events].reverse().find((e) => actions.includes(e.action))?.at ?? null;
+
+    return {
+      taskId,
+      status: task.status,
+      serverNow,
+      events,
+      sessions: sessionRows,
+      revisionCount: task.revisionCount,
+      firstSubmittedAt: task.firstSubmittedAt,
+      lastSubmittedAt: task.lastSubmittedAt,
+      approvedAt: task.approvedAt,
+      revisions: revisionRows.map((r) => ({
+        id: r.id, revisionNumber: r.revisionNumber,
+        reviewerId: r.reviewerId, reviewerName: nameOf.get(r.reviewerId) ?? null,
+        assigneeId: r.assigneeId, assigneeName: r.assigneeId ? nameOf.get(r.assigneeId) ?? null : null,
+        reason: r.reason, feedback: r.feedback, requestedAt: r.requestedAt,
+        resumedAt: r.resumedAt, resubmittedAt: r.resubmittedAt,
+        decidedAt: r.decidedAt, decidedById: r.decidedById, decidedByName: r.decidedById ? nameOf.get(r.decidedById) ?? null : null,
+        outcome: r.outcome,
+      })),
+      summary: {
+        assignedAt: last(['assigned', 'reassigned']),
+        firstStartedAt: task.startedAt,
+        lastResumedAt: sessions.length > 1 ? sessions[sessions.length - 1].startedAt : null,
+        submittedAt: task.lastSubmittedAt ?? last(['submitted_for_review', 'resubmitted_for_review']),
+        completedAt: task.completedAt,
+        sessionCount: sessions.length,
+        totalSeconds: closedSeconds + openSeconds,
+        closedSeconds,
+        hasOpenSession: sessions.some((x) => !x.endedAt),
+      },
+    };
+  });
+}
+
+
+// ─── REVIEW QUEUE & REVISION METRICS ─────────────────────────────────────────
+
+const REVIEW_QUEUE_STATUSES = ['submitted_for_review', 'review'];
+
+function assertReviewerRole(ctx: AuthContext) {
+  if (ctx.role !== 'admin' && ctx.role !== 'super_admin' && ctx.role !== 'team_lead') {
+    throw httpError('Unauthorized', 403);
+  }
+}
+
+/** Project scope of a reviewer: admins see the whole firm, team leads only projects they lead. */
+function reviewerProjectScope(ctx: AuthContext) {
+  return ctx.role === 'team_lead' ? { project: { teamLeadId: ctx.userId } } : {};
+}
+
+/**
+ * Tasks awaiting a review decision that the caller is authorized to decide.
+ * Waiting time is computed from the persisted submission timestamp; for tasks submitted before this feature the
+ * last real submission log entry is used, and if none exists it stays null (never invented).
+ */
+export async function getReviewQueue(ctx: AuthContext) {
+  assertReviewerRole(ctx);
+  return withAuthTx(ctx, async (tx) => {
+    const tasks = await tx.task.findMany({
+      where: { firmId: ctx.firmId, isArchived: false, status: { in: REVIEW_QUEUE_STATUSES }, ...reviewerProjectScope(ctx) },
+      include: {
+        project: { select: { id: true, name: true } },
+        stage: { select: { id: true, name: true } },
+        assignee: { select: { id: true, name: true } },
+        revisions: { orderBy: { revisionNumber: 'desc' }, take: 1 },
+      },
+    });
+    const ids = tasks.map((t) => t.id);
+    const logs = ids.length
+      ? await tx.activityLog.findMany({
+          where: { firmId: ctx.firmId, entity: 'task', entityId: { in: ids }, action: { in: ['submitted_for_review', 'resubmitted_for_review'] } },
+          orderBy: { createdAt: 'desc' },
+          select: { entityId: true, createdAt: true },
+        })
+      : [];
+    const lastLog = new Map<string, Date>();
+    for (const l of logs) if (!lastLog.has(l.entityId)) lastLog.set(l.entityId, l.createdAt);
+    const serverNow = new Date();
+    const isAdmin = ctx.role === 'admin' || ctx.role === 'super_admin';
+    const items = tasks.map((t) => {
+      const submittedAt = t.lastSubmittedAt ?? lastLog.get(t.id) ?? null;
+      return {
+        id: t.id, title: t.title, priority: t.priority, status: t.status, dueDate: t.dueDate,
+        project: t.project, stage: t.stage, assignee: t.assignee,
+        submittedAt, waitingSeconds: submittedAt ? Math.max(0, Math.round((serverNow.getTime() - submittedAt.getTime()) / 1000)) : null,
+        revisionCount: t.revisionCount,
+        latestFeedback: t.revisions[0]?.feedback ?? null,
+        canDecide: isAdmin || t.assigneeId !== ctx.userId,
+      };
+    });
+    items.sort((a, b) => (a.submittedAt?.getTime() ?? Infinity) - (b.submittedAt?.getTime() ?? Infinity));
+    return { serverNow, items };
+  });
+}
+
+/** Revision / review metrics from persisted TaskRevision rows and tasks only. Same scope as the review queue. */
+export async function getRevisionMetrics(ctx: AuthContext) {
+  assertReviewerRole(ctx);
+  return withAuthTx(ctx, async (tx) => {
+    const scope = reviewerProjectScope(ctx);
+    const base = { firmId: ctx.firmId, isArchived: false, ...scope };
+    const [totalRevisions, awaitingRework, multi, completedTracked, top, pending] = await Promise.all([
+      tx.taskRevision.count({ where: { firmId: ctx.firmId, task: { isArchived: false, ...scope } } }),
+      tx.task.count({ where: { ...base, status: 'revision_requested' } }),
+      tx.task.count({ where: { ...base, revisionCount: { gte: 2 } } }),
+      // Only completed tasks that went through the tracked submission flow; older tasks have no revision data.
+      tx.task.findMany({ where: { ...base, status: 'completed', firstSubmittedAt: { not: null } }, select: { revisionCount: true } }),
+      tx.task.findMany({
+        where: { ...base, revisionCount: { gt: 0 } }, orderBy: { revisionCount: 'desc' }, take: 5,
+        select: { id: true, title: true, revisionCount: true, project: { select: { id: true, name: true } } },
+      }),
+      tx.task.count({ where: { ...base, status: { in: REVIEW_QUEUE_STATUSES } } }),
+    ]);
+    const avgRevisionsPerCompleted = completedTracked.length
+      ? completedTracked.reduce((n, t) => n + t.revisionCount, 0) / completedTracked.length : null;
+    return {
+      totalRevisions, awaitingRework, tasksWithMultipleRevisions: multi, pendingReviews: pending,
+      avgRevisionsPerCompleted, completedTrackedCount: completedTracked.length, topRevised: top,
+    };
+  });
+}
+
+
+// ─── PROJECT WORK TIME ───────────────────────────────────────────────────────
+/**
+ * Total tracked work time of a project: the sum of every task work session of its tasks (the same TaskWorkSession data
+ * the per-task history uses). Closed sessions use their stored duration; a still-open session counts up to now.
+ * Work on post-completion client revisions is reported separately and included in the total.
+ * Authorized: Admin / Accounts, and Team Leads who lead or belong to the project. Staff get 403. Tenant scoped.
+ */
+export async function getProjectWorkTime(ctx: AuthContext, projectId: string) {
+  return withAuthTx(ctx, async (tx) => {
+    const isAdmin = ctx.role === 'admin' || ctx.role === 'super_admin' || ctx.role === 'accounts';
+    const isLeadRole = ctx.role === 'team_lead';
+    if (!isAdmin && !isLeadRole) throw Object.assign(new Error('Forbidden'), { statusCode: 403 });
+
+    const project = await tx.project.findFirst({
+      where: { id: projectId, firmId: ctx.firmId },
+      select: { id: true, teamLeadId: true, staffMembers: { select: { userId: true } } },
+    });
+    if (!project) throw Object.assign(new Error('Project not found'), { statusCode: 404 });
+    if (isLeadRole && project.teamLeadId !== ctx.userId && !project.staffMembers.some((m: { userId: string }) => m.userId === ctx.userId)) {
+      throw Object.assign(new Error('Project not found'), { statusCode: 404 });
+    }
+
+    const sessions = await tx.taskWorkSession.findMany({
+      where: { firmId: ctx.firmId, task: { projectId } },
+      select: { taskId: true, userId: true, startedAt: true, endedAt: true, durationSeconds: true, clientRevisionId: true },
+    });
+    const now = Date.now();
+    let taskSeconds = 0;
+    let revisionSeconds = 0;
+    const taskIds = new Set<string>();
+    const perUser = new Map<string, number>();
+    for (const s of sessions) {
+      const secs = s.endedAt ? s.durationSeconds ?? 0 : Math.max(0, Math.round((now - s.startedAt.getTime()) / 1000));
+      if (s.clientRevisionId) revisionSeconds += secs; else taskSeconds += secs;
+      taskIds.add(s.taskId);
+      perUser.set(s.userId, (perUser.get(s.userId) ?? 0) + secs);
+    }
+    return {
+      projectId,
+      totalSeconds: taskSeconds + revisionSeconds,
+      taskSeconds,
+      revisionSeconds,
+      sessionCount: sessions.length,
+      taskCount: taskIds.size,
+      hasOpenSession: sessions.some((s) => !s.endedAt),
+      byUser: await tx.user.findMany({ where: { id: { in: Array.from(perUser.keys()) }, firmId: ctx.firmId }, select: { id: true, name: true } })
+        .then((us: { id: string; name: string }[]) => us.map((u) => ({ userId: u.id, name: u.name, seconds: perUser.get(u.id) ?? 0 })).sort((a, b) => b.seconds - a.seconds)),
+      serverNow: new Date(now),
+    };
+  });
+}

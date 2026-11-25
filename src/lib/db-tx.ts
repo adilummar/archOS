@@ -9,24 +9,48 @@ export class TenantSecurityError extends Error {
   }
 }
 
+/** The transaction client handed to `withAuthTx` callbacks. */
+export type AuthTx = Omit<
+  Prisma.TransactionClient,
+  "$connect" | "$disconnect" | "$on" | "$transaction" | "$use" | "$extends"
+>;
+
+/** The only database role tenant queries may run as. */
+const TENANT_ROLE = "archos_app_role";
+
 export async function withAuthTx<T>(
   ctx: AuthContext,
-  callback: (tx: Omit<Prisma.TransactionClient, "$connect" | "$disconnect" | "$on" | "$transaction" | "$use" | "$extends">) => Promise<T>
+  callback: (tx: AuthTx) => Promise<T>
 ): Promise<T> {
   if (!ctx?.userId || !ctx?.firmId) {
     throw new TenantSecurityError("Unauthorized: missing tenant identity");
   }
 
   return prisma.$transaction(async (tx) => {
+    // Perf audit C1: ONE round trip instead of three (SET LOCAL ROLE + 2x set_config).
+    // `set_config('role', x, true)` is the transaction-local equivalent of `SET LOCAL ROLE x`
+    // (same privilege check, same RESET at COMMIT/ROLLBACK). The CTE forces the settings to be
+    // applied before `current_user` is read, and we then ASSERT that the role really switched,
+    // so the tenant session fails closed if it ever does not.
+    let activeRole: string | undefined;
     try {
-      await tx.$executeRawUnsafe("SET LOCAL ROLE archos_app_role");
+      const rows = await tx.$queryRaw<{ active_role: string }[]>`
+        WITH s AS (
+          SELECT set_config('role', ${TENANT_ROLE}, true) AS r,
+                 set_config('app.current_user_id', ${ctx.userId}, true) AS u,
+                 set_config('app.current_firm_id', ${ctx.firmId}, true) AS f
+        )
+        SELECT current_user::text AS active_role FROM s`;
+      activeRole = rows[0]?.active_role;
     } catch (err) {
       const detail = err instanceof Error ? err.message : "unknown error";
       throw new TenantSecurityError(`Tenant RLS role unavailable: ${detail}`);
     }
-
-    await tx.$executeRaw`SELECT set_config('app.current_user_id', ${ctx.userId}, true)`;
-    await tx.$executeRaw`SELECT set_config('app.current_firm_id', ${ctx.firmId}, true)`;
+    if (activeRole !== TENANT_ROLE) {
+      throw new TenantSecurityError(
+        `Tenant RLS role unavailable: session role is "${activeRole ?? "unknown"}", expected "${TENANT_ROLE}"`
+      );
+    }
 
     return await callback(tx);
   });

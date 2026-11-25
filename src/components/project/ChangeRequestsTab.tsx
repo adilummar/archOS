@@ -4,7 +4,7 @@
  * Shows change requests from contractors. Admin/lead can approve or reject inline.
  */
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { format, parseISO } from "date-fns";
 import { GitPullRequest, Clock, AlertTriangle, DollarSign, Check, X } from "lucide-react";
 import { useRequestStore } from "../../lib/store/request.store";
@@ -14,16 +14,13 @@ import { toast } from "../../lib/store/toast.store";
 import type { Project } from "../../lib/store/types";
 
 export function ChangeRequestsTab({ project }: { project: Project }) {
-  const { fileRequests, fulfill, reject } = useRequestStore();
-  const { user } = useAuthStore();
-  const [loading, setLoading] = useState(true);
+  const fileRequests = useRequestStore((s) => s.fileRequests);
+  const fulfill = useRequestStore((s) => s.fulfill);
+  const reject = useRequestStore((s) => s.reject);
+  const user = useAuthStore((s) => s.user);
+  const [loading] = useState(false); // fake 1.2s skeleton removed (perf audit F-01)
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectNote, setRejectNote] = useState("");
-
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
 
   const projectRequests = fileRequests.filter(
     (r) => r.projectId === project.id

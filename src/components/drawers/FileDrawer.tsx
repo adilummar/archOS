@@ -56,9 +56,13 @@ interface FileDrawerProps {
 
 export function FileDrawer({ fileId, project, onClose }: FileDrawerProps) {
   const file = useFileStore((s) => s.files.find((f) => f.id === fileId));
-  const { setFileStatus, setFileApproval, shareFile, addRevision } = useFileStore();
-  const { users, contractors } = useFirmStore();
-  const { user } = useAuthStore();
+  const setFileStatus = useFileStore((s) => s.setFileStatus);
+  const setFileApproval = useFileStore((s) => s.setFileApproval);
+  const shareFile = useFileStore((s) => s.shareFile);
+  const addRevision = useFileStore((s) => s.addRevision);
+  const users = useFirmStore((s) => s.users);
+  const contractors = useFirmStore((s) => s.contractors);
+  const user = useAuthStore((s) => s.user);
 
   const [shareOpen, setShareOpen] = useState(false);
   const [shareClient, setShareClient] = useState(false);
@@ -627,9 +631,9 @@ interface UploadFileDrawerProps {
 }
 
 export function UploadFileDrawer({ open, project, onClose }: UploadFileDrawerProps) {
-  const { uploadFile } = useFileStore();
-  const { user } = useAuthStore();
-  const { users } = useFirmStore();
+  const uploadFile = useFileStore((s) => s.uploadFile);
+  const user = useAuthStore((s) => s.user);
+  const users = useFirmStore((s) => s.users);
 
   const [name, setName] = useState("");
   const [category, setCategory] = useState<FileCategory>("architectural");

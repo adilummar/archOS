@@ -1,690 +1,1425 @@
 "use client";
-/**
- * TasksTab — project tasks with list and kanban views.
- * Filters: stage, assignee, priority, status.
- * Task 4.5 + 4.6.
- */
 
-import { useState, useMemo } from "react";
-import { format, parseISO, differenceInDays } from "date-fns";
-import {
-  LayoutGrid, List, Plus, ChevronDown, Filter,
-  Circle, CircleDot, Clock, CheckCircle2, XCircle,
-  GripVertical,
-} from "lucide-react";
-import {
-  DndContext,
-  closestCenter,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  DragEndEvent,
-} from "@dnd-kit/core";
-import {
-  arrayMove,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  verticalListSortingStrategy,
-  useSortable,
-} from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-import { useTaskStore } from "../../lib/store/task.store";
-import { useTasks, useUpdateTask } from "@/hooks/useTasks";
-import { useFirmStore } from "../../lib/store/firm.store";
-import { useAuthStore } from "../../lib/store/auth.store";
-import { StatusBadge } from "../shared/StatusBadge";
-import { Avatar } from "../shared/Avatar";
-import { TaskDrawer } from "../drawers/TaskDrawer";
-import type { Project, Task } from "../../lib/store/types";
+import React, { useState, useMemo } from "react";
+import { format, parseISO, isBefore, differenceInDays } from "date-fns";
+import { Plus, ChevronDown, ChevronRight, Check, RotateCcw, UserMinus, AlertTriangle } from "lucide-react";
+import { findUnassignedCurrentTask } from "@/lib/task-sequence";
+import { useUpdateTask, useProjectTasks, useBulkAssignTasks } from "@/hooks/useTasks";
+import { useTaskWorkTimes, formatWorkSeconds } from "@/hooks/useProjects";
+import { useStaff } from "@/hooks/useStaff";
+import { useProjectMemberMutations } from "@/hooks/useProjects";
+import { useFirmStore } from "@/lib/store/firm.store";
+import { useAuthStore } from "@/lib/store/auth.store";
+import { toast } from "@/lib/store/toast.store";
+import { TaskDrawer } from "@/components/drawers/TaskDrawer";
+import { TaskActionMenu } from "@/components/tasks/TaskActionMenu";
+import { CancelTaskDialog } from "@/components/tasks/CancelTaskDialog";
+import { AssignTaskDialog } from "@/components/tasks/AssignTaskDialog";
+import { DeleteTaskDialog } from "@/components/tasks/DeleteTaskDialog";
+import { ArchiveTaskDialog } from "@/components/tasks/ArchiveTaskDialog";
+import { ClientRevisionTaskBadge } from "@/components/tasks/TaskActionIndicator";
+import { isTaskCompleted } from "@/lib/task-utils";
+import type { Project, Task } from "@/lib/store/types";
 
-// ─── Priority config ──────────────────────────────────────────────────────────
+type FilterType = "all" | "mine" | "priority" | "overdue" | "done";
 
-const PRIORITY_COLOR: Record<string, string> = {
-  High: "var(--color-destructive)",
-  high: "var(--color-accent)",
-  Normal: "var(--color-warning)",
-  low: "var(--color-text-muted)",
-};
-
-// ─── Single task row ──────────────────────────────────────────────────────────
-
-function TaskRow({
-  task,
-  assigneeName,
-  assigneeColor,
-  assigneeInitials,
-  onClick,
-}: {
-  task: Task;
-  assigneeName?: string;
-  assigneeColor?: string;
-  assigneeInitials?: string;
-  onClick: () => void;
-}) {
-  const isOverdue =
-    task.dueDate &&
-    new Date(task.dueDate) < new Date() &&
-    task.status !== "done" &&
-    task.status !== "approved";
-
-  const daysOverdue = isOverdue
-    ? Math.abs((task.dueDate ? (task.dueDate ? (task.dueDate ? (task.dueDate ? (task.dueDate ? differenceInDays(parseISO(task.dueDate), new Date()) : 0) : 0) : 0) : 0) : 0))
-    : 0;
-
-  return (
-    <div
-      onClick={onClick}
-      style={{
-        display: "grid",
-        gridTemplateColumns: "8px 1fr auto auto auto auto",
-        alignItems: "center",
-        gap: 12,
-        padding: "10px 14px",
-        borderLeft: isOverdue
-          ? "2px solid var(--color-destructive)"
-          : "2px solid transparent",
-        borderBottom: "1px solid var(--color-border)",
-        background: "transparent",
-        cursor: "pointer",
-        transition: "background var(--duration-fast)",
-      }}
-      onMouseEnter={(e) => {
-        (e.currentTarget as HTMLDivElement).style.background = "var(--color-bg-card-hover)";
-      }}
-      onMouseLeave={(e) => {
-        (e.currentTarget as HTMLDivElement).style.background = "transparent";
-      }}
-    >
-      {/* Priority dot */}
-      <span
-        style={{
-          width: 7,
-          height: 7,
-          borderRadius: "50%",
-          background: PRIORITY_COLOR[task.priority] ?? "var(--color-text-muted)",
-          flexShrink: 0,
-        }}
-      />
-
-      {/* Title + subtask progress */}
-      <div style={{ minWidth: 0 }}>
-        <p
-          style={{
-            fontSize: "var(--text-sm)",
-            color: "var(--color-text-primary)",
-            margin: 0,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {task.title}
-        </p>
-        {task.subtasks && task.subtasks.length > 0 && (
-          <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: "1px 0 0" }}>
-            {task.subtasks.filter((s) => s.completed).length}/{task.subtasks.length} subtasks
-          </p>
-        )}
-      </div>
-
-      {/* Due date */}
-      <span
-        style={{
-          fontSize: "var(--text-xs)",
-          fontFamily: "var(--font-mono)",
-          color: isOverdue ? "var(--color-destructive)" : "var(--color-text-muted)",
-          whiteSpace: "nowrap",
-          flexShrink: 0,
-        }}
-      >
-        {isOverdue
-          ? `${daysOverdue}d overdue`
-          : task.dueDate
-          ? task.dueDate ? (task.dueDate ? (task.dueDate ? format(parseISO(task.dueDate), "d MMM") : "") : "") : ""
-          : "—"}
-      </span>
-
-      {/* Assignee */}
-      {assigneeName ? (
-        <Avatar
-          name={assigneeName}
-          color={assigneeColor}
-          initials={assigneeInitials}
-          size="sm"
-          tooltip
-        />
-      ) : (
-        <div style={{ width: 24 }} />
-      )}
-
-      {/* Status */}
-      <StatusBadge status={task.status} size="sm" />
-    </div>
-  );
-}
-
-// ─── Kanban column ────────────────────────────────────────────────────────────
-
-const KANBAN_COLUMNS = [
-  { id: "future", label: "Future", color: "var(--color-text-muted)" },
-  { id: "active", label: "Active", color: "var(--color-info)" },
-  { id: "assigned", label: "Assigned", color: "var(--color-info)" },
-  { id: "todo", label: "To Do", color: "var(--color-text-muted)" },
-  { id: "in_progress", label: "In Progress", color: "var(--color-info)" },
-  { id: "submitted_for_review", label: "Submitted for Review", color: "var(--color-warning)" }, { id: "review", label: "Review", color: "var(--color-warning)" },
-  { id: "submitted_for_review", label: "Submitted for Review", color: "var(--color-warning)" },
-  { id: "revision_requested", label: "Revision Requested", color: "var(--color-destructive)" },
-  { id: "approved", label: "Approved", color: "var(--color-success)" },
-  { id: "done", label: "Done", color: "var(--color-success)" },
-  { id: "completed", label: "Completed", color: "var(--color-success)" },
-  { id: "blocked", label: "Blocked", color: "var(--color-destructive)" },
-] as const;
-
-function SortableTaskCard({
-  task,
-  assignee,
-  onClick,
-}: {
-  task: Task;
-  assignee?: { name: string; avatarColor: string; avatarInitials: string };
-  onClick: () => void;
-}) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: task.id });
-
-  const isOverdue =
-    task.dueDate &&
-    new Date(task.dueDate) < new Date() &&
-    task.status !== "done" &&
-    task.status !== "approved";
-
-  return (
-    <div
-      ref={setNodeRef}
-      {...attributes}
-      onClick={onClick}
-      style={{
-        transform: CSS.Transform.toString(transform),
-        transition,
-        background: isDragging ? "var(--color-bg-card-hover)" : "var(--color-bg-card)",
-        border: `1px solid ${
-          isOverdue ? "var(--color-destructive)" : isDragging ? "var(--color-accent)" : "var(--color-border)"
-        }`,
-        borderRadius: "var(--radius-sm)",
-        padding: "10px 12px",
-        cursor: "pointer",
-        opacity: isDragging ? 0.85 : 1,
-        boxShadow: isDragging ? "var(--shadow-card)" : "none",
-        zIndex: isDragging ? 10 : undefined,
-        position: "relative",
-        display: "flex",
-        flexDirection: "column",
-        gap: 8,
-      }}
-      onMouseEnter={(e) => {
-        if (!isDragging) {
-          e.currentTarget.style.borderColor = isOverdue ? "var(--color-destructive)" : "var(--color-border-strong)";
-        }
-      }}
-      onMouseLeave={(e) => {
-        if (!isDragging) {
-          e.currentTarget.style.borderColor = isOverdue ? "var(--color-destructive)" : "var(--color-border)";
-        }
-      }}
-    >
-      {/* Drag handle + priority bar */}
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <div
-          {...listeners}
-          title="Drag to reorder"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: 16,
-            height: 16,
-            color: "var(--color-text-muted)",
-            cursor: "grab",
-            touchAction: "none",
-            flexShrink: 0,
-          }}
-        >
-          <GripVertical size={13} strokeWidth={1.5} />
-        </div>
-        <div
-          style={{
-            flex: 1,
-            height: 2,
-            background: PRIORITY_COLOR[task.priority] ?? "transparent",
-            borderRadius: 1,
-            opacity: 0.7,
-          }}
-        />
-      </div>
-
-      <p
-        style={{
-          fontSize: "var(--text-sm)",
-          color: "var(--color-text-primary)",
-          margin: 0,
-          lineHeight: 1.4,
-        }}
-      >
-        {task.title}
-      </p>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        {assignee ? (
-          <Avatar
-            name={assignee.name}
-            color={assignee.avatarColor}
-            initials={assignee.avatarInitials}
-            size="sm"
-          />
-        ) : (
-          <span />
-        )}
-        {task.dueDate && (
-          <span
-            style={{
-              fontSize: 10,
-              fontFamily: "var(--font-mono)",
-              color: isOverdue ? "var(--color-destructive)" : "var(--color-text-muted)",
-            }}
-          >
-            {task.dueDate ? (task.dueDate ? (task.dueDate ? format(parseISO(task.dueDate), "d MMM") : "") : "") : ""}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function KanbanColumn({
-  columnId,
-  label,
-  color,
-  tasks,
-  users,
-  onTaskClick,
-}: {
-  columnId: string;
-  label: string;
-  color: string;
-  tasks: Task[];
-  users: import("@/lib/store/types").User[];
-  onTaskClick: (id: string) => void;
-}) {
-  return (
-    <div
-      style={{
-        width: 230,
-        flexShrink: 0,
-        display: "flex",
-        flexDirection: "column",
-        gap: 0,
-      }}
-    >
-      {/* Column header */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          padding: "8px 10px",
-          borderBottom: `2px solid ${color}`,
-          marginBottom: 8,
-        }}
-      >
-        <span style={{ fontSize: "var(--text-sm)", fontWeight: 600, color }}>
-          {label}
-        </span>
-        <span
-          style={{
-            fontSize: 11,
-            fontWeight: 600,
-            color: "var(--color-text-muted)",
-            background: "var(--color-bg-input)",
-            padding: "0 6px",
-            borderRadius: 10,
-          }}
-        >
-          {tasks.length}
-        </span>
-      </div>
-
-      {/* Task cards (sortable) */}
-      <SortableContext
-        items={tasks.map((t) => t.id)}
-        strategy={verticalListSortingStrategy}
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, minHeight: 32 }}>
-          {tasks.map((task) => {
-            const assignee = users.find((u) => u.id === task.assigneeId);
-            return (
-              <SortableTaskCard
-                key={task.id}
-                task={task}
-                assignee={
-                  assignee
-                    ? {
-                        name: assignee.name,
-                        avatarColor: assignee.avatarColor,
-                        avatarInitials: assignee.avatarInitials,
-                      }
-                    : undefined
-                }
-                onClick={() => onTaskClick(task.id)}
-              />
-            );
-          })}
-
-          {tasks.length === 0 && (
-            <div
-              style={{
-                padding: "16px",
-                textAlign: "center",
-                fontSize: "var(--text-xs)",
-                color: "var(--color-text-muted)",
-                border: "1px dashed var(--color-border)",
-                borderRadius: "var(--radius-sm)",
-              }}
-            >
-              No tasks
-            </div>
-          )}
-        </div>
-      </SortableContext>
-    </div>
-  );
-}
-
-// ─── TasksTab ─────────────────────────────────────────────────────────────────
-
-interface Props {
+interface TasksTabProps {
   project: Project;
+  tasks?: Task[];
+  onNewTask?: (stageId?: string) => void;
+  onNewStage?: () => void;
 }
 
-export function TasksTab({ project }: Props) {
-  const { users } = useFirmStore();
-  const { user } = useAuthStore();
-  const { data: tasks = [] } = useTasks(project.firmId);
-  const updateTaskMut = useUpdateTask(project.firmId, user?.id || "");
+export function TasksTab({ project, tasks: propTasks, onNewTask, onNewStage }: TasksTabProps) {
+  const users = useFirmStore((s) => s.users);
+  const user = useAuthStore((s) => s.user);
+  
+  // Direct project tasks query if neither propTasks nor project.tasks are supplied
+  const shouldFetchProjectTasks = !propTasks && (!project.tasks || project.tasks.length === 0);
+  const { data: fetchedProjectTasks = [] } = useProjectTasks(project.firmId, project.id, {
+    enabled: shouldFetchProjectTasks,
+  });
 
+  const updateTaskMutation = useUpdateTask(project.firmId, user?.id || "");
+  const { deactivateMember, reactivateMember } = useProjectMemberMutations(project.firmId, project.id);
 
-  const [view, setView] = useState<"list" | "kanban">("list");
-  const [stageFilter, setStageFilter] = useState<string>("all");
-  const [assigneeFilter, setAssigneeFilter] = useState<string>("all");
-  const [priorityFilter, setPriorityFilter] = useState<string>("all");
+  const [activeFilter, setActiveFilter] = useState<FilterType>("all");
+  // Tracked work time per task (Admin / Accounts / Team Lead only).
+  const canSeeTaskTime = user?.role === "admin" || user?.role === "accounts" || user?.role === "team_lead";
+  const { data: taskTimes } = useTaskWorkTimes(project.firmId, project.id, canSeeTaskTime);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [showInactiveMembers, setShowInactiveMembers] = useState(false);
+  const [taskToAssign, setTaskToAssign] = useState<Task | null>(null);
+  const [taskToCancel, setTaskToCancel] = useState<Task | null>(null);
+  const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
+  const [taskToArchive, setTaskToArchive] = useState<Task | null>(null);
 
-  // DnD sensors
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  const canManageMembers = user?.role === "admin" || user?.id === project.teamLeadId;
+  // Staff cannot create tasks (server enforces 403): no "Add Task" button and no "Add task to <stage>" row for them.
+  const canCreateTask = user?.role === "admin" || user?.role === "team_lead";
+
+  // ── Bulk assignment (opt-in): select tasks across any milestones and assign them to one team member ──
+  const canBulkAssign = canManageMembers && project.status !== "cancelled";
+  const { data: staffUsers = [] } = useStaff(project.firmId);
+  const bulkAssignMut = useBulkAssignTasks(project.firmId, project.id);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkAssigneeId, setBulkAssigneeId] = useState("");
+  const isSelectable = (t: Task) => !t.isArchived && !["completed", "done", "approved", "cancelled"].includes(t.status);
+  const toggleSelected = (id: string) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  const exitSelectMode = () => { setSelectMode(false); setSelectedIds(new Set()); setBulkAssigneeId(""); };
+  const eligibleStaff = (staffUsers.length > 0 ? staffUsers : users).filter(
+    (u) =>
+      u.role === "staff" &&
+      u.status === "active" &&
+      (project.staffIds || []).includes(u.id) &&
+      !(project.inactiveStaffIds || []).includes(u.id)
   );
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-
-    const targetColumnId = over.id;
-    const sourceTask = filteredTasks.find((t) => t.id === active.id);
-    if (!sourceTask) return;
-
-    if (sourceTask.status !== targetColumnId) {
-      updateTaskMut.mutateAsync({ taskId: sourceTask.id, data: { status: targetColumnId } });
+  const handleBulkAssign = async () => {
+    if (selectedIds.size === 0 || !bulkAssigneeId) return;
+    try {
+      const res = await bulkAssignMut.mutateAsync({ taskIds: Array.from(selectedIds), assigneeId: bulkAssigneeId });
+      toast(`${res.assigned} task${res.assigned === 1 ? "" : "s"} assigned${res.unchanged ? ` (${res.unchanged} already had this assignee)` : ""}`, "success");
+      exitSelectMode();
+    } catch (err) {
+      toast((err as Error).message || "Failed to assign tasks", "error");
     }
   };
 
-  const projectTasks = useMemo(
-    () => tasks.filter((t) => t.projectId === project.id),
-    [tasks, project.id]
-  );
+  const handleDeactivateMember = async (userId: string, name: string) => {
+    if (!confirm(`Are you sure you want to deactivate ${name} from this project?`)) return;
+    try {
+      await deactivateMember.mutateAsync(userId);
+      toast(`${name} deactivated from project`, "success");
+    } catch (err: any) {
+      toast(err.message || "Failed to deactivate member", "error");
+    }
+  };
 
-  const filteredTasks = useMemo(() => {
-    return projectTasks.filter((t) => {
-      if (stageFilter !== "all" && t.stageId !== stageFilter) return false;
-      if (assigneeFilter !== "all" && t.assigneeId !== assigneeFilter) return false;
-      if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
-      return true;
+  const handleReactivateMember = async (userId: string, name: string) => {
+    try {
+      await reactivateMember.mutateAsync(userId);
+      toast(`${name} reactivated on project`, "success");
+    } catch (err: any) {
+      toast(err.message || "Failed to reactivate member", "error");
+    }
+  };
+
+  // Authoritative task list for this project, matching the Scope of Work in DescriptionTab
+  const projectTasks = useMemo(() => {
+    const rawTasks = propTasks ?? (project.tasks && project.tasks.length > 0 ? project.tasks : undefined) ?? fetchedProjectTasks;
+    return (rawTasks || [])
+      .filter((t): t is Task => {
+        if (!t || t.isArchived) return false;
+        if (project && t.projectId && t.projectId !== project.id) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const orderDiff = (a.order ?? 0) - (b.order ?? 0);
+        if (orderDiff !== 0) return orderDiff;
+        return (a.createdAt || "").localeCompare(b.createdAt || "");
+      });
+  }, [propTasks, project.tasks, fetchedProjectTasks, project.id]);
+
+  const stages = project.stages || [];
+
+  // Admin / Team Lead hint: the project's current task (first open task in the sequence) has nobody assigned, so the
+  // whole project is waiting. With more than one team member nothing is auto-assigned, and staff only see locked
+  // tasks. Read-only: it never assigns, starts or activates anything.
+  const unassignedCurrentTask = useMemo(() => {
+    if (!canManageMembers || project.status === "cancelled") return null;
+    const found = findUnassignedCurrentTask(
+      stages.map((s) => ({ id: s.id, name: s.name, order: s.order })),
+      projectTasks.map((t) => ({
+        id: t.id,
+        title: t.title,
+        status: t.status,
+        order: (t as Task & { order?: number }).order ?? 0,
+        stageId: t.stageId ?? "",
+        isArchived: t.isArchived,
+        assigneeId: t.assigneeId ?? null,
+      }))
+    );
+    return found ? projectTasks.find((t) => t.id === found.id) ?? null : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canManageMembers, project.status, stages, projectTasks]);
+
+  const currentStageIndex = stages.findIndex((s) => s.id === project.currentStageId);
+  const activeStageIndex = currentStageIndex >= 0 ? currentStageIndex : 0;
+  const currentStage = stages[activeStageIndex];
+
+  // Accordion state for milestones (default open: current stage)
+  const [openStages, setOpenStages] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {};
+    stages.forEach((s, idx) => {
+      initial[s.id] = idx === activeStageIndex; // open current stage by default
     });
-  }, [projectTasks, stageFilter, assigneeFilter, priorityFilter]);
+    return initial;
+  });
 
-  const teamMembers = users.filter(
-    (u) => project.staffIds.includes(u.id) || u.id === project.teamLeadId
+  const toggleStageOpen = (stageId: string) => {
+    setOpenStages((prev) => {
+      const isCurrentlyOpen = prev[stageId] !== undefined ? prev[stageId] : (stageId === (stages[activeStageIndex]?.id));
+      return {
+        ...prev,
+        [stageId]: !isCurrentlyOpen,
+      };
+    });
+  };
+
+  // Top KPI metrics
+  const totalStages = stages.length;
+  const completedStages = stages.filter((s) => s.status === "completed").length;
+  const totalTasksCount = projectTasks.length;
+  const doneTasks = projectTasks.filter((t) => isTaskCompleted(t.status));
+  const cancelledTasks = projectTasks.filter((t) => t.status === "cancelled");
+  const openTasks = projectTasks.filter((t) => !isTaskCompleted(t.status) && t.status !== "cancelled");
+  
+  const priorityTasks = projectTasks.filter(
+    (t) => (t.priority === "high" || (t as any).priority === "urgent" || (t as any).priority === "High") &&
+      !isTaskCompleted(t.status) &&
+      t.status !== "cancelled"
   );
 
-  const isLead = user?.role === "admin" || user?.role === "team_lead";
+  const now = new Date();
+  const overdueTasks = useMemo(() => {
+    return projectTasks.filter((t) => {
+      if (isTaskCompleted(t.status) || t.status === "cancelled") return false;
+      if (!t.dueDate) return false;
+      try {
+        return isBefore(parseISO(t.dueDate), now);
+      } catch {
+        return false;
+      }
+    });
+  }, [projectTasks, now]);
+
+  const milestoneProgressPct = totalStages > 0
+    ? Math.round((completedStages / totalStages) * 100)
+    : 0;
+
+  // Pending approvals
+  const pendingApprovalsCount = useMemo(() => {
+    const stageApprovals = stages.filter(
+      (s) => s.isClientApprovalRequired && s.clientApprovalStatus === "pending"
+    ).length;
+    const taskApprovals = projectTasks.filter(
+      (t) => t.status === "review" || t.status === "submitted_for_review" || (t as any).approvalStatus === "pending"
+    ).length;
+    return stageApprovals + taskApprovals;
+  }, [stages, projectTasks]);
+
+  // Lead / Staff display
+  const teamLead = users.find((u) => u.id === project.teamLeadId);
+  const assignedStaff = users.filter((u) => (project.staffIds || []).includes(u.id));
+  const allTeamMembers = useMemo(() => {
+    const list: Array<{ user: (typeof users)[0]; isLead: boolean }> = [];
+    if (teamLead) {
+      list.push({ user: teamLead, isLead: true });
+    }
+    assignedStaff.forEach((s) => {
+      if (!teamLead || s.id !== teamLead.id) {
+        list.push({ user: s, isLead: false });
+      }
+    });
+    return list;
+  }, [teamLead, assignedStaff]);
+
+  const inactiveStaff = useMemo(() => {
+    return users.filter((u) => (project.inactiveStaffIds || []).includes(u.id));
+  }, [users, project.inactiveStaffIds]);
+
+  // Current stage checklist tasks
+  const currentStageTasks = useMemo(() => {
+    if (!currentStage) return [];
+    return projectTasks.filter((t) => t.stageId === currentStage.id);
+  }, [projectTasks, currentStage]);
+
+  const currentStageDoneCount = currentStageTasks.filter(
+    (t) => isTaskCompleted(t.status)
+  ).length;
+
+  const currentStagePct = currentStageTasks.length > 0
+    ? Math.round((currentStageDoneCount / currentStageTasks.length) * 100)
+    : 0;
+
+  // Status donut chart distribution
+  const todoCount = openTasks.filter((t) => t.status === "todo" || (t as any).status === "backlog").length;
+  const inProgressCount = openTasks.filter((t) => t.status === "in_progress").length;
+  const inReviewCount = openTasks.filter((t) => t.status === "review" || t.status === "submitted_for_review").length;
+  const totalOpenCount = openTasks.length;
+
+  // Donut SVG parameters
+  const circumference = 326.7; // 2 * PI * 52
+  const todoDash = totalOpenCount > 0 ? (todoCount / totalOpenCount) * circumference : 0;
+  const inProgDash = totalOpenCount > 0 ? (inProgressCount / totalOpenCount) * circumference : 0;
+  const inReviewDash = totalOpenCount > 0 ? (inReviewCount / totalOpenCount) * circumference : 0;
+
+  // Filtered tasks for milestone view
+  const filteredTasks = useMemo(() => {
+    return projectTasks.filter((task) => {
+      if (activeFilter === "mine") {
+        return task.assigneeId === user?.id;
+      }
+      if (activeFilter === "priority") {
+        return task.priority === "high" || (task as any).priority === "urgent" || (task as any).priority === "High";
+      }
+      if (activeFilter === "overdue") {
+        if (isTaskCompleted(task.status) || task.status === "cancelled") return false;
+        if (!task.dueDate) return false;
+        try {
+          return isBefore(parseISO(task.dueDate), now);
+        } catch {
+          return false;
+        }
+      }
+      if (activeFilter === "done") {
+        return isTaskCompleted(task.status);
+      }
+      // "All" is the working list: finished tasks have their own "Done" filter.
+      return !isTaskCompleted(task.status);
+    });
+  }, [projectTasks, activeFilter, user?.id, now]);
+
+  // Toggle task done
+  const handleToggleTask = (task: Task, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (task.status === "cancelled") return;
+    const isDone = isTaskCompleted(task.status);
+    updateTaskMutation.mutate({
+      taskId: task.id,
+      data: { status: isDone ? "todo" : "completed" },
+    });
+  };
+
+  const selectedTask = projectTasks.find((t) => t.id === selectedTaskId);
 
   return (
-    <>
-      {/* Toolbar */}
-      <div
+    <div style={{ marginTop: 20 }}>
+      {/* 3 KPI Cards at Top */}
+      <section
         style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          marginTop: 32,
-          marginBottom: 16,
-          flexWrap: "wrap",
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+          gap: 12,
         }}
       >
-        {/* View toggle */}
+        {/* Milestone card (spans 2 columns on desktop) */}
         <div
+          className="pw-card pw-s2"
           style={{
+            gridColumn: "span 2",
             display: "flex",
-            background: "var(--color-bg-input)",
-            border: "1px solid var(--color-border)",
-            borderRadius: "var(--radius-sm)",
-            overflow: "hidden",
+            gap: 28,
+            alignItems: "center",
+            flexWrap: "wrap",
           }}
         >
-          {(["list", "kanban"] as const).map((v) => (
-            <button
-              key={v}
-              onClick={() => setView(v)}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 5,
-                padding: "6px 10px",
-                background: view === v ? "var(--color-bg-card-hover)" : "transparent",
-                border: "none",
-                color: view === v ? "var(--color-text-primary)" : "var(--color-text-muted)",
-                fontSize: "var(--text-sm)",
-                cursor: "pointer",
-                transition: "all var(--duration-fast)",
-              }}
-            >
-              {v === "list" ? <List size={13} strokeWidth={1.5} /> : <LayoutGrid size={13} strokeWidth={1.5} />}
-              {v.charAt(0).toUpperCase() + v.slice(1)}
-            </button>
-          ))}
-        </div>
-
-        {/* Stage filter */}
-        <Select
-          value={stageFilter}
-          onChange={setStageFilter}
-          options={[
-            { value: "all", label: "All Stages" },
-            ...project.stages.map((s) => ({ value: s.id, label: s.name })),
-          ]}
-        />
-
-        {/* Assignee filter */}
-        <Select
-          value={assigneeFilter}
-          onChange={setAssigneeFilter}
-          options={[
-            { value: "all", label: "All Assignees" },
-            ...teamMembers.map((u) => ({ value: u.id, label: u.name })),
-          ]}
-        />
-
-        {/* Priority filter */}
-        <Select
-          value={priorityFilter}
-          onChange={setPriorityFilter}
-          options={[
-            { value: "all", label: "All Priorities" },
-            { value: "high", label: "high" },
-            { value: "normal", label: "normal" },
-            { value: "low", label: "Low" },
-          ]}
-        />
-
-        <div style={{ flex: 1 }} />
-
-        {/* Total */}
-        <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
-          {filteredTasks.length} tasks
-        </span>
-      </div>
-
-      {/* List view */}
-      {view === "list" && (
-        <div
-          style={{
-            background: "var(--color-bg-card)",
-            border: "1px solid var(--color-border)",
-            borderRadius: "var(--radius-md)",
-            overflow: "hidden",
-          }}
-        >
-          {/* Header row */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "8px 1fr auto auto auto auto",
-              gap: 12,
-              padding: "8px 14px",
-              borderBottom: "1px solid var(--color-border)",
-              background: "var(--color-bg-input)",
-            }}
-          >
-            <span />
-            <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--color-text-muted)" }}>
-              Task
-            </span>
-            <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--color-text-muted)" }}>
-              Due
-            </span>
-            <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--color-text-muted)" }}>
-              Assignee
-            </span>
-            <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--color-text-muted)" }}>
-              Status
-            </span>
-            <span />
+          <div style={{ minWidth: 130 }}>
+            <div className="pw-lbl">Milestone</div>
+            <div className="pw-big" style={{ marginTop: 8 }}>
+              {totalStages > 0 ? activeStageIndex + 1 : 0}
+              <span style={{ color: "#8c8c8c", fontWeight: 300 }}>/{totalStages}</span>
+            </div>
+            <div className="pw-bar" style={{ marginTop: 12, width: 130 }}>
+              <i style={{ width: `${milestoneProgressPct}%` }} />
+            </div>
+            <div className="pw-sub" style={{ marginTop: 6 }}>
+              {milestoneProgressPct}% completed
+            </div>
           </div>
 
-          {filteredTasks.length === 0 ? (
-            <div style={{ padding: "40px 0", textAlign: "center", color: "var(--color-text-muted)", fontSize: "var(--text-sm)" }}>
-              No tasks match the current filters.
-            </div>
-          ) : (
-            filteredTasks.map((task) => {
-              const assignee = users.find((u) => u.id === task.assigneeId);
-              return (
-                <TaskRow
-                  key={task.id}
-                  task={task}
-                  assigneeName={assignee?.name}
-                  assigneeColor={assignee?.avatarColor}
-                  assigneeInitials={assignee?.avatarInitials}
-                  onClick={() => setSelectedTaskId(task.id)}
-                />
-              );
-            })
-          )}
-        </div>
-      )}
+          <div
+            style={{
+              width: 1,
+              alignSelf: "stretch",
+              background: "#232323",
+            }}
+          />
 
-      {/* Kanban view */}
-      {view === "kanban" && (
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          onDragEnd={handleDragEnd}
+          <div
+            style={{
+              display: "flex",
+              gap: 32,
+              flex: 1,
+              justifyContent: "space-around",
+              flexWrap: "wrap",
+            }}
+          >
+            <div>
+              <div className="pw-lbl">Open</div>
+              <div className="pw-big" style={{ marginTop: 8 }}>
+                {openTasks.length}
+              </div>
+            </div>
+            <div>
+              <div className="pw-lbl">Priority</div>
+              <div className="pw-big" style={{ marginTop: 8 }}>
+                {priorityTasks.length}
+              </div>
+            </div>
+            <div>
+              <div className="pw-lbl" style={{ color: "#ff6a33" }}>
+                Overdue
+              </div>
+              <div className="pw-big" style={{ marginTop: 8, color: "#ff6a33" }}>
+                {overdueTasks.length}
+              </div>
+            </div>
+          </div>
+
+          <span
+            className={`pw-chip ${overdueTasks.length > 0 ? "pw-c-od" : "pw-c-done"}`}
+            style={{ alignSelf: "flex-start" }}
+          >
+            {overdueTasks.length > 0 ? "Risk" : "On Track"}
+          </span>
+        </div>
+
+        {/* Approvals card */}
+        <div
+          className="pw-card"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div className="pw-lbl">Approvals</div>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-end",
+            }}
+          >
+            <div className="pw-big" style={{ fontSize: 40 }}>
+              {pendingApprovalsCount}
+            </div>
+            <button
+              type="button"
+              className="pw-fil"
+              onClick={() => setActiveFilter("priority")}
+            >
+              Review all
+            </button>
+          </div>
+        </div>
+
+        {/* Staff card */}
+        <div
+          className="pw-card"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "flex-start",
+          }}
         >
           <div
             style={{
               display: "flex",
-              gap: 12,
-              overflowX: "auto",
-              paddingBottom: 16,
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: 10,
+              flexShrink: 0,
             }}
           >
-            {KANBAN_COLUMNS.map((col) => (
-              <KanbanColumn
-                key={col.id}
-                columnId={col.id}
-                label={col.label}
-                color={col.color}
-                tasks={filteredTasks.filter((t) => t.status === col.id)}
-                users={users}
-                onTaskClick={setSelectedTaskId}
-              />
-            ))}
+            <div className="pw-lbl">Team</div>
+            {allTeamMembers.length > 0 && (
+              <span className="pw-sub">
+                {allTeamMembers.length} {allTeamMembers.length === 1 ? "member" : "members"}
+              </span>
+            )}
           </div>
-        </DndContext>
+
+          {allTeamMembers.length === 0 ? (
+            <div style={{ color: "#8c8c8c", fontSize: 13, fontStyle: "italic", padding: "6px 0" }}>
+              No team assigned
+            </div>
+          ) : (
+            <div
+              className="pw-card-scroll"
+              style={{
+                maxHeight: 240,
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+                paddingRight: 4,
+              }}
+            >
+              {allTeamMembers.map(({ user: member, isLead }) => {
+                const initials =
+                  member.avatarInitials ||
+                  member.name
+                    ?.split(" ")
+                    .map((n) => n[0])
+                    .join("")
+                    .slice(0, 2)
+                    .toUpperCase() ||
+                  "—";
+
+                return (
+                  <div
+                    key={member.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                      padding: "2px 0",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
+                      <div className="pw-av">{initials}</div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div
+                          style={{
+                            fontSize: 13,
+                            fontWeight: 500,
+                            color: "#ffffff",
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                          }}
+                          title={member.name}
+                        >
+                          {member.name}
+                        </div>
+                        <div
+                          className="pw-sub"
+                          style={{
+                            fontSize: 11,
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {member.designation || (member.role ? member.role.replace("_", " ") : "Member")}
+                        </div>
+                      </div>
+                    </div>
+
+                    {isLead ? (
+                      <span
+                        className="pw-chip pw-c-prog"
+                        style={{ fontSize: 10, padding: "2px 8px", flexShrink: 0 }}
+                      >
+                        Lead
+                      </span>
+                    ) : canManageMembers ? (
+                      <button
+                        type="button"
+                        onClick={() => handleDeactivateMember(member.id, member.name)}
+                        title="Deactivate from project"
+                        style={{
+                          background: "none",
+                          border: "none",
+                          color: "#8c8c8c",
+                          cursor: "pointer",
+                          padding: "2px 4px",
+                          borderRadius: 4,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          opacity: 0.6,
+                          transition: "all 0.15s ease",
+                        }}
+                        onMouseEnter={(e) => {
+                          e.currentTarget.style.color = "#FF9A8F";
+                          e.currentTarget.style.opacity = "1";
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.color = "#8c8c8c";
+                          e.currentTarget.style.opacity = "0.6";
+                        }}
+                      >
+                        <UserMinus size={13} />
+                      </button>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Collapsible Inactive Members Section */}
+          {inactiveStaff.length > 0 && (
+            <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid #2B2B2B" }}>
+              <button
+                type="button"
+                onClick={() => setShowInactiveMembers((v) => !v)}
+                style={{
+                  width: "100%",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  background: "none",
+                  border: "none",
+                  padding: "4px 0",
+                  cursor: "pointer",
+                  color: "#8C877D",
+                  fontSize: 11,
+                  fontWeight: 600,
+                  letterSpacing: "0.06em",
+                  textTransform: "uppercase",
+                }}
+              >
+                <span>Inactive Members ({inactiveStaff.length})</span>
+                <ChevronDown
+                  size={13}
+                  style={{
+                    transform: showInactiveMembers ? "rotate(180deg)" : "rotate(0deg)",
+                    transition: "transform 0.15s ease",
+                  }}
+                />
+              </button>
+
+              {showInactiveMembers && (
+                <div
+                  className="pw-card-scroll"
+                  style={{
+                    maxHeight: 180,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 10,
+                    marginTop: 10,
+                    paddingRight: 4,
+                  }}
+                >
+                  {inactiveStaff.map((member) => (
+                    <div
+                      key={member.id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 10,
+                        padding: "2px 0",
+                        opacity: 0.8,
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
+                        <div className="pw-av" style={{ opacity: 0.6 }}>
+                          {member.avatarInitials || member.name?.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div
+                            style={{
+                              fontSize: 13,
+                              fontWeight: 500,
+                              color: "#CFCAC4",
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }}
+                            title={member.name}
+                          >
+                            {member.name}
+                          </div>
+                          <div
+                            className="pw-sub"
+                            style={{
+                              fontSize: 11,
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {member.designation || (member.role ? member.role.replace("_", " ") : "Member")}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                        <span
+                          style={{
+                            fontSize: 10,
+                            padding: "2px 6px",
+                            borderRadius: 4,
+                            background: "rgba(140, 135, 125, 0.15)",
+                            color: "#8C877D",
+                            border: "1px solid rgba(140, 135, 125, 0.3)",
+                          }}
+                        >
+                          Inactive
+                        </span>
+                        {canManageMembers && (
+                          <button
+                            type="button"
+                            onClick={() => handleReactivateMember(member.id, member.name)}
+                            style={{
+                              padding: "2px 8px",
+                              background: "rgba(111, 220, 149, 0.12)",
+                              border: "1px solid rgba(111, 220, 149, 0.3)",
+                              borderRadius: 4,
+                              color: "#6FDC95",
+                              fontSize: 11,
+                              cursor: "pointer",
+                              fontWeight: 500,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 3,
+                            }}
+                          >
+                            <RotateCcw size={10} />
+                            Reactivate
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 2-Column Body */}
+      <section
+        className="pw-body"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "340px 1fr",
+          gap: 12,
+          marginTop: 12,
+          alignItems: "start",
+        }}
+      >
+        {/* Left Column (340px) */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {/* Current Stage Card */}
+          <div className="pw-card">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div className="pw-lbl">Current stage</div>
+              <span className="pw-sub">
+                {currentStageDoneCount}/{currentStageTasks.length} tasks
+              </span>
+            </div>
+            <div style={{ fontSize: 20, marginTop: 10, color: "#ffffff", fontWeight: 500 }}>
+              <span style={{ color: "#e0a030", marginRight: 6 }}>–</span>
+              {currentStage?.name || "No active stage"}
+            </div>
+            <div className="pw-bar" style={{ marginTop: 12 }}>
+              <i style={{ width: `${currentStagePct}%` }} />
+            </div>
+
+            <div
+              className="pw-card-scroll"
+              style={{
+                maxHeight: 260,
+                marginTop: 16,
+                display: "flex",
+                flexDirection: "column",
+                gap: 14,
+                fontSize: 14,
+                paddingRight: 4,
+              }}
+            >
+              {currentStageTasks.length === 0 ? (
+                <div style={{ color: "#8c8c8c", fontSize: 12, fontStyle: "italic" }}>
+                  No tasks in current stage
+                </div>
+              ) : (
+                currentStageTasks.map((t) => {
+                  const isDone = isTaskCompleted(t.status);
+                  const isInProg = t.status === "in_progress";
+
+                  return (
+                    <div
+                      key={t.id}
+                      onClick={() => setSelectedTaskId(t.id)}
+                      style={{
+                        display: "flex",
+                        gap: 12,
+                        alignItems: "center",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <div
+                        className={`pw-chk ${isDone ? "d" : ""}`}
+                        onClick={(e) => handleToggleTask(t, e)}
+                        style={{
+                          borderColor: isDone ? "#4f9a72" : isInProg ? "#e0a030" : "#444",
+                        }}
+                      >
+                        {isDone ? (
+                          <Check size={12} strokeWidth={3} color="#080808" />
+                        ) : isInProg ? (
+                          <i
+                            style={{
+                              width: 8,
+                              height: 8,
+                              borderRadius: "50%",
+                              background: "#e0a030",
+                            }}
+                          />
+                        ) : null}
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div
+                          style={{
+                            color: isDone ? "#8c8c8c" : "#ffffff",
+                            textDecoration: isDone ? "line-through" : "none",
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {t.title}
+                        </div>
+                        <div className="pw-sub">
+                          {isDone ? "Completed" : isInProg ? "Started" : "Upcoming"}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Open Tasks by Status Donut Card */}
+          <div className="pw-card">
+            <div className="pw-lbl">Open tasks by status</div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 20,
+                marginTop: 14,
+              }}
+            >
+              <svg viewBox="0 0 140 140" width="130" height="130" aria-label={`${totalOpenCount} open tasks`}>
+                <g fill="none" strokeWidth="14" transform="rotate(-90 70 70)">
+                  {/* Todo arc */}
+                  {todoDash > 0 && (
+                    <circle
+                      cx="70"
+                      cy="70"
+                      r="52"
+                      stroke="#4f9a72"
+                      strokeDasharray={`${todoDash} ${circumference}`}
+                      strokeDashoffset="0"
+                    />
+                  )}
+                  {/* In progress arc */}
+                  {inProgDash > 0 && (
+                    <circle
+                      cx="70"
+                      cy="70"
+                      r="52"
+                      stroke="#e0a030"
+                      strokeDasharray={`${inProgDash} ${circumference}`}
+                      strokeDashoffset={`-${todoDash}`}
+                    />
+                  )}
+                  {/* In review arc */}
+                  {inReviewDash > 0 && (
+                    <circle
+                      cx="70"
+                      cy="70"
+                      r="52"
+                      stroke="#555555"
+                      strokeDasharray={`${inReviewDash} ${circumference}`}
+                      strokeDashoffset={`-${todoDash + inProgDash}`}
+                    />
+                  )}
+                  {totalOpenCount === 0 && (
+                    <circle cx="70" cy="70" r="52" stroke="#222222" />
+                  )}
+                </g>
+                <text
+                  x="70"
+                  y="76"
+                  textAnchor="middle"
+                  fill="#fff"
+                  fontSize="28"
+                  fontFamily="Poppins, sans-serif"
+                  fontWeight="500"
+                >
+                  {totalOpenCount}
+                </text>
+              </svg>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 13 }}>
+                <div style={{ color: "#cfcfcf" }}>
+                  <i
+                    style={{
+                      display: "inline-block",
+                      width: 8,
+                      height: 8,
+                      borderRadius: "50%",
+                      background: "#4f9a72",
+                      marginRight: 8,
+                    }}
+                  />
+                  To do · {todoCount}
+                </div>
+                <div style={{ color: "#cfcfcf" }}>
+                  <i
+                    style={{
+                      display: "inline-block",
+                      width: 8,
+                      height: 8,
+                      borderRadius: "50%",
+                      background: "#e0a030",
+                      marginRight: 8,
+                    }}
+                  />
+                  In progress · {inProgressCount}
+                </div>
+                <div style={{ color: "#cfcfcf" }}>
+                  <i
+                    style={{
+                      display: "inline-block",
+                      width: 8,
+                      height: 8,
+                      borderRadius: "50%",
+                      background: "#555555",
+                      marginRight: 8,
+                    }}
+                  />
+                  In review · {inReviewCount}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Needs Attention Card */}
+          <div className="pw-card" style={{ padding: 0, overflow: "hidden" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", padding: "16px 18px" }}>
+              <div className="pw-lbl" style={{ color: "#ff6a33" }}>
+                Needs attention
+              </div>
+              <span className="pw-sub">{overdueTasks.length} overdue</span>
+            </div>
+            {overdueTasks.length === 0 ? (
+              <div style={{ padding: "14px 18px", color: "#8c8c8c", fontSize: 13 }}>
+                No overdue tasks requiring attention.
+              </div>
+            ) : (
+              <div
+                className="pw-card-scroll"
+                style={{
+                  maxHeight: 260,
+                }}
+              >
+                {overdueTasks.map((t) => {
+                  const stageName = stages.find((s) => s.id === t.stageId)?.name || "Project";
+                  const daysLate = t.dueDate
+                    ? Math.max(1, differenceInDays(now, parseISO(t.dueDate)))
+                    : 0;
+
+                  return (
+                    <div
+                      key={t.id}
+                      onClick={() => setSelectedTaskId(t.id)}
+                      style={{
+                        padding: "12px 18px",
+                        borderTop: "1px solid #1d1d1d",
+                        fontSize: 13,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <div
+                        style={{
+                          color: "#FFFFFF",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {t.title}
+                      </div>
+                      <div className="pw-sub" style={{ marginTop: 2 }}>
+                        {stageName} · {daysLate} {daysLate === 1 ? "day" : "days"} late
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right Column: Milestones & tasks */}
+        <div className="pw-card" style={{ padding: 0, overflowX: "auto" }}>
+          {/* Header & Filters */}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              padding: "16px 18px",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 18, color: "#FFFFFF", fontWeight: 500 }}>
+                Milestones &amp; tasks
+              </div>
+              <div className="pw-sub" style={{ marginTop: 2 }}>
+                Tasks are grouped under their milestone
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className={`pw-fil ${activeFilter === "all" ? "on" : ""}`}
+                onClick={() => setActiveFilter("all")}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                className={`pw-fil ${activeFilter === "mine" ? "on" : ""}`}
+                onClick={() => setActiveFilter("mine")}
+              >
+                Mine
+              </button>
+              <button
+                type="button"
+                className={`pw-fil ${activeFilter === "priority" ? "on" : ""}`}
+                onClick={() => setActiveFilter("priority")}
+              >
+                Priority
+              </button>
+              <button
+                type="button"
+                className={`pw-fil ${activeFilter === "overdue" ? "on" : ""}`}
+                onClick={() => setActiveFilter("overdue")}
+              >
+                Overdue
+              </button>
+              <button
+                type="button"
+                className={`pw-fil ${activeFilter === "done" ? "on" : ""}`}
+                onClick={() => setActiveFilter("done")}
+              >
+                Done
+              </button>
+
+              {canBulkAssign && (
+                <button
+                  type="button"
+                  className={`pw-fil ${selectMode ? "on" : ""}`}
+                  onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
+                >
+                  {selectMode ? "Cancel selection" : "Select tasks"}
+                </button>
+              )}
+
+              {canCreateTask && (
+                <button
+                  type="button"
+                  className="pw-add"
+                  onClick={() => onNewTask?.()}
+                >
+                  <Plus size={16} strokeWidth={2.5} />
+                  Add Task
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Current task has nobody assigned: the project is waiting (Admin / Team Lead only) */}
+          {unassignedCurrentTask && (
+            <div
+              role="status"
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: 10,
+                padding: "10px 18px",
+                background: "rgba(255, 166, 77, 0.08)",
+                borderTop: "1px solid rgba(255, 166, 77, 0.25)",
+                fontSize: 13,
+                color: "#E8D9C4",
+              }}
+            >
+              <AlertTriangle size={15} color="#FFC38A" style={{ flexShrink: 0 }} />
+              <span style={{ flex: "1 1 260px" }}>
+                The current task <strong>{unassignedCurrentTask.title}</strong> has no assignee, so the project is waiting. Team members
+                cannot start any task until it is assigned.
+              </span>
+              <button type="button" className="pw-fil on" onClick={() => setTaskToAssign(unassignedCurrentTask)}>
+                Assign now
+              </button>
+            </div>
+          )}
+
+          {/* Bulk assignment bar */}
+          {selectMode && (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: 10,
+                padding: "10px 18px",
+                background: "#141a16",
+                borderTop: "1px solid #1d1d1d",
+                fontSize: 13,
+                color: "#CFCAC4",
+              }}
+            >
+              <span>{selectedIds.size} selected</span>
+              <select
+                value={bulkAssigneeId}
+                onChange={(e) => setBulkAssigneeId(e.target.value)}
+                aria-label="Assign selected tasks to"
+                style={{ background: "#0f0f0f", color: "#EEEEEE", border: "1px solid #2b2b2b", borderRadius: 6, padding: "6px 8px", fontSize: 13 }}
+              >
+                <option value="">Choose team member…</option>
+                {eligibleStaff.map((u) => (
+                  <option key={u.id} value={u.id}>{u.name}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="pw-add"
+                disabled={selectedIds.size === 0 || !bulkAssigneeId || bulkAssignMut.isPending}
+                onClick={handleBulkAssign}
+                style={selectedIds.size === 0 || !bulkAssigneeId || bulkAssignMut.isPending ? { opacity: 0.5, cursor: "not-allowed" } : undefined}
+              >
+                {bulkAssignMut.isPending ? "Assigning…" : "Assign selected"}
+              </button>
+              <span className="pw-sub">Assigning does not start tasks or activate milestones.</span>
+            </div>
+          )}
+
+          {/* Grouped Milestone Accordions */}
+          {stages.length === 0 ? (
+            <div style={{ padding: "36px 18px", textAlign: "center", color: "#8c8c8c", fontSize: 13 }}>
+              No milestones created yet.
+              {onNewStage && (
+                <div style={{ marginTop: 12 }}>
+                  <button type="button" className="pw-fil on" onClick={onNewStage}>
+                    + Create Milestone
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            stages.map((stage, sIdx) => {
+              const stageTasks = filteredTasks.filter((t) => t.stageId === stage.id);
+              const allStageTasks = projectTasks.filter((t) => t.stageId === stage.id);
+              const stageDoneTasks = allStageTasks.filter(
+                (t) => isTaskCompleted(t.status)
+              );
+              const stageOverdue = allStageTasks.filter((t) => {
+                if (isTaskCompleted(t.status) || t.status === "cancelled" || !t.dueDate) return false;
+                try {
+                  return isBefore(parseISO(t.dueDate), now);
+                } catch {
+                  return false;
+                }
+              });
+
+              const isStageOpen = openStages[stage.id] !== undefined ? openStages[stage.id] : sIdx === activeStageIndex;
+              const isCurrent = stage.id === project.currentStageId || sIdx === activeStageIndex;
+              const isCompleted = stage.status === "completed";
+              const stagePct = allStageTasks.length > 0
+                ? Math.round((stageDoneTasks.length / allStageTasks.length) * 100)
+                : isCompleted ? 100 : 0;
+
+              return (
+                <div key={stage.id}>
+                  {/* Milestone Accordion Header */}
+                  <div
+                    className="pw-ms"
+                    style={{ background: isCurrent ? "#141a16" : "transparent" }}
+                    onClick={() => toggleStageOpen(stage.id)}
+                  >
+                    <div
+                      className="pw-mn"
+                      style={{
+                        background: isCurrent ? "#2f6b4f" : "#1a1a1a",
+                        color: isCurrent ? "#ffffff" : "#9a9a9a",
+                        fontWeight: isCurrent ? 600 : 400,
+                      }}
+                    >
+                      M{sIdx + 1}
+                    </div>
+
+                    <div>
+                      <div style={{ color: "#ffffff", fontWeight: 500 }}>{stage.name}</div>
+                      <div className="pw-sub">
+                        {isCurrent ? "Current milestone" : isCompleted ? "Completed" : "Upcoming"}
+                        {selectMode && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const ids = allStageTasks.filter(isSelectable).map((t) => t.id);
+                              setSelectedIds((prev) => {
+                                const next = new Set(prev);
+                                const allOn = ids.length > 0 && ids.every((id) => next.has(id));
+                                ids.forEach((id) => (allOn ? next.delete(id) : next.add(id)));
+                                return next;
+                              });
+                            }}
+                            style={{ marginLeft: 8, background: "none", border: "none", color: "#6FDC95", cursor: "pointer", fontSize: 11, padding: 0, textDecoration: "underline" }}
+                          >
+                            Select milestone
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="pw-bar">
+                        <i style={{ width: `${stagePct}%` }} />
+                      </div>
+                      <div className="pw-sub" style={{ marginTop: 4 }}>
+                        {stageDoneTasks.length}/{allStageTasks.length} tasks
+                      </div>
+                    </div>
+
+                    <div>
+                      {stageOverdue.length > 0 ? (
+                        <span className="pw-chip pw-c-od">{stageOverdue.length} overdue</span>
+                      ) : isCompleted ? (
+                        <span className="pw-chip pw-c-done">Completed</span>
+                      ) : isCurrent ? (
+                        <span className="pw-chip pw-c-prog">In progress</span>
+                      ) : (
+                        <span className="pw-chip pw-c-up">Upcoming</span>
+                      )}
+                    </div>
+
+                    <div style={{ color: "#8c8c8c", display: "grid", placeItems: "center" }}>
+                      {isStageOpen ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
+                    </div>
+                  </div>
+
+                  {/* Task List under Milestone (when expanded) */}
+                  {isStageOpen && (
+                    <div>
+                      {stageTasks.length === 0 ? (
+                        <div
+                          style={{
+                            padding: "12px 18px 12px 64px",
+                            fontSize: 13,
+                            color: "#8c8c8c",
+                            borderTop: "1px solid #1d1d1d",
+                            fontStyle: "italic",
+                          }}
+                        >
+                          {activeFilter === "all" && allStageTasks.length > 0 && stageDoneTasks.length === allStageTasks.length ? "All tasks in this milestone are done. See the Done filter." : "No tasks match current filter in this milestone."}
+                        </div>
+                      ) : (
+                        <div
+                          className="pw-card-scroll"
+                          style={{
+                            maxHeight: 360,
+                          }}
+                        >
+                          {stageTasks.map((t) => {
+                            const isDone = isTaskCompleted(t.status);
+                            const isCancelled = t.status === "cancelled";
+                            const isInProg = t.status === "in_progress";
+                            const isOver = t.dueDate && !isDone && !isCancelled && isBefore(parseISO(t.dueDate), now);
+
+                            const assignee = users.find((u) => u.id === t.assigneeId) || (t as any).assignee;
+                            const initials = assignee
+                              ? (assignee.avatarInitials ||
+                                 assignee.name
+                                   ?.split(" ")
+                                   .map((n: string) => n[0])
+                                   .join("")
+                                   .slice(0, 2)
+                                   .toUpperCase())
+                              : "—";
+
+                            const dueDateLabel = t.dueDate
+                              ? format(parseISO(t.dueDate), "dd MMM")
+                              : "—";
+
+                            return (
+                              <div
+                                key={t.id}
+                                className="pw-trow"
+                                onClick={() => (selectMode ? (isSelectable(t) && toggleSelected(t.id)) : setSelectedTaskId(t.id))}
+                                style={{ cursor: "pointer" }}
+                              >
+                                {selectMode ? (
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Select ${t.title}`}
+                                    checked={selectedIds.has(t.id)}
+                                    disabled={!isSelectable(t)}
+                                    onClick={(e) => e.stopPropagation()}
+                                    onChange={() => toggleSelected(t.id)}
+                                    style={{ width: 16, height: 16, accentColor: "#2F7556" }}
+                                  />
+                                ) : (
+                                <div
+                                  className={`pw-chk ${isDone ? "d" : ""}`}
+                                  onClick={(e) => handleToggleTask(t, e)}
+                                  style={{
+                                    borderColor: isDone ? "#4f9a72" : isCancelled ? "#555" : isOver ? "#ff6a33" : "#444",
+                                    opacity: isCancelled ? 0.35 : 1,
+                                    cursor: isCancelled ? "not-allowed" : "pointer",
+                                  }}
+                                >
+                                  {isDone && <Check size={12} strokeWidth={3} color="#080808" />}
+                                </div>
+                                )}
+
+                                <div
+                                  style={{
+                                    color: isDone ? "#8c8c8c" : isCancelled ? "#7a7a7a" : "#EEEEEE",
+                                    textDecoration: isDone || isCancelled ? "line-through" : "none",
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  {t.title}
+                                  {(taskTimes?.byTask?.[t.id] ?? 0) > 0 && (
+                                    <span title="Tracked work time on this task" style={{ marginLeft: 8, fontSize: 11, color: "#6FDC95", textDecoration: "none" }}>
+                                      {formatWorkSeconds(taskTimes!.byTask[t.id])}
+                                    </span>
+                                  )}
+                                  <span style={{ marginLeft: 8, verticalAlign: "middle" }}>
+                                    <ClientRevisionTaskBadge taskId={t.id} status={t.status} compact />
+                                  </span>
+                                </div>
+
+                                <div>
+                                  {isCancelled ? (
+                                    <span
+                                      className="pw-chip"
+                                      style={{
+                                        background: "rgba(255, 107, 94, 0.12)",
+                                        color: "#FF9A8F",
+                                        border: "1px solid rgba(255, 107, 94, 0.25)",
+                                      }}
+                                    >
+                                      Cancelled
+                                    </span>
+                                  ) : isDone ? (
+                                    <span className="pw-chip pw-c-done">Done</span>
+                                  ) : isOver ? (
+                                    <span className="pw-chip pw-c-od">Overdue</span>
+                                  ) : isInProg ? (
+                                    <span className="pw-chip pw-c-prog">Started</span>
+                                  ) : (
+                                    <span className="pw-chip pw-c-up">Upcoming</span>
+                                  )}
+                                </div>
+
+                                <div className="pw-av">{initials}</div>
+
+                                <div
+                                  className="pw-sub"
+                                  style={{
+                                    color: isCancelled ? "#555" : isOver ? "#ff6a33" : isInProg ? "#e0a030" : "#8c8c8c",
+                                    textAlign: "right",
+                                  }}
+                                >
+                                  {dueDateLabel}
+                                </div>
+
+                                <div style={{ display: "flex", justifyContent: "center" }}>
+                                  <TaskActionMenu
+                                    task={t}
+                                    project={project}
+                                    onEdit={() => setSelectedTaskId(t.id)}
+                                    onAssign={() => setTaskToAssign(t)}
+                                    onCancelTask={() => setTaskToCancel(t)}
+                                    onDeleteTask={() => setTaskToDelete(t)}
+                                    onArchiveTask={() => setTaskToArchive(t)}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Add task row (Admin / Team Lead only) */}
+                      {canCreateTask && (
+                      <div
+                        className="pw-trow"
+                        onClick={() => onNewTask?.(stage.id)}
+                        style={{
+                          color: "#8c8c8c",
+                          fontSize: 13,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Plus size={16} strokeWidth={2} />
+                        <div>Add task to {stage.name}</div>
+                        <div />
+                        <div />
+                        <div />
+                        <div />
+                      </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </section>
+
+      {/* Task Drawer for viewing/editing tasks */}
+      {selectedTaskId && (
+        <TaskDrawer
+          taskId={selectedTaskId}
+          onClose={() => setSelectedTaskId(null)}
+          readonly={project.status === "cancelled"}
+        />
       )}
 
-      {/* Task drawer */}
-      <TaskDrawer
-        taskId={selectedTaskId}
-        readonly={user?.role === "staff"}
-        onClose={() => setSelectedTaskId(null)}
+      {/* Quick assign / reassign (any milestone) */}
+      <AssignTaskDialog
+        task={taskToAssign}
+        project={project}
+        open={!!taskToAssign}
+        onClose={() => setTaskToAssign(null)}
       />
-    </>
+
+      {/* Task Lifecycle Dialogs */}
+      <CancelTaskDialog
+        task={taskToCancel}
+        open={!!taskToCancel}
+        onClose={() => setTaskToCancel(null)}
+      />
+
+      <DeleteTaskDialog
+        task={taskToDelete}
+        open={!!taskToDelete}
+        onClose={() => setTaskToDelete(null)}
+        onSwitchToCancel={() => {
+          const t = taskToDelete;
+          setTaskToDelete(null);
+          setTaskToCancel(t);
+        }}
+        onSwitchToArchive={() => {
+          const t = taskToDelete;
+          setTaskToDelete(null);
+          setTaskToArchive(t);
+        }}
+      />
+
+      <ArchiveTaskDialog
+        task={taskToArchive}
+        open={!!taskToArchive}
+        onClose={() => setTaskToArchive(null)}
+      />
+    </div>
   );
 }
-
-// ─── Minimal select ───────────────────────────────────────────────────────────
-
-function Select({
-  value,
-  onChange,
-  options,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  options: { value: string; label: string }[];
-}) {
-  return (
-    <select
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      style={{
-        padding: "6px 10px",
-        borderRadius: "var(--radius-sm)",
-        background: "var(--color-bg-input)",
-        border: "1px solid var(--color-border)",
-        color: "var(--color-text-secondary)",
-        fontSize: "var(--text-sm)",
-        cursor: "pointer",
-      }}
-    >
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
-  );
-}
-
-
-
-
-
-
-
-
-
-
-
-
-

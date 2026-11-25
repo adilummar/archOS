@@ -4,7 +4,7 @@
  * Fee milestone tracker, invoices list, expense summary, cost vs fee, profitability indicator.
  */
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { format, parseISO } from "date-fns";
 import { DollarSign, TrendingUp, TrendingDown, FileText, Receipt } from "lucide-react";
 import { useFinanceStore } from "../../lib/store/finance.store";
@@ -20,14 +20,12 @@ function formatINR(amount: number) {
 }
 
 export function FinanceTab({ project }: { project: Project }) {
-  const { invoices, expenses, markInvoiceSent, recordPayment } = useFinanceStore();
-  const { user } = useAuthStore();
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
+  const invoices = useFinanceStore((s) => s.invoices);
+  const expenses = useFinanceStore((s) => s.expenses);
+  const markInvoiceSent = useFinanceStore((s) => s.markInvoiceSent);
+  const recordPayment = useFinanceStore((s) => s.recordPayment);
+  const user = useAuthStore((s) => s.user);
+  const [loading] = useState(false); // fake 1.2s skeleton removed (perf audit F-01)
 
   const projectInvoices = invoices.filter((i) => i.projectId === project.id);
   const projectExpenses = expenses.filter((e) => e.projectId === project.id);

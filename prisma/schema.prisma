@@ -10,35 +10,38 @@ datasource db {
 // ─── FIRM ──────────────────────────────────────────────────────────────────
 
 model Firm {
-  id                 String   @id @default(uuid())
-  name               String
-  slug               String   @unique @default("") // URL-safe identifier e.g. "cda"
-  logo               String?
-  address            String
-  phone              String
-  email              String
-  gstin              String?
-  website            String?
-  planType           String   @default("starter") // starter, professional, enterprise
-  priorityPeriodDays Int      @default(7)
-  minimumTaskLeadTimeDays Int @default(3)
-  status             String   @default("ACTIVE") // ACTIVE, SUSPENDED
-  onboardingState    String   @default("NOT_STARTED") // NOT_STARTED, IN_PROGRESS, COMPLETED
-  enabledFeatures    String[] @default(["DASHBOARD", "PROJECTS", "TASKS", "STAFF", "ATTENDANCE"])
-  createdAt          DateTime @default(now())
+  id                      String   @id @default(uuid())
+  name                    String
+  slug                    String   @unique @default("") // URL-safe identifier e.g. "cda"
+  logo                    String?
+  address                 String
+  phone                   String
+  email                   String
+  gstin                   String?
+  website                 String?
+  planType                String   @default("starter") // starter, professional, enterprise
+  priorityPeriodDays      Int      @default(7)
+  minimumTaskLeadTimeDays Int      @default(3)
+  status                  String   @default("ACTIVE") // ACTIVE, SUSPENDED
+  onboardingState         String   @default("NOT_STARTED") // NOT_STARTED, IN_PROGRESS, COMPLETED
+  enabledFeatures         String[] @default(["DASHBOARD", "PROJECTS", "TASKS", "STAFF", "ATTENDANCE"])
+  createdAt               DateTime @default(now())
 
-  timezone           String   @default("Asia/Kolkata")
-  officeStartTime    String   @default("09:15")
-  annualLeaveQuota   Int      @default(21)
-  workweekDays       Int[]    @default([1, 2, 3, 4, 5])
+  timezone         String  @default("Asia/Kolkata")
+  officeStartTime  String  @default("09:15")
+  officeEndTime    String? @default("18:00")
+  annualLeaveQuota Int     @default(21)
+  workweekDays     Int[]   @default([1, 2, 3, 4, 5])
+  saturdayPolicy   String  @default("all_off") // all_off, all_working, second_fourth_off, first_third_off
 
   users            User[]
   projects         Project[]
   projectTemplates ProjectTemplate[]
+  categories       ProjectCategory[]
   clients          Client[]
   activityLogs     ActivityLog[]
   leaveRequests    LeaveRequest[]
-
+  holidays         FirmHoliday[]
 }
 
 // ─── USERS (STAFF) ─────────────────────────────────────────────────────────
@@ -49,7 +52,7 @@ model User {
   firm            Firm      @relation(fields: [firmId], references: [id], onDelete: Cascade)
   name            String
   email           String    @unique
-  passwordHash    String?   // bcrypt hash — never plaintext, never exposed to client
+  passwordHash    String? // bcrypt hash — never plaintext, never exposed to client
   phone           String?
   role            String // admin, team_lead, staff, accounts
   designation     String?
@@ -61,18 +64,23 @@ model User {
   discontinuedAt  DateTime?
 
   // Relations
-  assignedTasks      Task[]              @relation("TaskAssignee")
-  createdTasks       Task[]              @relation("TaskCreator")
-  projectsAsLead     Project[]           @relation("ProjectTeamLead")
-  timeLogs           TimeLog[]
-  activityLogs       ActivityLog[]
-  projectStaff       ProjectStaff[]
-  attendanceSessions AttendanceSession[] @relation("UserAttendance")
-  reviewCycles       TaskReviewCycle[]
-  assignmentOverridesAuthored TaskAssignmentOverride[] @relation("OverrideAuthor")
-  assignmentOverridesTargeted TaskAssignmentOverride[] @relation("OverrideTarget")
-  leaveRequests               LeaveRequest[]           @relation("UserLeaveRequests")
-  reviewedLeaveRequests       LeaveRequest[]           @relation("LeaveReviewer")
+  assignedTasks                 Task[]                        @relation("TaskAssignee")
+  createdTasks                  Task[]                        @relation("TaskCreator")
+  projectsAsLead                Project[]                     @relation("ProjectTeamLead")
+  timeLogs                      TimeLog[]
+  activityLogs                  ActivityLog[]
+  projectStaff                  ProjectStaff[]
+  attendanceSessions            AttendanceSession[]           @relation("UserAttendance")
+  resolvedAttendanceSessions    AttendanceSession[]           @relation("AttendanceResolver")
+  reviewCycles                  TaskReviewCycle[]
+  assignmentOverridesAuthored   TaskAssignmentOverride[]      @relation("OverrideAuthor")
+  assignmentOverridesTargeted   TaskAssignmentOverride[]      @relation("OverrideTarget")
+  leaveRequests                 LeaveRequest[]                @relation("UserLeaveRequests")
+  reviewedLeaveRequests         LeaveRequest[]                @relation("LeaveReviewer")
+  sessionAdjustments            TaskWorkSessionAdjustment[]   @relation("WorkSessionAdjuster")
+  reviewedDeclarations          TaskWorkSessionDeclaration[]  @relation("DeclarationReviewer")
+  attendanceCorrections         AttendanceCorrectionRequest[] @relation("AttendanceCorrectionRequester")
+  reviewedAttendanceCorrections AttendanceCorrectionRequest[] @relation("AttendanceCorrectionReviewer")
 
   @@index([firmId])
 }
@@ -134,18 +142,47 @@ model Project {
   templateId String?
   template   ProjectTemplate? @relation(fields: [templateId], references: [id])
 
+  categoryId String?
+  category   ProjectCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
   @@index([firmId])
   @@index([status])
+  @@index([categoryId])
+}
+
+// ─── PROJECT CATEGORIES ───────────────────────────────────────────────────
+
+model ProjectCategory {
+  id          String   @id @default(uuid())
+  firmId      String
+  firm        Firm     @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  name        String
+  slug        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  projects Project[]
+
+  @@unique([firmId, name])
+  @@index([firmId])
+  @@index([firmId, isActive])
 }
 
 // Many-to-many: Project ↔ Staff
 model ProjectStaff {
-  projectId String
-  userId    String
-  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId     String
+  userId        String
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status        String    @default("active") // active, inactive
+  assignedAt    DateTime  @default(now())
+  deactivatedAt DateTime?
 
   @@id([projectId, userId])
+  @@index([projectId, status])
+  @@index([userId, status])
 }
 
 // ─── PROJECT STAGES ────────────────────────────────────────────────────────
@@ -158,7 +195,7 @@ model ProjectStage {
   order                    Int
   status                   String    @default("pending") // pending, in_progress, completed, blocked
   isClientApprovalRequired Boolean   @default(false)
-  clientApprovalStatus     String?   // pending, approved, revision_requested
+  clientApprovalStatus     String? // pending, approved, revision_requested
   clientApprovalNote       String?
   clientApprovedAt         DateTime?
   startDate                DateTime?
@@ -181,46 +218,310 @@ model ProjectStage {
 // ─── TASKS ─────────────────────────────────────────────────────────────────
 
 model Task {
-  id             String        @id @default(uuid())
-  firmId         String
-  projectId      String
-  project        Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  stageId        String?
-  stage          ProjectStage? @relation(fields: [stageId], references: [id])
-  assigneeId     String?
-  assignee       User?         @relation("TaskAssignee", fields: [assigneeId], references: [id])
-  assignerId     String?
-  assigner       User?         @relation("TaskCreator", fields: [assignerId], references: [id])
-  title          String
-  description    String?
-  order          Int           @default(0)
-  status         String        @default("todo") // todo, in_progress, review, approved, done, blocked
-  priority       String        @default("normal") // low, normal, high
-  dueDate        DateTime?
-  startedAt      DateTime?
-  startDate      DateTime?
-  completedAt    DateTime?
-  approvalStatus String?       // pending, approved, revision_requested, rejected
-  approvalNote   String?
-  approvedById   String?
+  id                  String                   @id @default(uuid())
+  firmId              String
+  projectId           String
+  project             Project                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  stageId             String?
+  stage               ProjectStage?            @relation(fields: [stageId], references: [id])
+  assigneeId          String?
+  assignee            User?                    @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  assignerId          String?
+  assigner            User?                    @relation("TaskCreator", fields: [assignerId], references: [id])
+  title               String
+  description         String?
+  order               Int                      @default(0)
+  status              String                   @default("todo") // todo, in_progress, review, approved, done, blocked
+  priority            String                   @default("normal") // low, normal, high
+  dueDate             DateTime?
+  startedAt           DateTime?
+  startDate           DateTime?
+  completedAt         DateTime?
+  approvalStatus      String? // pending, approved, revision_requested, rejected
+  approvalNote        String?
+  approvedById        String?
   assignmentOverrides TaskAssignmentOverride[]
-  isBlocked      Boolean       @default(false)
-  blockedReason  String?
-  tags           String[]
+  isBlocked           Boolean                  @default(false)
+  blockedReason       String?
+  isAtRisk            Boolean                  @default(false)
+  riskReason          String?
+  tags                String[]
   // ── P2-A: archive support ──
-  isArchived     Boolean       @default(false)
-  archivedAt     DateTime?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  isArchived          Boolean                  @default(false)
+  archivedAt          DateTime?
+  // ── Review workflow: persisted counters/timestamps (revisionCount only counts explicit rework requests) ──
+  revisionCount       Int                      @default(0)
+  firstSubmittedAt    DateTime?
+  lastSubmittedAt     DateTime?
+  approvedAt          DateTime?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
 
-  subtasks     Subtask[]
-  reviewCycles TaskReviewCycle[]
+  subtasks        Subtask[]
+  reviewCycles    TaskReviewCycle[]
+  workSessions    TaskWorkSession[]
+  revisions       TaskRevision[]
+  clientRevisions TaskClientRevision[]
 
   @@index([firmId])
   @@index([projectId])
   @@index([assigneeId])
   @@index([status])
   @@index([projectId, isArchived])
+}
+
+// ─── TASK WORK SESSIONS ────────────────────────────────────────────────────
+// Server-authoritative active-work periods of a task: opened by the explicit Start/Resume action, closed by
+// submit-for-review (or cancel / archive / reassign). Duration is derived from the two persisted timestamps.
+// A partial unique index (see the migration) allows at most one OPEN session per task and user.
+
+model TaskWorkSession {
+  id               String              @id @default(uuid())
+  firmId           String
+  taskId           String
+  task             Task                @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  userId           String // the staff member doing the work (the assignee)
+  startedAt        DateTime            @default(now())
+  endedAt          DateTime?
+  durationSeconds  Int?
+  startedById      String // actor who clicked Start / Resume
+  endedById        String?
+  startEvent       String // start | resume | checkin | switch
+  endReason        String? // submitted | cancelled | archived | reassigned | closed
+  fromStatus       String? // task status before the start transition
+  toStatus         String? // task status after the end transition (for revision sessions: the revision status)
+  // NULL = work on the ORIGINAL task. Non-NULL = work on a post-completion client revision (never mixed with original time).
+  clientRevisionId String?
+  clientRevision   TaskClientRevision? @relation(fields: [clientRevisionId], references: [id], onDelete: Restrict)
+  isAdjusted       Boolean             @default(false)
+  createdAt        DateTime            @default(now())
+
+  adjustment   TaskWorkSessionAdjustment?
+  declarations TaskWorkSessionDeclaration[]
+
+  @@index([firmId])
+  @@index([taskId])
+  @@index([userId])
+  @@index([clientRevisionId])
+}
+
+// ─── TASK WORK SESSION ADJUSTMENTS (OPTION A AUDIT LEDGER) ─────────────────
+// Immutable record created when an Admin resolves a stale or ambiguous work session.
+// Preserves the original values (including NULL state) while allowing duration reporting to remain consistent.
+
+model TaskWorkSessionAdjustment {
+  id                       String                      @id @default(uuid())
+  firmId                   String
+  sessionId                String                      @unique // exactly one Option A closure per session
+  session                  TaskWorkSession             @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  declarationId            String?                     @unique
+  declaration              TaskWorkSessionDeclaration? @relation(fields: [declarationId], references: [id], onDelete: Restrict)
+  source                   String // admin_resolution | declaration_approval
+  // ── immutable snapshot of the ORIGINAL session (explicit NULLs = it was open) ──
+  originalUserId           String
+  originalTaskId           String
+  originalClientRevisionId String?
+  originalStartedAt        DateTime
+  originalEndedAt          DateTime? // always NULL for an open-session closure
+  originalDurationSeconds  Int? // always NULL for an open-session closure
+  originalEndReason        String?
+  originalFromStatus       String?
+  originalToStatus         String?
+  originalStartEvent       String
+  originalAttendanceState  String // e.g. "working@2026-11-09", "checked_out@2026-11-09" or "not_tracked"
+  // ── resolution ──
+  actorId                  String
+  actor                    User                        @relation("WorkSessionAdjuster", fields: [actorId], references: [id], onDelete: Restrict)
+  actorRole                String
+  resolvedAt               DateTime                    @default(now())
+  reason                   String
+  isSelfResolution         Boolean                     @default(false)
+  acknowledgedOverlap      Boolean                     @default(false)
+  adjustedEndedAt          DateTime
+  adjustedDurationSeconds  Int
+  evidenceSnapshot         Json
+  createdAt                DateTime                    @default(now())
+
+  @@index([firmId])
+  @@index([actorId])
+}
+
+// ─── TASK WORK SESSION DECLARATIONS (NO-ATTENDANCE WORKFLOW) ───────────────
+// Submitted by the session owner when a session is left open in a firm WITHOUT attendance tracking.
+// A declaration is only a proposal: it credits NO time until approved. Finalized rows are immutable; a resubmission is
+// a NEW row linked to the previous one through supersedesId. One pending declaration per session (partial unique index).
+
+model TaskWorkSessionDeclaration {
+  id              String                      @id @default(uuid())
+  firmId          String
+  sessionId       String
+  session         TaskWorkSession             @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  userId          String
+  declaredEndedAt DateTime
+  reason          String
+  status          String                      @default("pending") // pending | approved | rejected | withdrawn | superseded
+  supersedesId    String?                     @unique
+  supersedes      TaskWorkSessionDeclaration? @relation("DeclarationChain", fields: [supersedesId], references: [id], onDelete: NoAction)
+  supersededBy    TaskWorkSessionDeclaration? @relation("DeclarationChain")
+  reviewedById    String?
+  reviewer        User?                       @relation("DeclarationReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewedAt      DateTime?
+  reviewReason    String?
+  isSelfReview    Boolean                     @default(false)
+  adjustment      TaskWorkSessionAdjustment?
+  createdAt       DateTime                    @default(now())
+  updatedAt       DateTime                    @updatedAt
+
+  @@index([firmId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([status])
+}
+
+// ─── ATTENDANCE CORRECTION REQUESTS (missed / accidental checkout) ─────────────────────────────────────────
+// Employee-declared end time for a day whose checkout is missing (missed_checkout) or was pressed by mistake
+// (accidental_checkout). A request is only a proposal: it credits NO time until approved. The original checkout record
+// (and totals) is snapshotted here and NEVER overwritten: an approved accidental_checkout correction is a ledger entry
+// (approvedMinutes, appliedToSession=false) added on top of the stored totals; an approved missed_checkout fills the
+// session's EMPTY checkout (appliedToSession=true). Finalized rows are immutable; a resubmission is a NEW row linked via
+// supersedesId. One pending request per session (partial unique index). Constraints / triggers live in the migration.
+model AttendanceCorrectionRequest {
+  id                          String                       @id @default(uuid())
+  firmId                      String
+  sessionId                   String
+  session                     AttendanceSession            @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  userId                      String
+  user                        User                         @relation("AttendanceCorrectionRequester", fields: [userId], references: [id], onDelete: Restrict)
+  type                        String // missed_checkout | accidental_checkout
+  declaredEndTime             DateTime
+  reason                      String
+  status                      String                       @default("pending") // pending | approved | rejected | withdrawn
+  supersedesId                String?                      @unique
+  supersedes                  AttendanceCorrectionRequest? @relation("AttendanceCorrectionChain", fields: [supersedesId], references: [id], onDelete: NoAction)
+  supersededBy                AttendanceCorrectionRequest? @relation("AttendanceCorrectionChain")
+  // immutable snapshot of the original attendance record at filing time
+  originalStatus              String
+  originalCheckInTime         DateTime
+  originalCheckOutTime        DateTime? // NULL for a missed checkout
+  originalTotalWorkMinutes    Int
+  originalTotalElapsedMinutes Int
+  reviewedById                String?
+  reviewer                    User?                        @relation("AttendanceCorrectionReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewedAt                  DateTime?
+  reviewReason                String?
+  isSelfReview                Boolean                      @default(false)
+  approvedMinutes             Int? // set on approval
+  appliedToSession            Boolean                      @default(false) // true: the session's empty checkout was filled (missed); false: ledger-only (accidental)
+  createdAt                   DateTime                     @default(now())
+  updatedAt                   DateTime                     @updatedAt
+
+  @@index([firmId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([status])
+}
+
+// ─── TASK REVISIONS (rework requests) ───────────────────────────────────────
+// One row per explicit rework request by an authorized reviewer. Never overwritten; unique per (taskId, revisionNumber).
+
+model TaskRevision {
+  id             String    @id @default(uuid())
+  firmId         String
+  taskId         String
+  task           Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  revisionNumber Int
+  reviewerId     String
+  assigneeId     String?
+  reason         String?
+  feedback       String
+  requestedAt    DateTime  @default(now())
+  resumedAt      DateTime?
+  resubmittedAt  DateTime?
+  decidedAt      DateTime?
+  decidedById    String?
+  outcome        String    @default("pending") // pending | approved | revision_requested | cancelled
+  createdAt      DateTime  @default(now())
+
+  @@unique([taskId, revisionNumber])
+  @@index([firmId])
+  @@index([taskId])
+}
+
+// ─── TASK CLIENT REVISIONS (post-completion) ────────────────────────────────
+// One row per client-requested revision of an already COMPLETED task. The task itself is never modified by this
+// workflow (status, completedAt, approval, assignee, milestone all stay as they were); the revision has its own
+// lifecycle: requested → assigned → in_progress → submitted → (reviewing) → rework_required ↔ in_progress → approved → closed
+// (or cancelled). The whole cycle (including every correction round) stays ONE row. Never overwritten or deleted.
+// Constraints that Prisma cannot express (partial unique "one open revision per task", CHECKs) live in the migration.
+
+model TaskClientRevision {
+  id                       String    @id @default(uuid())
+  firmId                   String
+  taskId                   String
+  task                     Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  revisionNumber           Int // per-task sequence 1,2,3...; never reused
+  source                   String    @default("other") // phone | email | meeting | site_visit | other
+  requestDescription       String
+  clientFeedback           String?
+  clientRequestedAt        DateTime?
+  requestedAt              DateTime  @default(now())
+  requestedById            String
+  status                   String    @default("requested") // requested | assigned | in_progress | submitted | reviewing | rework_required | approved | closed | cancelled
+  actionOwner              String    @default("assigner") // assigner | staff | reviewer | none (tied to status by a CHECK)
+  assigneeId               String?
+  assignedById             String?
+  assignedAt               DateTime?
+  dueDate                  DateTime?
+  firstStartedAt           DateTime?
+  lastStartedAt            DateTime?
+  firstSubmittedAt         DateTime?
+  lastSubmittedAt          DateTime?
+  submissionCount          Int       @default(0)
+  returnCount              Int       @default(0)
+  reviewerId               String?
+  reviewStartedAt          DateTime?
+  approvedAt               DateTime?
+  approvedById             String?
+  closedAt                 DateTime?
+  closedById               String?
+  cancelledAt              DateTime?
+  cancelledById            String?
+  cancelReason             String?
+  // Audit snapshot of the ORIGINAL completion at the time the revision was requested (Task columns stay the source of truth).
+  taskCompletedAtSnapshot  DateTime?
+  taskApprovedAtSnapshot   DateTime?
+  taskApprovedByIdSnapshot String?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  events       TaskClientRevisionEvent[]
+  workSessions TaskWorkSession[]
+
+  @@unique([taskId, revisionNumber])
+  @@index([firmId, status])
+  @@index([assigneeId, status])
+  @@index([taskId])
+}
+
+// Append-only history of a client revision (assignment history, submissions, review rounds + feedback).
+model TaskClientRevisionEvent {
+  id            String             @id @default(uuid())
+  firmId        String
+  revisionId    String
+  revision      TaskClientRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  taskId        String
+  type          String // requested | assigned | reassigned | started | resumed | submitted | review_started | returned | approved | closed | cancelled | note
+  actorId       String
+  assigneeId    String? // assignee after the event
+  fromStatus    String?
+  toStatus      String?
+  feedback      String? // return feedback / cancel reason / note
+  workSessionId String?
+  createdAt     DateTime           @default(now())
+
+  @@index([firmId])
+  @@index([revisionId, createdAt])
+  @@index([taskId])
 }
 
 // ─── SUBTASKS ──────────────────────────────────────────────────────────────
@@ -278,71 +579,115 @@ model ActivityLog {
   entityId    String
   action      String // created, updated, deleted, approved, etc.
   description String
+  // Optional structured detail, e.g. { fromStatus, toStatus, sessionId, durationSeconds }
+  metadata    Json?
   createdAt   DateTime @default(now())
 
   @@index([firmId])
   @@index([projectId])
   @@index([userId])
   @@index([createdAt])
+  @@index([entity, entityId])
 }
 
 // ─── ATTENDANCE ─────────────────────────────────────────────────────────────
-// One session per user per day. Tracks overall presence + current task.
+// One session per user per day. Tracks overall presence + multiple work intervals.
 
 model AttendanceSession {
-  id                String    @id @default(uuid())
-  firmId            String
-  userId            String
-  user              User      @relation("UserAttendance", fields: [userId], references: [id], onDelete: Cascade)
-  date              String // YYYY-MM-DD — one session per user per day
-  checkInTime       DateTime  @default(now())
-  checkOutTime      DateTime?
-  status            String    @default("working") // working | on_break | checked_out
-  currentProjectId  String?
-  currentTaskId     String? // the task currently being worked on
-  totalWorkMinutes  Int       @default(0)
-  totalBreakMinutes Int       @default(0)
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  id                  String    @id @default(uuid())
+  firmId              String
+  userId              String
+  user                User      @relation("UserAttendance", fields: [userId], references: [id], onDelete: Restrict)
+  date                String // YYYY-MM-DD in firm-local timezone
+  checkInTime         DateTime  @default(now())
+  checkOutTime        DateTime?
+  status              String    @default("working") // working | on_break | idle | checked_out | missed_checkout | quarantined
+  currentProjectId    String?
+  currentTaskId       String? // the task currently being worked on
+  totalWorkMinutes    Int       @default(0)
+  totalBreakMinutes   Int       @default(0)
+  totalElapsedMinutes Int       @default(0)
+  isFlagged           Boolean   @default(false)
+  flaggedReason       String?
+  resolvedById        String?
+  resolvedBy          User?     @relation("AttendanceResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolutionType      String? // OFFICE_HOURS | LAST_ACTIVITY | CUSTOM
+  resolutionNote      String?
+  resolvedAt          DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  workIntervals      AttendanceWorkInterval[]
+  taskSegments       TaskTimeSegment[]
+  breakRecords       BreakRecord[]
+  correctionRequests AttendanceCorrectionRequest[]
+
+  @@unique([firmId, userId, date]) // one session per firm, user, local date
+  @@index([firmId])
+  @@index([userId])
+  @@index([date])
+  @@index([status])
+}
+
+// Distinct work shifts within a single daily attendance session
+model AttendanceWorkInterval {
+  id              String            @id @default(uuid())
+  sessionId       String
+  session         AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  intervalIndex   Int               @default(1)
+  checkInTime     DateTime          @default(now())
+  checkOutTime    DateTime?
+  durationMinutes Int? // calculated on checkout
+  checkoutNote    String?
+  status          String            @default("active") // active | completed | abandoned | admin_resolved | quarantined
+  isAdjusted      Boolean           @default(false)
+  createdAt       DateTime          @default(now())
 
   taskSegments TaskTimeSegment[]
   breakRecords BreakRecord[]
 
-  @@unique([userId, date]) // one session per user per day
-  @@index([firmId])
-  @@index([userId])
-  @@index([date])
+  @@index([sessionId])
+  @@index([status])
 }
 
-// One row per task worked on within a session.
-// Each time user switches tasks a new row is created.
-
+// One row per task worked on within a session and work interval.
 model TaskTimeSegment {
-  id                    String            @id @default(uuid())
+  id                    String                  @id @default(uuid())
   sessionId             String
-  session               AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  session               AttendanceSession       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  workIntervalId        String?
+  workInterval          AttendanceWorkInterval? @relation(fields: [workIntervalId], references: [id], onDelete: Cascade)
   projectId             String
   taskId                String
-  startTime             DateTime          @default(now())
+  startTime             DateTime                @default(now())
   endTime               DateTime?
   durationMinutes       Int? // calculated on endTime
-  taskCompletedOnSwitch Boolean           @default(false) // true if user marked task done when switching
+  status                String                  @default("completed") // active | completed | admin_resolved | quarantined
+  taskCompletedOnSwitch Boolean                 @default(false) // true if user marked task done when switching
+  isFlagged             Boolean                 @default(false)
+  flaggedReason         String?
 
   @@index([sessionId])
+  @@index([workIntervalId])
   @@index([taskId])
+  @@index([status])
 }
 
-// One row per break taken within a session.
-
+// One row per break taken within a session and work interval.
 model BreakRecord {
-  id              String            @id @default(uuid())
+  id              String                  @id @default(uuid())
   sessionId       String
-  session         AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  startTime       DateTime          @default(now())
+  session         AttendanceSession       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  workIntervalId  String?
+  workInterval    AttendanceWorkInterval? @relation(fields: [workIntervalId], references: [id], onDelete: Cascade)
+  startTime       DateTime                @default(now())
   endTime         DateTime?
   durationMinutes Int?
+  isFlagged       Boolean                 @default(false)
+  flaggedReason   String?
 
   @@index([sessionId])
+  @@index([workIntervalId])
 }
 
 // ─── LEAVE MANAGEMENT ───────────────────────────────────────────────────────
@@ -355,9 +700,9 @@ model LeaveRequest {
   userId        String
   user          User      @relation("UserLeaveRequests", fields: [userId], references: [id], onDelete: Cascade)
   type          String    @default("annual") // annual | sick | unpaid | casual | other
-  startDate     String    // YYYY-MM-DD
-  endDate       String    // YYYY-MM-DD
-  days          Int       // Business days count
+  startDate     String // YYYY-MM-DD
+  endDate       String // YYYY-MM-DD
+  days          Int // Business days count
   reason        String?
   status        String    @default("pending") // pending | approved | rejected | cancelled
   reviewedById  String?
@@ -379,13 +724,13 @@ model LeaveRequest {
 // ─── PROJECT TEMPLATES ─────────────────────────────────────────────────────
 
 model ProjectTemplate {
-  id                           String   @id @default(uuid())
+  id                           String    @id @default(uuid())
   firmId                       String
-  firm                         Firm     @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  firm                         Firm      @relation(fields: [firmId], references: [id], onDelete: Cascade)
   name                         String
   description                  String?
-  feeStructure                 String   @default("per_stage") // lump_sum, percentage, per_stage
-  defaultFileRequestWindowDays Int      @default(7)
+  feeStructure                 String    @default("per_stage") // lump_sum, percentage, per_stage
+  defaultFileRequestWindowDays Int       @default(7)
   isDefault                    Boolean   @default(false)
   isArchived                   Boolean   @default(false)
   archivedAt                   DateTime?
@@ -471,7 +816,6 @@ model TaskReviewCycle {
   @@index([reviewerId])
 }
 
-
 model TaskAssignmentOverride {
   id                   String   @id @default(uuid())
   firmId               String
@@ -492,6 +836,23 @@ model TaskAssignmentOverride {
   @@index([teamLeadId])
 }
 
+// ─── FIRM HOLIDAYS ───────────────────────────────────────────────────────────
+
+model FirmHoliday {
+  id          String   @id @default(uuid())
+  firmId      String
+  firm        Firm     @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  name        String
+  date        String // YYYY-MM-DD
+  isRecurring Boolean  @default(false)
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([firmId, date])
+  @@index([firmId])
+  @@index([firmId, date])
+}
 
 // --- PLATFORM ADMIN ----------------------------------------------------------
 

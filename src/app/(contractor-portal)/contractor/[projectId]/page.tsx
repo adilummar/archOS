@@ -16,11 +16,12 @@ export default function ContractorDrawingsPage() {
   const params = useParams<{ projectId: string }>();
   const projectId = params?.projectId;
 
-  const { files } = useFileStore();
-  const { create } = useRequestStore();
-  const { projects } = useProjectStore();
-  const { firms, contractors } = useFirmStore();
-  const { portalSession } = useAuthStore();
+  const files = useFileStore((s) => s.files);
+  const create = useRequestStore((s) => s.create);
+  const projects = useProjectStore((s) => s.projects);
+  const firms = useFirmStore((s) => s.firms);
+  const contractors = useFirmStore((s) => s.contractors);
+  const portalSession = useAuthStore((s) => s.portalSession);
 
   const [showRequestForm, setShowRequestForm] = useState(false);
   const [requestDescription, setRequestDescription] = useState("");

@@ -1,17 +1,28 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
-import type { Project } from '@/lib/store/types';
+import type { Project, ActivityLog, ProjectStage } from '@/lib/store/types';
 
 export const projectKeys = {
   all: (firmId: string) => ['projects', firmId] as const,
   detail: (firmId: string, projectId: string) => ['projects', firmId, projectId] as const,
+  stages: (firmId: string, projectId: string) => ['project-stages', firmId, projectId] as const,
+  logs: (firmId: string, projectId: string) => ['project-logs', firmId, projectId] as const,
 };
 
-export function useProjects(firmId: string) {
+export function useProjects(firmId: string, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: projectKeys.all(firmId),
     queryFn: () => api.get<Project[]>('/api/v1/projects', { firmId }),
-    enabled: !!firmId,
+    // `enabled: false` still serves already-cached data; it only suppresses the network fetch.
+    enabled: (options?.enabled ?? true) && !!firmId,
+  });
+}
+
+export function useProjectStages(firmId: string, projectId: string) {
+  return useQuery({
+    queryKey: projectKeys.stages(firmId, projectId),
+    queryFn: () => api.get<ProjectStage[]>(`/api/v1/projects/${projectId}/stages`, { firmId }),
+    enabled: !!firmId && !!projectId,
   });
 }
 
@@ -23,13 +34,11 @@ export function useProject(firmId: string, projectId: string) {
   });
 }
 
-export function useCreateProject(firmId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (data: any) => api.post<any>('/api/v1/projects', { ...data, firmId }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: projectKeys.all(firmId) });
-    },
+export function useProjectLogs(firmId: string, projectId: string) {
+  return useQuery({
+    queryKey: projectKeys.logs(firmId, projectId),
+    queryFn: () => api.get<ActivityLog[]>(`/api/v1/projects/${projectId}/logs`, { firmId }),
+    enabled: !!firmId && !!projectId,
   });
 }
 
@@ -39,6 +48,7 @@ export function useInstantiateProject(firmId: string) {
     mutationFn: (data: any) => api.post<any>('/api/v1/projects/instantiate', { ...data, firmId }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: projectKeys.all(firmId) });
+      queryClient.invalidateQueries({ queryKey: ["categories", firmId] });
     },
   });
 }
@@ -51,6 +61,8 @@ export function useUpdateProject(firmId: string) {
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: projectKeys.all(firmId) });
       queryClient.invalidateQueries({ queryKey: projectKeys.detail(firmId, variables.projectId) });
+      queryClient.invalidateQueries({ queryKey: projectKeys.logs(firmId, variables.projectId) });
+      queryClient.invalidateQueries({ queryKey: ["categories", firmId] });
     },
   });
 }
@@ -61,6 +73,21 @@ export function useDeleteProject(firmId: string) {
     mutationFn: (projectId: string) => api.delete<any>(`/api/v1/projects/${projectId}?firmId=${firmId}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: projectKeys.all(firmId) });
+      queryClient.invalidateQueries({ queryKey: ["categories", firmId] });
+    },
+  });
+}
+
+export function useCancelProject(firmId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ projectId, reason }: { projectId: string; reason: string }) =>
+      api.post<any>(`/api/v1/projects/${projectId}/cancel`, { reason }),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: projectKeys.all(firmId) });
+      queryClient.invalidateQueries({ queryKey: projectKeys.detail(firmId, variables.projectId) });
+      queryClient.invalidateQueries({ queryKey: projectKeys.logs(firmId, variables.projectId) });
+      queryClient.invalidateQueries({ queryKey: ["categories", firmId] });
     },
   });
 }
@@ -74,4 +101,88 @@ export function useCreateClient(firmId: string) {
       queryClient.invalidateQueries({ queryKey: projectKeys.all(firmId) });
     },
   });
+}
+
+export function useProjectMemberMutations(firmId: string, projectId: string) {
+  const queryClient = useQueryClient();
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: projectKeys.all(firmId) });
+    queryClient.invalidateQueries({ queryKey: projectKeys.detail(firmId, projectId) });
+    queryClient.invalidateQueries({ queryKey: projectKeys.logs(firmId, projectId) });
+  };
+
+  const addMember = useMutation({
+    mutationFn: (userId: string) => api.post<any>(`/api/v1/projects/${projectId}/members`, { userId }),
+    onSuccess: invalidate,
+  });
+
+  const deactivateMember = useMutation({
+    mutationFn: (userId: string) => api.patch<any>(`/api/v1/projects/${projectId}/members/${userId}`, { action: "deactivate" }),
+    onSuccess: invalidate,
+  });
+
+  const reactivateMember = useMutation({
+    mutationFn: (userId: string) => api.patch<any>(`/api/v1/projects/${projectId}/members/${userId}`, { action: "reactivate" }),
+    onSuccess: invalidate,
+  });
+
+  return { addMember, deactivateMember, reactivateMember };
+}
+
+export interface ProjectWorkTime {
+  projectId: string;
+  totalSeconds: number;
+  taskSeconds: number;
+  revisionSeconds: number;
+  sessionCount: number;
+  taskCount: number;
+  hasOpenSession: boolean;
+  byUser: { userId: string; name: string; seconds: number }[];
+}
+
+/** Total tracked work time of a project (Admin / Accounts / Team Lead only; Staff get 403, so the query is disabled). */
+export function useProjectWorkTime(firmId: string, projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['project-work-time', firmId, projectId] as const,
+    queryFn: () => api.get<ProjectWorkTime>(`/api/v1/projects/${projectId}/work-time`, { firmId }),
+    enabled: enabled && !!firmId && !!projectId,
+    refetchInterval: 30000,
+    retry: false,
+  });
+}
+
+/** Tracked work time per task for a project (seconds by task id). Admin / Accounts / Team Lead only. */
+export function useTaskWorkTimes(firmId: string, projectId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ['task-work-times', firmId, projectId ?? 'all'] as const,
+    queryFn: () => api.get<{ byTask: Record<string, number> }>('/api/v1/tasks/work-time', { firmId, ...(projectId ? { projectId } : {}) }),
+    enabled: enabled && !!firmId,
+    refetchInterval: 30000,
+    retry: false,
+  });
+}
+
+export interface StaffProjectTime { projectId: string; projectName: string; seconds: number; taskCount: number; lastWorkedAt: string | null; working: boolean }
+export interface StaffWorkTime {
+  userId: string;
+  totalSeconds: number;
+  projects: StaffProjectTime[];
+  current: { projectId: string; projectName: string; taskId: string; taskTitle: string; startedAt: string } | null;
+}
+
+/** Work time per team member, broken down by project. Admin / Accounts / Team Lead only. */
+export function useStaffWorkTime(firmId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['staff-work-time', firmId] as const,
+    queryFn: () => api.get<{ users: Record<string, StaffWorkTime> }>('/api/v1/staff/work-time', { firmId }),
+    enabled: enabled && !!firmId,
+    refetchInterval: 30000,
+    retry: false,
+  });
+}
+
+/** Format seconds as "Xh YYm" (under a minute shows "0h 00m"). */
+export function formatWorkSeconds(secs: number): string {
+  const m = Math.floor(Math.max(0, secs) / 60);
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
 }

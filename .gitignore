@@ -39,3 +39,44 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# --- local-only / never commit (added 2026-11-25 baseline) ---
+# Browser QA profiles (caches, possibly cookies)
+/.chrome-qa-profile/
+/.chrome-test-profile/
+# Deploy artifacts and one-off server scripts (contain hosts/credentials); keep local
+/*.tar.gz
+/*.zip
+/*.sql.gz
+/deploy*.js
+/ssh*.js
+/remote_*.js
+/remote_*.sh
+/probe*.js
+/*_staging*.js
+/*_staging*.sh
+/*pwd*.js
+/*pwd*.sh
+/*pass*.js
+/*pass*.sh
+/reset*.js
+/reset*.mjs
+/force-password.js
+/seed_pass.js
+/get_users.js
+/get_staging_users.sh
+/ARCH_OS_DEMO_CREDENTIALS.md
+# Reports that embed server/DB details
+/ARCH_OS_*_REPORT.md
+/ARCH_OS_*_AUDIT.md
+/ARCH_OS_*_INVESTIGATION.md
+/ARCH_OS_*_MANIFEST.md
+/ARCH_OS_*_PREFLIGHT.md
+/ARCH_OS_*_VALIDATION.md
+/WORKING_DAYS_HOLIDAYS_DEPENDENCY_AUDIT.md
+/scripts/deploy*
+/scripts/ssh*
+/scripts/verify_live*
+/scripts/update_admin*
+/scripts/*password*
+/scripts/*pwd*

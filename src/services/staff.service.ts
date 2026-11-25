@@ -1,6 +1,7 @@
 import { withAuthTx } from "@/lib/db-tx";
 import { AuthContext } from "./auth.service";
 import { prisma } from "@/lib/db";
+import { withEffectiveMinutesTx } from "./attendance-correction.service";
 
 import { platformPrisma } from "@/lib/platform-db";
 
@@ -55,25 +56,61 @@ async function resolveFirmId(firmId: string, userEmail?: string): Promise<string
 }
 
 /**
+ * D6 / D7 redaction of one directory row. Admin and Team Lead rows are unchanged (Team Lead rows are already scoped to
+ * their lead/member projects); the user's own row is always complete. passwordHash is never returned.
+ *  - accounts: colleague attendance SUMMARY only (no task segments, breaks or current task, no assigned task list);
+ *  - staff (and any other role): basic directory info ONLY (D2: no availability, attendance, leave or task data).
+ */
+export function redactDirectoryRow(ctx: AuthContext, s: any) {
+  const { passwordHash: _ph, ...row } = s;
+  void _ph;
+  if (ctx.role === "admin" || ctx.role === "team_lead" || row.id === ctx.userId) return row;
+  if (ctx.role === "accounts") {
+    return {
+      ...row,
+      attendanceSessions: (row.attendanceSessions || []).map((a: any) => ({ ...a, taskSegments: [], breakRecords: [], currentTaskId: null, currentProjectId: null, flaggedReason: null, resolutionNote: null })),
+      assignedTasks: [],
+    };
+  }
+  // D2 (final): staff see NOTHING about a colleague's availability, attendance, leave or task activity.
+  // Only basic directory information survives; there is no availability/present/leave field at all.
+  return {
+    id: row.id, name: row.name, avatarInitials: row.avatarInitials, avatarColor: row.avatarColor,
+    designation: row.designation, role: row.role, status: row.status,
+    attendanceSessions: [], assignedTasks: [], leaveRequests: [], todayApprovedLeave: null,
+  };
+}
+
+/**
  * Get all staff for admin view — every active user in the firm
  * with their today's attendance session.
  */
-export async function getStaffWithAttendance(ctx: AuthContext, firmId: string, userEmail?: string) {
+export async function getStaffWithAttendance(
+  ctx: AuthContext,
+  firmId: string,
+  userEmail?: string,
+  options?: { includeInactive?: boolean }
+) {
   return withAuthTx(ctx, async tx => {
     const today = new Date().toISOString().slice(0, 10);
-    const realFirmId = await resolveFirmId(firmId, userEmail);
+    // ctx.firmId was resolved from the database by getAuthContext, so when it is passed in no lookup
+    // is needed (perf audit F-13). Slug/email fallbacks still apply to any other caller input.
+    const realFirmId = firmId === ctx.firmId ? firmId : await resolveFirmId(firmId, userEmail);
     if (!realFirmId) return [];
     const currentYear = new Date().getFullYear();
+
+    const userWhere: any = { firmId: realFirmId };
+    if (!options?.includeInactive && ctx.role !== "admin") {
+      userWhere.status = "active";
+    }
+
     const [firm, staff] = await Promise.all([
       tx.firm.findUnique({
         where: { id: realFirmId },
         select: { timezone: true, officeStartTime: true, annualLeaveQuota: true, workweekDays: true }
       }),
       tx.user.findMany({
-        where: {
-          firmId: realFirmId,
-          status: "active"
-        },
+        where: userWhere,
         include: {
           attendanceSessions: {
             where: {
@@ -133,14 +170,14 @@ export async function getStaffWithAttendance(ctx: AuthContext, firmId: string, u
       const totalLeaveDaysThisYear = (s.leaveRequests || []).reduce((sum: number, l: any) => sum + (l.days || 0), 0);
       const leaveBalance = Math.max(0, annualQuota - totalLeaveDaysThisYear);
 
-      return {
+      return redactDirectoryRow(ctx, {
         ...s,
         todayApprovedLeave,
         totalLeaveDaysThisYear,
         leaveBalance,
         annualQuota,
         firmPolicy: firm
-      };
+      });
     });
   });
 }
@@ -170,7 +207,7 @@ export async function getTeamLeadStaffWithAttendance(ctx: AuthContext, leadId: s
         // Find all projects this lead manages
         const ledProjects = await tx.project.findMany({
           where: {
-            teamLeadId: realLeadId,
+            OR: [{ teamLeadId: realLeadId }, { staffMembers: { some: { userId: realLeadId } } }],
             status: "active"
           },
           include: {
@@ -335,10 +372,12 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
     }
 
     if (ctx.role === "team_lead" && userId !== ctx.userId) {
-      const isMemberOfLedProject = user.projectStaff.some(
-        (ps: any) => ps.project.status === "active" && ps.project.teamLeadId === ctx.userId
+      const myMemberships = await tx.projectStaff.findMany({ where: { userId: ctx.userId }, select: { projectId: true } });
+      const myProjectIds = new Set(myMemberships.map((m: any) => m.projectId));
+      const isInViewScope = user.projectStaff.some(
+        (ps: any) => ps.project.status === "active" && (ps.project.teamLeadId === ctx.userId || myProjectIds.has(ps.project.id))
       );
-      if (!isMemberOfLedProject) {
+      if (!isInViewScope) {
         throw Object.assign(new Error("Staff member not found"), { statusCode: 404 });
       }
     }
@@ -346,14 +385,16 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
     const today = new Date().toISOString().slice(0, 10);
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    const oneYearAgo = new Date();
+    oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
 
-    const [attendance, tasks, recentLogs] = await Promise.all([
-      // Last 30 days of attendance
+    const [attendanceRaw, tasks, recentLogs] = await Promise.all([
+      // Full historical year attendance for calendar month navigation
       tx.attendanceSession.findMany({
         where: {
           userId,
           date: {
-            gte: thirtyDaysAgo.toISOString().slice(0, 10)
+            gte: oneYearAgo.toISOString().slice(0, 10)
           }
         },
         include: {
@@ -363,13 +404,15 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
         orderBy: {
           date: "desc"
         },
-        take: 30
+        take: 400
       }),
       // All active tasks assigned to this user (both open and done for tabs filtering)
       tx.task.findMany({
         where: {
+          firmId: ctx.firmId,
           assigneeId: userId,
           isArchived: false,
+          status: { not: "cancelled" },
         },
         include: {
           project: {
@@ -391,9 +434,9 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
         }, {
           dueDate: "asc"
         }],
-        take: 50
+        take: 200
       }),
-      // Recent activity logs
+      // All activity logs across the historical period
       tx.activityLog.findMany({
         where: {
           userId
@@ -409,28 +452,35 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
         orderBy: {
           createdAt: "desc"
         },
-        take: 10
+        take: 300
       })
     ]);
+    // Approved accidental-checkout corrections are a ledger on top of the stored totals (the stored record is never edited).
+    const attendance = await withEffectiveMinutesTx(tx, ctx.firmId, attendanceRaw);
 
-    // Calculate attendance stats
-    const presentDays = attendance.filter(a => a.checkOutTime).length;
-    const totalWorkMinutes = attendance.reduce((s, a) => s + a.totalWorkMinutes, 0);
+    // Calculate attendance stats (using last 30 days)
+    const thirtyDaysSessions = attendance.filter(a => a.date >= thirtyDaysAgo.toISOString().slice(0, 10));
+    const presentDays = thirtyDaysSessions.filter(a => a.checkOutTime).length;
+    const totalWorkMinutes = thirtyDaysSessions.reduce((s, a) => s + a.effectiveWorkMinutes, 0);
     const avgDailyMinutes = presentDays > 0 ? Math.round(totalWorkMinutes / presentDays) : 0;
 
     // Task and leave stats
     const [totalDone, totalPending, allLeaveRequests, firm] = await Promise.all([
       tx.task.count({
         where: {
+          firmId: ctx.firmId,
           assigneeId: userId,
+          isArchived: false,
           status: "done"
         }
       }),
       tx.task.count({
         where: {
+          firmId: ctx.firmId,
           assigneeId: userId,
+          isArchived: false,
           status: {
-            not: "done"
+            notIn: ["done", "cancelled"]
           }
         }
       }),
@@ -456,10 +506,19 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
     // Derived workload percentage: weighted by open tasks and current activity
     const workload = totalPending === 0 ? 0 : Math.min(95, Math.max(35, Math.round((totalPending / Math.max(5, totalPending + totalDone)) * 100)));
 
+    // D6: Accounts see a colleague's attendance SUMMARY only (never task segments, breaks or the current task).
+    const redactAttendance = (a: any) =>
+      ctx.role === "accounts" && userId !== ctx.userId
+        ? { ...a, taskSegments: [], breakRecords: [], currentTaskId: null, currentProjectId: null, flaggedReason: null, resolutionNote: null }
+        : a;
+    const visibleAttendance = attendance.map(redactAttendance);
+    const { passwordHash: _hash, ...safeUser } = user as any;
+    void _hash;
+
     return {
-      user,
-      attendance,
-      todaySession: attendance.find(a => a.date === today) ?? null,
+      user: safeUser,
+      attendance: visibleAttendance,
+      todaySession: visibleAttendance.find((a: any) => a.date === today) ?? null,
       tasks,
       recentLogs,
       approvedLeaves,

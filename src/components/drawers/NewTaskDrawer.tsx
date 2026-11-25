@@ -1,49 +1,174 @@
 import { useCreateTask, useOverrideTask } from "@/hooks/useTasks";
+import { useHolidays } from "@/hooks/useHolidays";
+import { useProjects, useProjectStages } from "@/hooks/useProjects";
+import { useStaff } from "@/hooks/useStaff";
+import { isWorkingDay, getNextWorkingDay } from "@/lib/working-days";
 
-import { useState } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Drawer } from "../shared/Drawer";
 import { useFirmStore } from "@/lib/store/firm.store";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useProjectStore } from "@/lib/store/project.store";
 
-
 import { toast } from "@/lib/store/toast.store";
 import { format } from "date-fns";
+import type { Priority, Project } from "@/lib/store/types";
 
 interface Props {
   open: boolean;
   onClose: () => void;
   projectId?: string;
+  projects?: Project[];
 }
 
-export function NewTaskDrawer({ open, onClose, projectId }: Props) {
-  const { user, firm } = useAuthStore();
+export function NewTaskDrawer({ open, onClose, projectId, projects: initialProjects }: Props) {
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
   const createTaskMut = useCreateTask(firm?.id || "");
   const overrideTaskMut = useOverrideTask(firm?.id || "");
-  const { users } = useFirmStore();
-  const { projects } = useProjectStore();
-  
+  const users = useFirmStore((s) => s.users);
+  const storeProjects = useProjectStore((s) => s.projects);
+
+  const {
+    data: apiProjects = [],
+    isLoading: isProjectsLoading,
+    error: projectsError,
+    refetch: refetchProjects,
+  } = useProjects(firm?.id || "");
+
+  const { data: staffUsers = [] } = useStaff(firm?.id || "");
+  const directoryUsers = staffUsers.length > 0 ? staffUsers : users;
+  const activeStaff = useMemo(() => {
+    return directoryUsers.filter((u) => (!u.firmId || u.firmId === firm?.id) && u.status === "active");
+  }, [directoryUsers, firm?.id]);
+
+  const availableProjects = useMemo(() => {
+    const source = (initialProjects && initialProjects.length > 0)
+      ? initialProjects
+      : (apiProjects.length > 0 ? apiProjects : storeProjects);
+    return source.filter(
+      (p) => (!p.firmId || p.firmId === firm?.id) && (p.status as string) !== "archived" && p.status !== "cancelled"
+    );
+  }, [initialProjects, apiProjects, storeProjects, firm?.id]);
+
+  const isActuallyLoadingProjects = (!initialProjects || initialProjects.length === 0) && isProjectsLoading;
+
   const [selectedProjectId, setSelectedProjectId] = useState(projectId || "");
-  const project = projects.find((p) => p.id === selectedProjectId);
-  
+  const activeProjectId = projectId || selectedProjectId;
+
+  const project = useMemo(() => {
+    return availableProjects.find((p) => p.id === activeProjectId);
+  }, [availableProjects, activeProjectId]);
+
+  // Dedicated query to fetch stages for the currently selected project
+  const {
+    data: fetchedStages,
+    isLoading: isStagesLoading,
+    error: stagesError,
+    refetch: refetchStages,
+  } = useProjectStages(firm?.id || "", activeProjectId);
+
+  const projectStages = useMemo(() => {
+    if (activeProjectId && fetchedStages !== undefined) {
+      return (fetchedStages || [])
+        .filter((s) => !s.isArchived)
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    }
+    return (project?.stages || [])
+      .filter((s) => !s.isArchived)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  }, [activeProjectId, fetchedStages, project]);
+
+  const eligibleAssignees = useMemo(() => {
+    return activeStaff.filter((u) => {
+      if (!project) return true;
+      const isLead = u.id === project.teamLeadId;
+      const isMember = (project.staffIds || []).includes(u.id);
+      const isInactive = (project.inactiveStaffIds || []).includes(u.id);
+      if (isInactive) return false;
+      if (project.staffIds && project.staffIds.length > 0) {
+        return isLead || isMember;
+      }
+      return true;
+    });
+  }, [activeStaff, project]);
+
+  const { data: holidaysData } = useHolidays(firm?.id || "");
+  const calendar = useMemo(() => {
+    return holidaysData?.calendar || {
+      workweekDays: firm?.workweekDays || [1, 2, 3, 4, 5],
+      saturdayPolicy: (firm as any)?.saturdayPolicy || "all_off",
+      holidays: [],
+      timezone: firm?.timezone || "Asia/Kolkata",
+    };
+  }, [holidaysData, firm]);
+
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [stageId, setStageId] = useState("");
   const [assigneeId, setAssigneeId] = useState("");
-  const [priority, setPriority] = useState("normal");
+  const [priority, setPriority] = useState<Priority>("normal");
   const [dueDate, setDueDate] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [overrideModal, setOverrideModal] = useState<{ open: boolean } | null>(null);
   const [overrideReason, setOverrideReason] = useState("");
 
-  // Set default stage and assignee when opened
-  if (open && !stageId && project?.stages.length) {
-    setStageId(project.currentStageId || project.stages[0].id);
-  }
-  if (open && !assigneeId && user) {
-    setAssigneeId(user.id);
-  }
+  const workingDayCheck = useMemo(() => {
+    if (!dueDate) return { isWorking: true };
+    return isWorkingDay(dueDate, calendar);
+  }, [dueDate, calendar]);
+
+  const nextWorkingDate = useMemo(() => {
+    if (!dueDate || workingDayCheck.isWorking) return null;
+    return format(getNextWorkingDay(dueDate, calendar), "yyyy-MM-dd");
+  }, [dueDate, workingDayCheck, calendar]);
+
+  // Sync projectId when prop changes
+  useEffect(() => {
+    if (projectId) {
+      setSelectedProjectId(projectId);
+      setStageId("");
+    }
+  }, [projectId]);
+
+  // If current stageId is not in projectStages, reset to ""
+  useEffect(() => {
+    if (!open) return;
+    if (stageId && projectStages.length > 0) {
+      const exists = projectStages.some((s) => s.id === stageId);
+      if (!exists) {
+        setStageId("");
+      }
+    }
+  }, [open, projectStages, stageId]);
+
+  // Reset assignee if no longer eligible under the selected project
+  useEffect(() => {
+    if (assigneeId && eligibleAssignees.length > 0) {
+      const stillEligible = eligibleAssignees.some((s) => s.id === assigneeId);
+      if (!stillEligible) {
+        setAssigneeId("");
+      }
+    }
+  }, [assigneeId, eligibleAssignees]);
+
+  // Reset form upon opening
+  useEffect(() => {
+    if (open) {
+      setError("");
+      setIsSubmitting(false);
+      setTitle("");
+      setDescription("");
+      setDueDate("");
+      setPriority("normal");
+      setAssigneeId("");
+      setStageId("");
+      if (!projectId) {
+        setSelectedProjectId("");
+      }
+    }
+  }, [open, projectId]);
 
   const handleSubmit = async () => {
     if (!firm || !user) return;
@@ -51,6 +176,13 @@ export function NewTaskDrawer({ open, onClose, projectId }: Props) {
     if (!title.trim()) return setError("Title is required");
     if (!stageId) return setError("Stage is required");
     if (!assigneeId) return setError("Assignee is required");
+
+    if (dueDate) {
+      const check = isWorkingDay(dueDate, calendar);
+      if (!check.isWorking) {
+        return setError(`Selected due date is a non-working day (${check.reason || "Weekly Off / Holiday"}). Please select a valid working day.`);
+      }
+    }
 
     if (dueDate && firm!.minimumTaskLeadTimeDays > 0) {
       const due = new Date(dueDate);
@@ -88,8 +220,6 @@ export function NewTaskDrawer({ open, onClose, projectId }: Props) {
     }
   };
 
-  const activeStaff = users.filter((u) => u.firmId === firm?.id && u.status === "active");
-
   return (
     <Drawer open={open} onClose={onClose} title="New Task" width={400}>
       <div style={{ padding: "24px 28px", display: "flex", flexDirection: "column", gap: 16 }}>
@@ -101,17 +231,84 @@ export function NewTaskDrawer({ open, onClose, projectId }: Props) {
 
         {!projectId && (
           <div>
-            <label style={{ display: "block", fontSize: "12px", fontWeight: 500, color: "var(--color-text-secondary)", marginBottom: 6 }}>Project</label>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+              <label style={{ fontSize: "12px", fontWeight: 500, color: "var(--color-text-secondary)" }}>
+                Project <span style={{ color: "var(--color-destructive)" }}>*</span>
+              </label>
+              {isActuallyLoadingProjects && (
+                <span style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                  Loading projects...
+                </span>
+              )}
+            </div>
             <select 
               value={selectedProjectId} 
-              onChange={(e) => { setSelectedProjectId(e.target.value); setStageId(""); }}
-              style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}
+              onChange={(e) => {
+                const nextProjId = e.target.value;
+                setSelectedProjectId(nextProjId);
+                // Immediately clear selected stage on project change
+                setStageId("");
+              }}
+              disabled={isActuallyLoadingProjects || availableProjects.length === 0}
+              style={{
+                width: "100%",
+                padding: "8px 12px",
+                borderRadius: "var(--radius-sm)",
+                border: "1px solid var(--color-border)",
+                background: "var(--color-bg-input)",
+                color: "var(--color-text-primary)",
+                opacity: isActuallyLoadingProjects ? 0.7 : 1,
+              }}
             >
-              <option value="" disabled>Select a project</option>
-              {projects.filter(p => p.firmId === firm?.id).map((p) => (
+              <option value="" disabled>
+                {isActuallyLoadingProjects
+                  ? "Loading projects..."
+                  : availableProjects.length === 0
+                  ? "No eligible projects found"
+                  : "Select a project"}
+              </option>
+              {availableProjects.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
+            {projectsError && (
+              <div
+                style={{
+                  marginTop: 6,
+                  padding: "6px 10px",
+                  background: "rgba(255, 107, 94, 0.12)",
+                  border: "1px solid rgba(255, 107, 94, 0.3)",
+                  borderRadius: 6,
+                  fontSize: 12,
+                  color: "#FF6B5E",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <span>Failed to load projects.</span>
+                <button
+                  type="button"
+                  onClick={() => refetchProjects()}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "#FFFFFF",
+                    textDecoration: "underline",
+                    cursor: "pointer",
+                    fontSize: 12,
+                    fontWeight: 500,
+                  }}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+            {!isActuallyLoadingProjects && !projectsError && availableProjects.length === 0 && (
+              <div style={{ marginTop: 6, fontSize: 11, color: "var(--color-text-muted)", lineHeight: 1.4 }}>
+                No active projects available to create tasks in this firm.
+              </div>
+            )}
           </div>
         )}
 
@@ -127,28 +324,99 @@ export function NewTaskDrawer({ open, onClose, projectId }: Props) {
         </div>
 
         <div>
-          <label style={{ display: "block", fontSize: "12px", fontWeight: 500, color: "var(--color-text-secondary)", marginBottom: 6 }}>Stage</label>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <label style={{ fontSize: "12px", fontWeight: 500, color: "var(--color-text-secondary)" }}>
+              Stage <span style={{ color: "var(--color-destructive)" }}>*</span>
+            </label>
+            {isStagesLoading && (
+              <span style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                Loading stages...
+              </span>
+            )}
+          </div>
           <select 
             value={stageId} 
             onChange={(e) => setStageId(e.target.value)}
-            style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}
+            disabled={!activeProjectId || isStagesLoading || projectStages.length === 0}
+            style={{
+              width: "100%",
+              padding: "8px 12px",
+              borderRadius: "var(--radius-sm)",
+              border: "1px solid var(--color-border)",
+              background: "var(--color-bg-input)",
+              color: "var(--color-text-primary)",
+              opacity: !activeProjectId || isStagesLoading || projectStages.length === 0 ? 0.6 : 1,
+            }}
           >
-            {project?.stages.map((stage) => (
-              <option key={stage.id} value={stage.id}>{stage.name}</option>
-            ))}
+            {!activeProjectId ? (
+              <option value="" disabled>Select a project first</option>
+            ) : isStagesLoading ? (
+              <option value="" disabled>Loading stages...</option>
+            ) : stagesError ? (
+              <option value="" disabled>Failed to load stages</option>
+            ) : projectStages.length === 0 ? (
+              <option value="" disabled>No stages available for this project</option>
+            ) : (
+              <>
+                <option value="" disabled>Select a stage</option>
+                {projectStages.map((stage) => (
+                  <option key={stage.id} value={stage.id}>{stage.name}</option>
+                ))}
+              </>
+            )}
           </select>
+          {stagesError && (
+            <div
+              style={{
+                marginTop: 6,
+                padding: "6px 10px",
+                background: "rgba(255, 107, 94, 0.12)",
+                border: "1px solid rgba(255, 107, 94, 0.3)",
+                borderRadius: 6,
+                fontSize: 12,
+                color: "#FF6B5E",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <span>Failed to load stages.</span>
+              <button
+                type="button"
+                onClick={() => refetchStages()}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "#FFFFFF",
+                  textDecoration: "underline",
+                  cursor: "pointer",
+                  fontSize: 12,
+                  fontWeight: 500,
+                }}
+              >
+                Retry
+              </button>
+            </div>
+          )}
         </div>
 
         <div>
-          <label style={{ display: "block", fontSize: "12px", fontWeight: 500, color: "var(--color-text-secondary)", marginBottom: 6 }}>Assignee</label>
+          <label style={{ display: "block", fontSize: "12px", fontWeight: 500, color: "var(--color-text-secondary)", marginBottom: 6 }}>
+            Assignee <span style={{ color: "var(--color-destructive)" }}>*</span>
+          </label>
           <select 
             value={assigneeId} 
             onChange={(e) => setAssigneeId(e.target.value)}
             style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}
           >
-            {activeStaff.map((staff) => (
-              <option key={staff.id} value={staff.id}>{staff.name}</option>
-            ))}
+            <option value="" disabled>Select an assignee</option>
+            {eligibleAssignees.length === 0 ? (
+              <option value="" disabled>No eligible active members</option>
+            ) : (
+              eligibleAssignees.map((staff) => (
+                <option key={staff.id} value={staff.id}>{staff.name}</option>
+              ))
+            )}
           </select>
         </div>
 
@@ -156,7 +424,7 @@ export function NewTaskDrawer({ open, onClose, projectId }: Props) {
           <label style={{ display: "block", fontSize: "12px", fontWeight: 500, color: "var(--color-text-secondary)", marginBottom: 6 }}>Priority</label>
           <select 
             value={priority} 
-            onChange={(e) => setPriority(e.target.value)}
+            onChange={(e) => setPriority(e.target.value as Priority)}
             style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}
           >
             <option value="low">Low</option>
@@ -172,8 +440,46 @@ export function NewTaskDrawer({ open, onClose, projectId }: Props) {
             type="date" 
             value={dueDate} 
             onChange={(e) => setDueDate(e.target.value)} 
-            style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}
+            style={{
+              width: "100%",
+              padding: "8px 12px",
+              borderRadius: "var(--radius-sm)",
+              border: !workingDayCheck.isWorking ? "1px solid var(--color-destructive)" : "1px solid var(--color-border)",
+              background: "var(--color-bg-input)",
+              color: "var(--color-text-primary)",
+            }}
           />
+          {!workingDayCheck.isWorking && (
+            <div
+              style={{
+                marginTop: 6,
+                fontSize: "11px",
+                color: "var(--color-destructive)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <span>⚠️ Non-working day ({workingDayCheck.reason})</span>
+              {nextWorkingDate && (
+                <button
+                  type="button"
+                  onClick={() => setDueDate(nextWorkingDate)}
+                  style={{
+                    background: "rgba(111, 220, 149, 0.15)",
+                    border: "1px solid rgba(111, 220, 149, 0.3)",
+                    color: "var(--color-accent)",
+                    borderRadius: "4px",
+                    padding: "2px 8px",
+                    cursor: "pointer",
+                    fontSize: "11px",
+                  }}
+                >
+                  Snap to {nextWorkingDate}
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div>

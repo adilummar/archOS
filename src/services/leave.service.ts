@@ -1,6 +1,7 @@
 import { withAuthTx } from "@/lib/db-tx";
 import { AuthContext } from "./auth.service";
 import { parseISO, format, addDays, isSameDay } from "date-fns";
+import { calculateWorkingDays, FirmCalendar } from "@/lib/working-days";
 
 export interface CreateLeaveInput {
   type?: string;
@@ -13,31 +14,6 @@ export interface LeaveFilter {
   status?: string;
   month?: string; // YYYY-MM
   userId?: string;
-}
-
-/**
- * Calculates business days between start and end date inclusive,
- * counting only days included in the firm's workweekDays array.
- * ISO weekday: 1 = Monday, ..., 7 = Sunday.
- */
-function calculateBusinessDays(startDateStr: string, endDateStr: string, workweekDays: number[]): number {
-  const start = parseISO(startDateStr);
-  const end = parseISO(endDateStr);
-  if (isNaN(start.getTime()) || isNaN(end.getTime()) || start > end) return 0;
-
-  let count = 0;
-  let current = start;
-  while (current <= end) {
-    // getDay() returns 0 for Sunday, 1 for Monday... 6 for Saturday.
-    // Convert to ISO weekday (1=Mon ... 7=Sun)
-    const dayOfWeek = current.getDay();
-    const isoDay = dayOfWeek === 0 ? 7 : dayOfWeek;
-    if (workweekDays.includes(isoDay)) {
-      count++;
-    }
-    current = addDays(current, 1);
-  }
-  return count;
 }
 
 /**
@@ -60,15 +36,27 @@ export async function createLeaveRequest(ctx: AuthContext, data: CreateLeaveInpu
   }
 
   return withAuthTx(ctx, async (tx) => {
-    // 1. Fetch firm policy settings
-    const firm = await tx.firm.findUnique({
-      where: { id: ctx.firmId },
-      select: { workweekDays: true, annualLeaveQuota: true }
-    });
-    const workweekDays = firm?.workweekDays?.length ? firm.workweekDays : [1, 2, 3, 4, 5];
+    // 1. Fetch firm policy settings and holidays
+    const [firm, holidays] = await Promise.all([
+      tx.firm.findUnique({
+        where: { id: ctx.firmId },
+        select: { workweekDays: true, saturdayPolicy: true, annualLeaveQuota: true, timezone: true }
+      }),
+      tx.firmHoliday.findMany({
+        where: { firmId: ctx.firmId },
+        select: { date: true, name: true, isRecurring: true }
+      })
+    ]);
 
-    // 2. Calculate business days
-    const days = calculateBusinessDays(data.startDate, data.endDate, workweekDays);
+    const calendar: FirmCalendar = {
+      workweekDays: firm?.workweekDays?.length ? firm.workweekDays : [1, 2, 3, 4, 5],
+      saturdayPolicy: firm?.saturdayPolicy || "all_off",
+      holidays: holidays.map((h: any) => ({ date: h.date, name: h.name, isRecurring: Boolean(h.isRecurring) })),
+      timezone: firm?.timezone || "Asia/Kolkata",
+    };
+
+    // 2. Calculate working business days (excluding weekly-offs and holidays)
+    const days = calculateWorkingDays(data.startDate, data.endDate, calendar);
     if (days <= 0) {
       throw Object.assign(new Error("Selected date range contains 0 working days"), { code: "VALIDATION_ERROR" });
     }

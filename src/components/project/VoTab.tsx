@@ -5,7 +5,7 @@
  * Admin/lead can advance status. Impact amounts shown prominently.
  */
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { format, parseISO } from "date-fns";
 import { GitMerge, ArrowRight } from "lucide-react";
 import { useVoStore } from "../../lib/store/vo.store";
@@ -15,14 +15,12 @@ import { toast } from "../../lib/store/toast.store";
 import type { Project } from "../../lib/store/types";
 
 export function VoTab({ project }: { project: Project }) {
-  const { variationOrders, sendToClient, clientApprove, clientReject } = useVoStore();
-  const { user } = useAuthStore();
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
+  const variationOrders = useVoStore((s) => s.variationOrders);
+  const sendToClient = useVoStore((s) => s.sendToClient);
+  const clientApprove = useVoStore((s) => s.clientApprove);
+  const clientReject = useVoStore((s) => s.clientReject);
+  const user = useAuthStore((s) => s.user);
+  const [loading] = useState(false); // fake 1.2s skeleton removed (perf audit F-01)
 
   const projectVos = variationOrders.filter((v) => v.projectId === project.id);
   const canDecide = user?.role === "admin" || user?.role === "team_lead";

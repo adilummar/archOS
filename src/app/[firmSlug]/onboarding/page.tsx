@@ -7,7 +7,9 @@ import { useAuthStore } from "@/lib/store/auth.store";
 export default function OnboardingWizard() {
   const router = useRouter();
   const params = useParams<{ firmSlug: string }>();
-  const { user, firm, login } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const login = useAuthStore((s) => s.login);
   const [step, setStep] = useState(0);
 
   // Step 0 State
@@ -22,9 +24,6 @@ export default function OnboardingWizard() {
   const [leads, setLeads] = useState([{ name: "", email: "" }]);
   const [staff, setStaff] = useState([{ name: "", email: "" }]);
   const [createdUsersInfo, setCreatedUsersInfo] = useState<any[]>([]);
-
-  // Step 4 State
-  const [projectName, setProjectName] = useState("");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -87,20 +86,6 @@ export default function OnboardingWizard() {
     }
   };
 
-  const handleStep4 = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (projectName) {
-      setLoading(true); setError("");
-      await fetch("/api/v1/onboarding/project", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: projectName })
-      });
-      setLoading(false);
-    }
-    setStep(5); // Final summary
-  };
-
   const handleComplete = async () => {
     setLoading(true);
     const res = await fetch("/api/v1/onboarding/complete", { method: "POST" });
@@ -116,7 +101,7 @@ export default function OnboardingWizard() {
 
   const renderProgress = () => (
     <div className="flex justify-between items-center mb-8 px-4">
-      {["Security", "Company", "Leads", "Staff", "Project"].map((label, idx) => (
+      {["Security", "Company", "Leads", "Team"].map((label, idx) => (
         <div key={idx} className="flex flex-col items-center gap-2">
           <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm ${step >= idx ? "bg-accent text-white" : "bg-surface border border-border text-muted"}`}>
             {idx + 1}
@@ -173,8 +158,8 @@ export default function OnboardingWizard() {
 
       {step === 3 && (
         <form onSubmit={e => handleStep23(e, "staff")} className="flex flex-col gap-4">
-          <h2 className="text-xl font-bold mb-2">Invite Staff</h2>
-          <p className="text-muted text-sm mb-4">Staff members execute tasks.</p>
+          <h2 className="text-xl font-bold mb-2">Invite Team</h2>
+          <p className="text-muted text-sm mb-4">Team members execute tasks.</p>
           {staff.map((s, i) => (
             <div key={i} className="flex gap-2">
               <input placeholder="Name" value={s.name} onChange={e => { const n = [...staff]; n[i].name = e.target.value; setStaff(n); }} className="p-2 border border-border rounded bg-canvas text-primary flex-1" />
@@ -190,18 +175,6 @@ export default function OnboardingWizard() {
       )}
 
       {step === 4 && (
-        <form onSubmit={handleStep4} className="flex flex-col gap-4">
-          <h2 className="text-xl font-bold mb-2">First Project</h2>
-          <p className="text-muted text-sm mb-4">Set up a project to get started immediately.</p>
-          <input placeholder="Project Name (e.g. Skyline Tower)" value={projectName} onChange={e => setProjectName(e.target.value)} className="p-2 border border-border rounded bg-canvas text-primary" />
-          <div className="flex gap-2 mt-4">
-            <button type="button" onClick={() => setStep(5)} className="p-2 border border-border rounded text-primary flex-1">Skip</button>
-            <button type="submit" disabled={loading} className="p-2 bg-accent text-white rounded flex-1">Finish</button>
-          </div>
-        </form>
-      )}
-
-      {step === 5 && (
         <div className="flex flex-col gap-4">
           <h2 className="text-xl font-bold text-green-600 mb-2">All Set!</h2>
           <p className="text-muted text-sm mb-4">Your workspace is ready.</p>

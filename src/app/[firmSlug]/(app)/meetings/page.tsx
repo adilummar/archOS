@@ -5,7 +5,7 @@
  * Inline add form, click-to-expand cards, reschedule & delete with confirm.
  */
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { format, parseISO, isToday, isTomorrow } from "date-fns";
 import {
   CalendarDays,
@@ -106,12 +106,16 @@ interface RescheduleFormState {
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function MeetingsPage() {
-  const { meetings, add, reschedule, delete: deleteMeeting } = useMeetingStore();
-  const { user, firm } = useAuthStore();
-  const { projects } = useProjectStore();
-  const { users } = useFirmStore();
+  const meetings = useMeetingStore((s) => s.meetings);
+  const add = useMeetingStore((s) => s.add);
+  const reschedule = useMeetingStore((s) => s.reschedule);
+  const deleteMeeting = useMeetingStore((s) => s.delete);
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const projects = useProjectStore((s) => s.projects);
+  const users = useFirmStore((s) => s.users);
 
-  const [loading, setLoading] = useState(true);
+  const [loading] = useState(false); // fake 1.2s skeleton removed (perf audit F-01)
   const [activeTab, setActiveTab] = useState<"upcoming" | "past">("upcoming");
   const [search, setSearch] = useState("");
   const [showAddForm, setShowAddForm] = useState(false);
@@ -126,12 +130,6 @@ export default function MeetingsPage() {
     durationMinutes: 60,
   });
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
-
-  // 1.2 s skeleton loader
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
 
   // ─── Derived data ───────────────────────────────────────────────────────────
 
@@ -561,7 +559,7 @@ export default function MeetingsPage() {
               })}
               {firmUsers.length === 0 && (
                 <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
-                  No staff members found
+                  No team members found
                 </span>
               )}
             </div>

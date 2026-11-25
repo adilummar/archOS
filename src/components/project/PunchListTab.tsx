@@ -5,7 +5,7 @@
  * Admin/team_lead can add new items.
  */
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { format, parseISO } from "date-fns";
 import { ListChecks, Plus, Check, RotateCcw, X } from "lucide-react";
 import { usePunchlistStore } from "../../lib/store/punchlist.store";
@@ -24,8 +24,9 @@ function PunchListRow({
   userId: string;
   userRole: string;
 }) {
-  const { confirmByArchitect, reopen } = usePunchlistStore();
-  const { users } = useFirmStore();
+  const confirmByArchitect = usePunchlistStore((s) => s.confirmByArchitect);
+  const reopen = usePunchlistStore((s) => s.reopen);
+  const users = useFirmStore((s) => s.users);
   const canConfirm = userRole === "admin" || userRole === "team_lead";
 
   const raisedBy = users.find((u) => u.id === item.raisedById)?.name ?? "Unknown";
@@ -196,8 +197,9 @@ function AddItemForm({
   project: Project;
   onClose: () => void;
 }) {
-  const { addItem } = usePunchlistStore();
-  const { user, firm } = useAuthStore();
+  const addItem = usePunchlistStore((s) => s.addItem);
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
   const [description, setDescription] = useState("");
   const [location, setLocation] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -346,16 +348,11 @@ function AddItemForm({
 }
 
 export function PunchListTab({ project }: { project: Project }) {
-  const { items } = usePunchlistStore();
-  const { user } = useAuthStore();
-  const [loading, setLoading] = useState(true);
+  const items = usePunchlistStore((s) => s.items);
+  const user = useAuthStore((s) => s.user);
+  const [loading] = useState(false); // fake 1.2s skeleton removed (perf audit F-01)
   const [filterStatus, setFilterStatus] = useState<"all" | "open" | "resolved_by_contractor" | "confirmed_by_architect">("all");
   const [showForm, setShowForm] = useState(false);
-
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
 
   const projectItems = items.filter((i) => i.projectId === project.id);
   const filtered = projectItems.filter((i) =>
@@ -484,7 +481,7 @@ export function PunchListTab({ project }: { project: Project }) {
               key={item.id}
               item={item}
               userId={user?.id ?? ""}
-              userRole={user?.role ?? "staff"}
+              userRole={user?.role ?? "team member"}
             />
           ))}
         </div>

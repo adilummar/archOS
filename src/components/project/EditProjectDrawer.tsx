@@ -14,14 +14,19 @@ import { useFirmStore } from "../../lib/store/firm.store";
 import { useProjectStore } from "../../lib/store/project.store";
 import { useUpdateProject, useCreateClient } from "../../hooks/useProjects";
 import { useStaff } from "../../hooks/useStaff";
+import { useCategories } from "@/hooks/useCategories";
 import { Avatar } from "../shared/Avatar";
-import { X, Plus } from "lucide-react";
+import { CancelProjectDialog } from "./CancelProjectDialog";
+import { DeleteProjectDialog } from "./DeleteProjectDialog";
+import { X, Plus, Loader2, AlertTriangle, Ban, Trash2 } from "lucide-react";
 import type { Project } from "../../lib/store/types";
 
 interface Props {
   open: boolean;
   project: Project | null;
   onClose: () => void;
+  onDeleted?: () => void;
+  onCancelled?: () => void;
 }
 
 const FEE_OPTIONS = [
@@ -34,16 +39,24 @@ const STATUS_OPTIONS: { value: Project["status"]; label: string }[] = [
   { value: "active", label: "Active" },
   { value: "on_hold", label: "On Hold" },
   { value: "completed", label: "Completed" },
-  { value: "cancelled", label: "Cancelled" },
 ];
 
-export function EditProjectDrawer({ open, project, onClose }: Props) {
-  const { user, firm } = useAuthStore();
-  const { clients, contractors } = useFirmStore();
-  const { updateProject } = useProjectStore();
+export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancelled }: Props) {
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const clients = useFirmStore((s) => s.clients);
+  const contractors = useFirmStore((s) => s.contractors);
+  const updateProject = useProjectStore((s) => s.updateProject);
   const { data: staffUsers = [], isLoading: isLoadingStaff, isError: isErrorStaff } = useStaff(firm?.id || "");
   const updateProjectMutation = useUpdateProject(firm?.id || "");
   const createClientMut = useCreateClient(firm?.id || "");
+  const { data: allCategories = [], isLoading: isLoadingCategories } = useCategories(firm?.id || "", { includeInactive: true });
+
+  const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+
+  const canCancel = (user?.role === "admin" || (user?.role === "team_lead" && project?.teamLeadId === user?.id)) && project !== null;
+  const canDelete = user?.role === "admin" && project !== null;
 
   const firmClients = useMemo(
     () => clients.filter((c) => c.firmId === firm?.id),
@@ -55,6 +68,7 @@ export function EditProjectDrawer({ open, project, onClose }: Props) {
   );
 
   const [name, setName] = useState("");
+  const [categoryId, setCategoryId] = useState("");
   const [clientId, setClientId] = useState("");
   const [isNewClient, setIsNewClient] = useState(false);
   const [newClientName, setNewClientName] = useState("");
@@ -77,6 +91,7 @@ export function EditProjectDrawer({ open, project, onClose }: Props) {
   useEffect(() => {
     if (project) {
       setName(project.name);
+      setCategoryId(project.categoryId ?? (typeof project.category === "object" && project.category ? project.category.id : ""));
       setClientId(project.clientId);
       setIsNewClient(false);
       setNewClientName("");
@@ -113,9 +128,15 @@ export function EditProjectDrawer({ open, project, onClose }: Props) {
   const handleSubmit = async () => {
     if (!firm || !user || !project) return;
     if (!name.trim()) return setError("Project name is required.");
+    if (!categoryId) return setError("Project category is required.");
     if (!isNewClient && !clientId) return setError("Select a client.");
     if (isNewClient && !newClientName.trim()) return setError("Client name is required.");
     if (!teamLeadId) return setError("Assign a team lead.");
+
+    const selectedCat = allCategories.find((c) => c.id === categoryId);
+    if (selectedCat && !selectedCat.isActive && categoryId !== project.categoryId) {
+      return setError("Cannot switch to an inactive category. Please choose an active category.");
+    }
 
     try {
       let finalClientId = clientId;
@@ -145,6 +166,7 @@ export function EditProjectDrawer({ open, project, onClose }: Props) {
       // Only include dates that the user explicitly changed — never auto-override
       const patch: Partial<Project> = {
         name: name.trim(),
+        categoryId,
         clientId: finalClientId,
         clientName: finalClientName,
         status,
@@ -174,9 +196,93 @@ export function EditProjectDrawer({ open, project, onClose }: Props) {
 
   if (!project) return null;
 
+  const isSaving = updateProjectMutation.isPending || createClientMut.isPending;
+  const isRequiredValid =
+    name.trim().length > 0 &&
+    (isNewClient ? newClientName.trim().length > 0 : !!clientId) &&
+    !!categoryId &&
+    !!teamLeadId;
+  const isSaveDisabled = isSaving || !isRequiredValid;
+
   return (
-    <Drawer open={open} onClose={onClose} title="Edit Project" width={520}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <Drawer
+      open={open}
+      onClose={onClose}
+      title="Edit Project"
+      width={520}
+      footer={
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            width: "100%",
+          }}
+        >
+          {error ? (
+            <span
+              style={{
+                fontSize: 12,
+                color: "var(--color-destructive)",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                maxWidth: "230px",
+              }}
+              title={error}
+            >
+              {error}
+            </span>
+          ) : (
+            <span />
+          )}
+
+          <div style={{ display: "flex", gap: 10, alignItems: "center", marginLeft: "auto" }}>
+            <button
+              type="button"
+              onClick={onClose}
+              style={ghostBtnStyle}
+              disabled={isSaving}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSubmit}
+              style={{
+                ...primaryBtnStyle,
+                opacity: isSaveDisabled ? 0.6 : 1,
+                cursor: isSaveDisabled ? "not-allowed" : "pointer",
+              }}
+              disabled={isSaveDisabled}
+              title={
+                isSaving
+                  ? "Saving in progress…"
+                  : !name.trim()
+                  ? "Project name is required"
+                  : (isNewClient ? !newClientName.trim() : !clientId)
+                  ? "Client is required"
+                  : !categoryId
+                  ? "Category is required"
+                  : !teamLeadId
+                  ? "Team lead is required"
+                  : undefined
+              }
+            >
+              {isSaving ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" /> Saving…
+                </>
+              ) : (
+                "Save Changes"
+              )}
+            </button>
+          </div>
+        </div>
+      }
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 18, paddingBottom: 24 }}>
         {error && (
           <div
             style={{
@@ -203,65 +309,108 @@ export function EditProjectDrawer({ open, project, onClose }: Props) {
           />
         </Field>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-              <label style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-primary)" }}>
-                Client <span style={{ color: "var(--color-destructive)" }}>*</span>
-              </label>
-              <button
-                type="button"
-                onClick={() => setIsNewClient(!isNewClient)}
-                style={{ background: "none", border: "none", color: "var(--color-accent)", fontSize: "var(--text-xs)", cursor: "pointer", padding: 0 }}
-              >
-                {isNewClient ? "Select existing" : "+ Add new client"}
-              </button>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+            <label style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-primary)" }}>
+              Client <span style={{ color: "var(--color-destructive)" }}>*</span>
+            </label>
+            <button
+              type="button"
+              onClick={() => setIsNewClient(!isNewClient)}
+              style={{ background: "none", border: "none", color: "var(--color-accent)", fontSize: "var(--text-xs)", cursor: "pointer", padding: 0 }}
+            >
+              {isNewClient ? "Select existing" : "+ Add new client"}
+            </button>
+          </div>
+          {isNewClient ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <input
+                type="text"
+                value={newClientName}
+                onChange={(e) => setNewClientName(e.target.value)}
+                placeholder="Client Name *"
+                style={inputStyle}
+              />
+              <input
+                type="email"
+                value={newClientEmail}
+                onChange={(e) => setNewClientEmail(e.target.value)}
+                placeholder="Email (optional)"
+                style={inputStyle}
+              />
             </div>
-            {isNewClient ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <input
-                  type="text"
-                  value={newClientName}
-                  onChange={(e) => setNewClientName(e.target.value)}
-                  placeholder="Client Name *"
-                  style={inputStyle}
-                />
-                <input
-                  type="email"
-                  value={newClientEmail}
-                  onChange={(e) => setNewClientEmail(e.target.value)}
-                  placeholder="Email (optional)"
-                  style={inputStyle}
-                />
+          ) : (
+            <select
+              value={clientId}
+              onChange={(e) => setClientId(e.target.value)}
+              style={inputStyle}
+            >
+              <option value="">Select client…</option>
+              {firmClients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+          <Field label="Project Category" required>
+            {isLoadingCategories ? (
+              <div style={{ ...inputStyle, display: "flex", alignItems: "center", color: "var(--color-text-muted)" }}>
+                Loading categories…
               </div>
             ) : (
-              <select
-                value={clientId}
-                onChange={(e) => setClientId(e.target.value)}
-                style={inputStyle}
-              >
-                <option value="">Select client…</option>
-                {firmClients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              <div>
+                <select
+                  value={categoryId}
+                  onChange={(e) => setCategoryId(e.target.value)}
+                  style={inputStyle}
+                >
+                  <option value="">Select category…</option>
+                  {allCategories
+                    .filter((c) => c.isActive || c.id === project?.categoryId)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} {!c.isActive ? "(Inactive)" : ""}
+                      </option>
+                    ))}
+                </select>
+                {allCategories.find((c) => c.id === categoryId && !c.isActive) && (
+                  <p style={{ margin: "4px 0 0", fontSize: "var(--text-xs)", color: "#FF9A8F" }}>
+                    This category is inactive. You may keep it or reassign to an active category.
+                  </p>
+                )}
+              </div>
             )}
-          </div>
+          </Field>
 
           <Field label="Status">
             <select
               value={status}
+              disabled={project.status === "cancelled"}
               onChange={(e) => setStatus(e.target.value as Project["status"])}
-              style={inputStyle}
+              style={{
+                ...inputStyle,
+                cursor: project.status === "cancelled" ? "not-allowed" : "pointer",
+                opacity: project.status === "cancelled" ? 0.7 : 1,
+              }}
             >
+              {project.status === "cancelled" && (
+                <option value="cancelled">Cancelled (Locked)</option>
+              )}
               {STATUS_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
               ))}
             </select>
+            {project.status === "cancelled" && (
+              <span style={{ fontSize: 11, color: "#FF9A8F", marginTop: 4, display: "block" }}>
+                Cancelled projects cannot be reactivated from the general edit drawer.
+              </span>
+            )}
           </Field>
         </div>
 
@@ -365,7 +514,7 @@ export function EditProjectDrawer({ open, project, onClose }: Props) {
               disabled={isLoadingStaff || isErrorStaff}
             >
               <option value="">
-                {isLoadingStaff ? "Loading staff..." : isErrorStaff ? "Failed to load staff" : "Select lead..."}
+                {isLoadingStaff ? "Loading team..." : isErrorStaff ? "Failed to load team" : "Select lead..."}
               </option>
               {activeStaff
                 .filter((u) => u.role === "admin" || u.role === "team_lead")
@@ -377,11 +526,11 @@ export function EditProjectDrawer({ open, project, onClose }: Props) {
             </select>
           </Field>
 
-          <Field label="Staff">
+          <Field label="Team">
             {isLoadingStaff ? (
-              <div style={{ color: "var(--color-text-dim)", padding: "8px 0" }}>Loading staff...</div>
+              <div style={{ color: "var(--color-text-dim)", padding: "8px 0" }}>Loading team...</div>
             ) : isErrorStaff ? (
-              <div style={{ color: "var(--color-danger)", padding: "8px 0" }}>Failed to load staff</div>
+              <div style={{ color: "var(--color-danger)", padding: "8px 0" }}>Failed to load team</div>
             ) : (
               <div
                 style={{
@@ -497,28 +646,172 @@ export function EditProjectDrawer({ open, project, onClose }: Props) {
           />
         </Field>
 
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "flex-end",
-            gap: 10,
-            paddingTop: 8,
-            borderTop: "1px solid var(--color-border)",
-          }}
-        >
-          <button type="button" onClick={onClose} style={ghostBtnStyle}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleSubmit}
-            style={primaryBtnStyle}
-            disabled={updateProjectMutation.isPending || createClientMut.isPending}
-          >
-            {updateProjectMutation.isPending || createClientMut.isPending ? "Saving…" : "Save Changes"}
-          </button>
-        </div>
+        {/* Danger Zone: Project Cancellation and Deletion */}
+        {(canCancel || canDelete) && (
+          <>
+            <div style={{ margin: "14px 0", borderTop: "1px solid rgba(255, 255, 255, 0.08)" }} />
+            <div
+              style={{
+                borderRadius: "8px",
+                border: "1px solid rgba(255, 107, 94, 0.22)",
+                background: "rgba(255, 107, 94, 0.03)",
+                padding: "16px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "14px",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <AlertTriangle size={15} color="#FF9A8F" />
+                <span
+                  style={{
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.08em",
+                    color: "#FF9A8F",
+                  }}
+                >
+                  Danger Zone
+                </span>
+              </div>
+
+              <p style={{ fontSize: "12px", color: "#8A8580", margin: 0, lineHeight: 1.5 }}>
+                Careful: These actions alter project availability or permanently remove records.
+              </p>
+
+              {/* Cancel Project Action */}
+              {canCancel && (
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    paddingTop: "12px",
+                    borderTop: "1px solid rgba(255, 255, 255, 0.06)",
+                    gap: "12px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 500, color: "#F3F1EE" }}>
+                      Cancel Project
+                    </div>
+                    <div style={{ fontSize: "11px", color: "#8A8580", marginTop: "2px", maxWidth: "340px", lineHeight: "1.4" }}>
+                      {project?.status === "cancelled"
+                        ? "This project is currently marked as cancelled."
+                        : "Halt operations and mark as cancelled while preserving full history."}
+                    </div>
+                  </div>
+
+                  {project?.status !== "cancelled" ? (
+                    <button
+                      type="button"
+                      onClick={() => setIsCancelModalOpen(true)}
+                      style={{
+                        background: "rgba(255, 107, 94, 0.1)",
+                        border: "1px solid rgba(255, 107, 94, 0.3)",
+                        color: "#FF9A8F",
+                        fontSize: "12px",
+                        fontWeight: 500,
+                        padding: "6px 14px",
+                        borderRadius: "6px",
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      <Ban size={13} /> Cancel Project
+                    </button>
+                  ) : (
+                    <span style={{ fontSize: "11px", color: "#8A8580", fontStyle: "italic" }}>
+                      Already cancelled
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Delete Project Action (Admin only) */}
+              {canDelete && (
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    paddingTop: "12px",
+                    borderTop: "1px solid rgba(255, 255, 255, 0.06)",
+                    gap: "12px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 500, color: "#F3F1EE" }}>
+                      Delete Project
+                    </div>
+                    <div style={{ fontSize: "11px", color: "#8A8580", marginTop: "2px", maxWidth: "340px", lineHeight: "1.4" }}>
+                      Permanently remove project. Protected and blocked if historical records exist.
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsDeleteModalOpen(true)}
+                    style={{
+                      background: "rgba(255, 75, 75, 0.12)",
+                      border: "1px solid rgba(255, 75, 75, 0.35)",
+                      color: "#FF6B6B",
+                      fontSize: "12px",
+                      fontWeight: 500,
+                      padding: "6px 14px",
+                      borderRadius: "6px",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    <Trash2 size={13} /> Delete Project
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
       </div>
+
+      {/* Confirmation Dialogs for Danger Zone Actions */}
+      {isCancelModalOpen && (
+        <CancelProjectDialog
+          open={isCancelModalOpen}
+          project={project}
+          onClose={() => setIsCancelModalOpen(false)}
+          onSuccess={() => {
+            setIsCancelModalOpen(false);
+            onClose();
+            onCancelled?.();
+          }}
+        />
+      )}
+
+      {isDeleteModalOpen && (
+        <DeleteProjectDialog
+          open={isDeleteModalOpen}
+          project={project}
+          onClose={() => setIsDeleteModalOpen(false)}
+          onSuccess={() => {
+            setIsDeleteModalOpen(false);
+            onClose();
+            onDeleted?.();
+          }}
+          onSwitchToCancel={() => {
+            setIsDeleteModalOpen(false);
+            setIsCancelModalOpen(true);
+          }}
+        />
+      )}
     </Drawer>
   );
 }

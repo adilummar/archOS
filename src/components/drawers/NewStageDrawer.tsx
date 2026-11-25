@@ -13,8 +13,9 @@ interface Props {
 }
 
 export function NewStageDrawer({ open, onClose, projectId }: Props) {
-  const { user, firm } = useAuthStore();
-  const { projects } = useProjectStore();
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const projects = useProjectStore((s) => s.projects);
   
   const project = projects.find((p) => p.id === projectId);
   

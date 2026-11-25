@@ -1,441 +1,755 @@
 "use client";
-/**
- * OverviewTab — project overview: stage list with dates/milestones, client info,
- * team list, fee summary, location.
- */
 
-import { format, parseISO } from "date-fns";
-import { Key, CheckCircle2, Circle, Clock, User, MapPin, DollarSign, Calendar } from "lucide-react";
-import { useFirmStore } from "../../lib/store/firm.store";
-import { useAuthStore } from "../../lib/store/auth.store";
-import { StatusBadge } from "../shared/StatusBadge";
-import { Avatar } from "../shared/Avatar";
-import type { Project } from "../../lib/store/types";
+import React, { useMemo, useState } from "react";
+import { format, parseISO, isBefore, formatDistanceToNow } from "date-fns";
+import { AlertCircle, RefreshCw, Clock, Calendar, CheckCircle2 } from "lucide-react";
+import { useFirmStore } from "@/lib/store/firm.store";
+import { useAuthStore } from "@/lib/store/auth.store";
+import { useTasks } from "@/hooks/useTasks";
+import { useProjectLogs } from "@/hooks/useProjects";
+import { calculateProjectDuration } from "@/lib/project-duration";
+import { getDateInTimezone } from "@/lib/timezone";
+import { isTaskCompleted } from "@/lib/task-utils";
+import type { Project, Task, ActivityLog } from "@/lib/store/types";
 
-const INR_L = (n: number) => `₹${(n / 100000).toFixed(1)} L`;
-const INR = (n: number) =>
-  n >= 10000000
-    ? `₹${(n / 10000000).toFixed(2)} Cr`
-    : `₹${(n / 100000).toFixed(1)} L`;
-
-interface Props {
+interface OverviewTabProps {
   project: Project;
+  tasks?: Task[];
 }
 
-export function OverviewTab({ project }: Props) {
-  const { users, clients, contractors } = useFirmStore();
-  const { user } = useAuthStore();
+export function OverviewTab({ project, tasks: propTasks }: OverviewTabProps) {
+  const users = useFirmStore((s) => s.users);
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const timeZone = firm?.timezone || "Asia/Kolkata";
 
-  const client = clients.find((c) => c.id === project.clientId);
-  const teamUsers = users.filter((u) => project.staffIds.includes(u.id));
-  const teamLead = users.find((u) => u.id === project.teamLeadId);
-  const projectContractors = contractors.filter((c) => project.contractorIds.includes(c.id));
+  const { data: fetchedTasks = [] } = useTasks(project.firmId);
+  const tasks = propTasks && propTasks.length > 0 ? propTasks : fetchedTasks;
 
-  const isAdmin = user?.role === "admin" || user?.role === "accounts";
-  const feeStructureLabel: Record<string, string> = {
-    per_stage: "Per Stage",
-    percentage: "% of Project Value",
-    lump_sum: "Lump Sum",
-    hourly: "Hourly",
-  };
+  // Real database activity logs query
+  const {
+    data: apiLogs,
+    isLoading: isLogsLoading,
+    isError: isLogsError,
+    error: logsError,
+    refetch: refetchLogs,
+  } = useProjectLogs(project.firmId, project.id);
+
+  // Fallback to project.activityLogs while query hydrates
+  const activityList = useMemo(() => {
+    return apiLogs || project.activityLogs || [];
+  }, [apiLogs, project.activityLogs]);
+
+  // Deadline filter state: default to 'week'
+  const [deadlineFilter, setDeadlineFilter] = useState<"week" | "month">("week");
+
+  const stages = project.stages || [];
+  const currentStageIndex = stages.findIndex((s) => s.id === project.currentStageId);
+  const activeStageIndex = currentStageIndex >= 0 ? currentStageIndex : 0;
+  const currentStage = stages[activeStageIndex];
+
+  // 1. Overall progress calculation
+  const totalStages = stages.length;
+  const completedStages = stages.filter((s) => s.status === "completed").length;
+  const totalTasks = tasks.length;
+  const completedTasks = tasks.filter((t) => isTaskCompleted(t.status)).length;
+
+  const progressPercent = useMemo(() => {
+    if (totalStages > 0 && totalTasks > 0) {
+      const stageRatio = completedStages / totalStages;
+      const taskRatio = completedTasks / totalTasks;
+      return Math.round(((stageRatio + taskRatio) / 2) * 100);
+    }
+    if (totalStages > 0) {
+      return Math.round((completedStages / totalStages) * 100);
+    }
+    if (totalTasks > 0) {
+      return Math.round((completedTasks / totalTasks) * 100);
+    }
+    return 0;
+  }, [totalStages, completedStages, totalTasks, completedTasks]);
+
+  // 2. Schedule health & overdue count
+  const overdueTasks = useMemo(() => {
+    const todayStr = getDateInTimezone(new Date(), timeZone);
+    return tasks.filter((t) => {
+      if (isTaskCompleted(t.status) || t.status === "cancelled") return false;
+      if (!t.dueDate) return false;
+      const dueStr = getDateInTimezone(t.dueDate, timeZone);
+      return dueStr < todayStr;
+    });
+  }, [tasks, timeZone]);
+
+  const isScheduleRisk = overdueTasks.length > 0;
+
+  // 3. Project Duration calculation (persisted startDate in firm timezone)
+  const duration = useMemo(() => {
+    return calculateProjectDuration(project.startDate, timeZone);
+  }, [project.startDate, timeZone]);
+
+  // 4. Upcoming deadlines with Week & Month filtering
+  const todayStr = useMemo(() => getDateInTimezone(new Date(), timeZone), [timeZone]);
+
+  const { weekStartStr, weekEndStr, monthStartStr, monthEndStr } = useMemo(() => {
+    const [tY, tM, tD] = todayStr.split("-").map(Number);
+    const todayUtc = new Date(Date.UTC(tY, tM - 1, tD));
+
+    // Monday-start week convention
+    const daysSinceMonday = (todayUtc.getUTCDay() + 6) % 7;
+    const wStart = new Date(todayUtc);
+    wStart.setUTCDate(todayUtc.getUTCDate() - daysSinceMonday);
+    const wEnd = new Date(wStart);
+    wEnd.setUTCDate(wStart.getUTCDate() + 6);
+
+    // Current calendar month boundaries
+    const mStart = new Date(Date.UTC(tY, tM - 1, 1));
+    const mNext = new Date(Date.UTC(tY, tM, 1));
+    const mEnd = new Date(mNext.getTime() - 24 * 60 * 60 * 1000);
+
+    return {
+      weekStartStr: wStart.toISOString().slice(0, 10),
+      weekEndStr: wEnd.toISOString().slice(0, 10),
+      monthStartStr: mStart.toISOString().slice(0, 10),
+      monthEndStr: mEnd.toISOString().slice(0, 10),
+    };
+  }, [todayStr]);
+
+  const filteredDeadlines = useMemo(() => {
+    return tasks
+      .filter((t) => {
+        if (t.projectId !== project.id) return false;
+        if (t.isArchived) return false;
+        if (isTaskCompleted(t.status) || t.status === "cancelled") return false;
+        if (!t.dueDate) return false;
+
+        // Staff role authorization: only assigned tasks or unassigned project tasks
+        if (user?.role === "staff" && t.assigneeId && t.assigneeId !== user.id) {
+          return false;
+        }
+
+        const taskDueStr = getDateInTimezone(t.dueDate, timeZone);
+        if (!taskDueStr) return false;
+
+        if (deadlineFilter === "week") {
+          return taskDueStr >= weekStartStr && taskDueStr <= weekEndStr;
+        } else {
+          return taskDueStr >= monthStartStr && taskDueStr <= monthEndStr;
+        }
+      })
+      .sort((a, b) => {
+        const dueA = getDateInTimezone(a.dueDate, timeZone);
+        const dueB = getDateInTimezone(b.dueDate, timeZone);
+        return dueA.localeCompare(dueB);
+      });
+  }, [tasks, project.id, user, deadlineFilter, timeZone, weekStartStr, weekEndStr, monthStartStr, monthEndStr]);
+
+  // 5. Team workload (derived from staff assigned to this project)
+  const teamWorkload = useMemo(() => {
+    const projectStaffIds = project.staffIds || [];
+    const assignedUsers = users.filter((u) => projectStaffIds.includes(u.id));
+
+    return assignedUsers.map((member) => {
+      const userTasksCount = tasks.filter((t) => t.assigneeId === member.id).length;
+      const pct = totalTasks > 0 ? Math.round((userTasksCount / totalTasks) * 100) : 0;
+      return {
+        member,
+        tasksCount: userTasksCount,
+        percentage: pct,
+      };
+    });
+  }, [project.staffIds, users, tasks, totalTasks]);
 
   return (
-    <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: "1fr 300px",
-        gap: 24,
-        alignItems: "start",
-      }}
-    >
-      {/* Left — Stage list */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        <SectionTitle>Stage Progress</SectionTitle>
+    <div style={{ marginTop: 20, display: "flex", flexDirection: "column", gap: 16 }}>
+      {/* 4 Summary Cards */}
+      <section
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+          gap: 12,
+        }}
+      >
+        {/* Overall progress */}
+        <div className="pw-card">
+          <div className="pw-lbl">Overall progress</div>
+          <div className="pw-big" style={{ marginTop: 8 }}>
+            {progressPercent}%
+          </div>
+          <div className="pw-bar" style={{ marginTop: 12 }}>
+            <i style={{ width: `${progressPercent}%` }} />
+          </div>
+        </div>
+
+        {/* Current milestone */}
+        <div className="pw-card">
+          <div className="pw-lbl">Current milestone</div>
+          <div className="pw-big" style={{ marginTop: 8 }}>
+            {totalStages > 0 ? activeStageIndex + 1 : 0}
+            <span style={{ color: "#8c8c8c", fontWeight: 300 }}>/{totalStages}</span>
+          </div>
+          <div className="pw-sub" style={{ marginTop: 8 }}>
+            {currentStage?.name || "No active milestone"}
+          </div>
+        </div>
+
+        {/* Schedule */}
+        <div className="pw-card">
+          <div className="pw-lbl">Schedule</div>
+          <div style={{ marginTop: 10 }}>
+            {isScheduleRisk ? (
+              <span className="pw-chip pw-c-od">Risk</span>
+            ) : (
+              <span className="pw-chip pw-c-done">On Track</span>
+            )}
+          </div>
+          <div className="pw-sub" style={{ marginTop: 10 }}>
+            {isScheduleRisk
+              ? `${overdueTasks.length} overdue task${overdueTasks.length === 1 ? "" : "s"}`
+              : "All tasks on schedule"}
+          </div>
+        </div>
+
+        {/* Project Duration (Replaced Pending Approvals card) */}
+        <div className="pw-card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+          <div className="pw-lbl">Project Duration</div>
+          {duration.status === "not_set" ? (
+            <div>
+              <div className="pw-big" style={{ marginTop: 8, fontSize: 18, color: "#8C8580", fontWeight: 400 }}>
+                Start date not set
+              </div>
+              <div className="pw-sub" style={{ marginTop: 8 }}>
+                No start date configured
+              </div>
+            </div>
+          ) : duration.status === "future" ? (
+            <div>
+              <div className="pw-big" style={{ marginTop: 8, fontSize: 20, color: "#7DD3FC" }}>
+                {duration.displayMain}
+              </div>
+              <div className="pw-sub" style={{ marginTop: 8, color: "#8C8580" }}>
+                Starts on {duration.formattedStartDate}
+              </div>
+            </div>
+          ) : (
+            <div>
+              <div
+                className="pw-big"
+                style={{
+                  marginTop: 8,
+                  display: "flex",
+                  alignItems: "baseline",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <span>
+                  {duration.years}{" "}
+                  <span style={{ fontSize: 13, color: "#8C8580", fontWeight: 400 }}>
+                    {duration.years === 1 ? "Year" : "Years"}
+                  </span>
+                </span>
+                <span style={{ color: "#444" }}>·</span>
+                <span>
+                  {duration.days}{" "}
+                  <span style={{ fontSize: 13, color: "#8C8580", fontWeight: 400 }}>
+                    {duration.days === 1 ? "Day" : "Days"}
+                  </span>
+                </span>
+              </div>
+              <div
+                className="pw-sub"
+                style={{
+                  marginTop: 8,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <span style={{ fontFamily: "var(--font-mono, 'JetBrains Mono', monospace)", color: "#CFCAC4" }}>
+                  {duration.totalDays} Total Days
+                </span>
+                <span style={{ color: "#8C8580" }}>Started {duration.formattedStartDate}</span>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Milestone timeline */}
+      <section className="pw-card">
+        <div className="pw-lbl">Milestone timeline</div>
+        {totalStages === 0 ? (
+          <div style={{ padding: "24px 0", color: "#8c8c8c", fontSize: 13, textAlign: "center" }}>
+            No milestones configured for this project.
+          </div>
+        ) : (
+          <>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                marginTop: 18,
+                overflowX: "auto",
+                paddingBottom: 4,
+              }}
+            >
+              {stages.map((stage, idx) => {
+                const isCompleted = stage.status === "completed";
+                const isCurrent = stage.id === project.currentStageId || idx === activeStageIndex;
+                const isLast = idx === totalStages - 1;
+
+                return (
+                  <React.Fragment key={stage.id}>
+                    <div
+                      className={`pw-nd ${isCurrent ? "on" : isCompleted ? "completed" : ""}`}
+                      title={stage.name}
+                    >
+                      {idx + 1}
+                    </div>
+                    {!isLast && (
+                      <i className={`pw-ln ${isCompleted ? "active" : ""}`} />
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </div>
+            <div className="pw-sub" style={{ marginTop: 12 }}>
+              {currentStage
+                ? `Milestone ${activeStageIndex + 1} · ${currentStage.name} · ${
+                    currentStage.status === "completed"
+                      ? "Completed"
+                      : currentStage.status === "in_progress"
+                      ? "In progress"
+                      : "Upcoming"
+                  }`
+                : "Project Milestones"}
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* 3-Column Bottom Section with Equal Fixed Height & Independent Scrolling */}
+      <section
+        className="pw-g-3col"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr 1fr",
+          gap: 12,
+        }}
+      >
+        {/* Column 1: Upcoming deadlines */}
         <div
+          className="pw-card pw-col-card"
           style={{
-            background: "var(--color-bg-card)",
-            border: "1px solid var(--color-border)",
-            borderRadius: "var(--radius-md)",
+            height: 420,
+            minHeight: 420,
+            display: "flex",
+            flexDirection: "column",
+            padding: 0,
             overflow: "hidden",
           }}
         >
-          {project.stages.map((stage, i) => {
-            const isCurrent = stage.id === project.currentStageId;
-            const isCompleted = stage.status === "completed";
-            const needsApproval =
-              stage.isClientApprovalRequired && stage.clientApprovalStatus === "pending";
-            const isLast = i === project.stages.length - 1;
-
-            return (
-              <div
-                key={stage.id}
+          {/* Header with compact filter control */}
+          <div
+            className="pw-hd"
+            style={{
+              flexShrink: 0,
+              borderBottom: "1px solid #1D1D1D",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <div className="pw-lbl" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <Calendar size={13} style={{ color: "#8C8580" }} />
+              Upcoming deadlines
+            </div>
+            <div
+              role="radiogroup"
+              aria-label="Deadline filter"
+              style={{
+                display: "inline-flex",
+                background: "#0D0D0D",
+                padding: 2,
+                borderRadius: 8,
+                border: "1px solid #2B2B2B",
+              }}
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={deadlineFilter === "week"}
+                onClick={() => setDeadlineFilter("week")}
                 style={{
-                  display: "flex",
-                  alignItems: "flex-start",
-                  gap: 14,
-                  padding: "14px 16px",
-                  borderBottom: isLast ? "none" : "1px solid var(--color-border)",
-                  background: isCurrent ? "rgba(229,82,48,0.04)" : "transparent",
+                  padding: "4px 10px",
+                  fontSize: 11,
+                  fontWeight: 500,
+                  borderRadius: 6,
+                  background: deadlineFilter === "week" ? "#2B2B2B" : "transparent",
+                  color: deadlineFilter === "week" ? "#F5F2EB" : "#8C8580",
+                  border: 0,
+                  cursor: "pointer",
+                  transition: "all 0.15s ease",
                 }}
               >
-                {/* Icon */}
-                <div
-                  style={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: "50%",
-                    background: isCompleted
-                      ? "var(--color-success)"
-                      : isCurrent
-                      ? "var(--color-accent)"
-                      : "var(--color-bg-input)",
-                    border: `1.5px solid ${
-                      isCompleted
-                        ? "var(--color-success)"
-                        : isCurrent
-                        ? "var(--color-accent)"
-                        : "var(--color-border)"
-                    }`,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
-                    marginTop: 1,
-                  }}
-                >
-                  {isCompleted ? (
-                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                      <path d="M2.5 6l2.5 2.5L9.5 4" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" />
-                    </svg>
-                  ) : isCurrent ? (
-                    <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#fff" }} />
-                  ) : (
-                    <div style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--color-border-strong)" }} />
-                  )}
-                </div>
+                Week
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={deadlineFilter === "month"}
+                onClick={() => setDeadlineFilter("month")}
+                style={{
+                  padding: "4px 10px",
+                  fontSize: 11,
+                  fontWeight: 500,
+                  borderRadius: 6,
+                  background: deadlineFilter === "month" ? "#2B2B2B" : "transparent",
+                  color: deadlineFilter === "month" ? "#F5F2EB" : "#8C8580",
+                  border: 0,
+                  cursor: "pointer",
+                  transition: "all 0.15s ease",
+                }}
+              >
+                Month
+              </button>
+            </div>
+          </div>
 
-                {/* Content */}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 3 }}>
-                    <span
-                      style={{
-                        fontSize: "var(--text-sm)",
-                        fontWeight: isCurrent ? 600 : 500,
-                        color: isCurrent
-                          ? "var(--color-text-primary)"
-                          : isCompleted
-                          ? "var(--color-text-secondary)"
-                          : "var(--color-text-muted)",
-                      }}
-                    >
-                      {stage.name}
-                    </span>
+          {/* Independently scrollable deadlines list */}
+          <div className="pw-card-scroll" style={{ flex: 1, minHeight: 0 }}>
+            {filteredDeadlines.length === 0 ? (
+              <div
+                style={{
+                  height: "100%",
+                  minHeight: 260,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: "32px 18px",
+                  color: "#8C8580",
+                  fontSize: 13,
+                  textAlign: "center",
+                }}
+              >
+                <Clock size={22} style={{ margin: "0 auto 10px", opacity: 0.5, display: "block" }} />
+                No deadlines scheduled for this {deadlineFilter}
+              </div>
+            ) : (
+              filteredDeadlines.map((t) => {
+                let dayStr = "—";
+                let monStr = "—";
+                let isOverdue = false;
 
-                    {needsApproval && (
-                      <span
+                if (t.dueDate) {
+                  try {
+                    const taskDueStr = getDateInTimezone(t.dueDate, timeZone);
+                    isOverdue = taskDueStr < todayStr;
+                    const d = parseISO(t.dueDate);
+                    if (!isNaN(d.getTime())) {
+                      dayStr = format(d, "dd");
+                      monStr = format(d, "MMM");
+                    }
+                  } catch {}
+                }
+                const stageName = stages.find((s) => s.id === t.stageId)?.name || "General Stage";
+
+                return (
+                  <div key={t.id} className="pw-row">
+                    <div className={`pw-dt ${isOverdue ? "pw-dt-od" : ""}`}>
+                      {dayStr}
+                      <span>{monStr}</span>
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div
                         style={{
+                          fontSize: 14,
+                          color: "#FFFFFF",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
                           display: "flex",
                           alignItems: "center",
-                          gap: 4,
-                          fontSize: 10,
-                          fontWeight: 500,
-                          color: "var(--color-warning)",
-                          background: "var(--color-warning-muted)",
-                          padding: "1px 6px",
-                          borderRadius: "var(--radius-sm)",
+                          gap: 8,
                         }}
                       >
-                        <Key size={9} strokeWidth={2} /> Client Approval Pending
-                      </span>
-                    )}
-                    {stage.clientApprovalStatus === "approved" && stage.isClientApprovalRequired && (
-                      <span
-                        style={{
-                          fontSize: 10,
-                          fontWeight: 500,
-                          color: "var(--color-success)",
-                        }}
-                      >
-                        ✓ Approved
-                      </span>
-                    )}
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{t.title}</span>
+                        {isOverdue && (
+                          <span
+                            className="pw-chip pw-c-od"
+                            style={{
+                              fontSize: 9,
+                              padding: "1px 6px",
+                              lineHeight: "14px",
+                              flexShrink: 0,
+                            }}
+                          >
+                            Overdue
+                          </span>
+                        )}
+                      </div>
+                      <div className="pw-sub" style={{ marginTop: 2 }}>{stageName}</div>
+                    </div>
                   </div>
+                );
+              })
+            )}
+          </div>
+        </div>
 
-                  {stage.description && (
-                    <p
+        {/* Column 2: Recent activity */}
+        <div
+          className="pw-card pw-col-card"
+          style={{
+            height: 420,
+            minHeight: 420,
+            display: "flex",
+            flexDirection: "column",
+            padding: 0,
+            overflow: "hidden",
+          }}
+        >
+          {/* Header */}
+          <div
+            className="pw-hd"
+            style={{
+              flexShrink: 0,
+              borderBottom: "1px solid #1D1D1D",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
+            <div className="pw-lbl">Recent activity</div>
+            {isLogsLoading && (
+              <RefreshCw size={12} className="pw-sub" style={{ animation: "spin 1s linear infinite" }} />
+            )}
+          </div>
+
+          {/* Independently scrollable activity list */}
+          <div className="pw-card-scroll" style={{ flex: 1, minHeight: 0 }}>
+            {isLogsLoading && activityList.length === 0 ? (
+              // Loading state
+              <div style={{ padding: 18, display: "flex", flexDirection: "column", gap: 14 }}>
+                {[1, 2, 3].map((i) => (
+                  <div key={i} style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                    <div
                       style={{
-                        fontSize: "var(--text-xs)",
-                        color: "var(--color-text-muted)",
-                        margin: "0 0 4px",
+                        width: 28,
+                        height: 28,
+                        borderRadius: "50%",
+                        background: "#1A1A1A",
+                      }}
+                    />
+                    <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
+                      <div style={{ width: "70%", height: 12, background: "#1A1A1A", borderRadius: 4 }} />
+                      <div style={{ width: "40%", height: 10, background: "#141414", borderRadius: 3 }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : isLogsError && activityList.length === 0 ? (
+              // Error state
+              <div
+                style={{
+                  padding: "32px 18px",
+                  textAlign: "center",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: 10,
+                }}
+              >
+                <AlertCircle size={20} color="#FF6B5E" />
+                <div style={{ fontSize: 13, color: "#8C8580" }}>
+                  Unable to load activity logs
+                </div>
+                <button
+                  type="button"
+                  onClick={() => refetchLogs()}
+                  className="pw-fil on"
+                  style={{ fontSize: 12, padding: "4px 12px", display: "inline-flex", alignItems: "center", gap: 6 }}
+                >
+                  <RefreshCw size={11} /> Retry
+                </button>
+              </div>
+            ) : activityList.length === 0 ? (
+              // Truthful empty state
+              <div
+                style={{
+                  height: "100%",
+                  minHeight: 260,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: "32px 18px",
+                  color: "#8C8580",
+                  fontSize: 13,
+                  textAlign: "center",
+                }}
+              >
+                No activity logs recorded yet
+                <div style={{ fontSize: 11, color: "#666", marginTop: 4 }}>
+                  Actions taken on this project will appear here
+                </div>
+              </div>
+            ) : (
+              // Real populated logs list
+              activityList.map((act) => {
+                const actorName = act.user?.name || act.userName || "System";
+                const initials =
+                  act.user?.avatarInitials ||
+                  (actorName !== "System"
+                    ? actorName
+                        .split(" ")
+                        .map((n) => n[0])
+                        .join("")
+                        .slice(0, 2)
+                        .toUpperCase()
+                    : "SY");
+
+                let timeAgo = "";
+                let fullTimestamp = "";
+                if (act.createdAt) {
+                  try {
+                    const parsed = parseISO(act.createdAt);
+                    if (!isNaN(parsed.getTime())) {
+                      timeAgo = formatDistanceToNow(parsed, { addSuffix: true });
+                      fullTimestamp = format(parsed, "d MMM yyyy, HH:mm:ss");
+                    }
+                  } catch {}
+                }
+
+                const actionLower = (act.action || "default").toLowerCase();
+                const chipClass = ["created", "completed", "updated", "assigned"].includes(actionLower)
+                  ? actionLower
+                  : "default";
+
+                return (
+                  <div key={act.id} className="pw-row" title={fullTimestamp}>
+                    <div
+                      className="pw-av"
+                      style={{
+                        background: act.user?.avatarColor ? `${act.user.avatarColor}20` : undefined,
+                        borderColor: act.user?.avatarColor ? `${act.user.avatarColor}40` : undefined,
+                        color: act.user?.avatarColor || undefined,
                       }}
                     >
-                      {stage.description}
-                    </p>
-                  )}
-
-                  <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                    {stage.startDate && (
-                      <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
-                        Started {format(parseISO(stage.startDate), "d MMM yyyy")}
-                      </span>
-                    )}
-                    {stage.actualEndDate && (
-                      <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
-                        Ended {format(parseISO(stage.actualEndDate), "d MMM yyyy")}
-                      </span>
-                    )}
-                    {stage.clientApprovalRequestedAt && stage.clientApprovalStatus === "pending" && (
-                      <span
+                      {initials}
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div
                         style={{
-                          fontSize: "var(--text-xs)",
-                          color: "var(--color-warning)",
+                          fontSize: 13,
+                          color: "#EEEEEE",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 6,
                         }}
                       >
-                        Approval requested {format(parseISO(stage.clientApprovalRequestedAt), "d MMM yyyy")}
-                      </span>
-                    )}
+                        <span className={`pw-chip-act ${chipClass}`}>{act.action}</span>
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {act.description || act.action}
+                        </span>
+                      </div>
+                      <div
+                        className="pw-sub"
+                        style={{
+                          marginTop: 3,
+                          display: "flex",
+                          justifyContent: "space-between",
+                          fontSize: 11,
+                          color: "#8C8580",
+                        }}
+                      >
+                        <span>{actorName}</span>
+                        <span title={fullTimestamp}>{timeAgo}</span>
+                      </div>
+                    </div>
                   </div>
-                </div>
-
-                {/* Status */}
-                <StatusBadge status={stage.status} size="sm" />
-              </div>
-            );
-          })}
+                );
+              })
+            )}
+          </div>
         </div>
-      </div>
 
-      {/* Right — Info cards */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-
-        {/* Client */}
-        {client && (
-          <InfoCard title="Client">
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <p style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-primary)", margin: 0 }}>
-                {client.name}
-              </p>
-              {client.company && (
-                <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: 0 }}>
-                  {client.company}
-                </p>
-              )}
-              {client.phone && (
-                <MetaRow icon={<User size={12} strokeWidth={1.5} />} value={client.phone} />
-              )}
-              {client.email && (
-                <MetaRow icon={<User size={12} strokeWidth={1.5} />} value={client.email} />
-              )}
-              {client.address && (
-                <MetaRow icon={<MapPin size={12} strokeWidth={1.5} />} value={client.address} />
-              )}
-              {client.portalEnabled && (
-                <span
-                  style={{
-                    fontSize: 10,
-                    color: "var(--color-success)",
-                    background: "var(--color-success-muted)",
-                    padding: "2px 7px",
-                    borderRadius: "var(--radius-sm)",
-                    width: "fit-content",
-                    fontWeight: 500,
-                  }}
-                >
-                  Portal enabled
-                </span>
-              )}
-            </div>
-          </InfoCard>
-        )}
-
-        {/* Team */}
-        <InfoCard title="Team">
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {teamLead && (
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <Avatar name={teamLead.name} color={teamLead.avatarColor} initials={teamLead.avatarInitials} size="sm" />
-                <div>
-                  <p style={{ fontSize: "var(--text-sm)", fontWeight: 500, color: "var(--color-text-primary)", margin: 0 }}>
-                    {teamLead.name}
-                  </p>
-                  <p style={{ fontSize: 10, color: "var(--color-accent)", margin: 0 }}>Team Lead</p>
-                </div>
-              </div>
-            )}
-            {teamUsers.filter((u) => u.id !== project.teamLeadId).map((u) => (
-              <div key={u.id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <Avatar name={u.name} color={u.avatarColor} initials={u.avatarInitials} size="sm" />
-                <div>
-                  <p style={{ fontSize: "var(--text-sm)", color: "var(--color-text-secondary)", margin: 0 }}>
-                    {u.name}
-                  </p>
-                  <p style={{ fontSize: 10, color: "var(--color-text-muted)", margin: 0 }}>
-                    {u.designation}
-                  </p>
-                </div>
-              </div>
-            ))}
+        {/* Column 3: Team workload */}
+        <div
+          className="pw-card pw-col-card"
+          style={{
+            height: 420,
+            minHeight: 420,
+            display: "flex",
+            flexDirection: "column",
+            padding: 0,
+            overflow: "hidden",
+          }}
+        >
+          {/* Header */}
+          <div
+            className="pw-hd"
+            style={{
+              flexShrink: 0,
+              borderBottom: "1px solid #1D1D1D",
+            }}
+          >
+            <div className="pw-lbl">Team workload</div>
           </div>
-        </InfoCard>
 
-        {/* Fee (admin only) */}
-        {isAdmin && (
-          <InfoCard title="Fee & Value">
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <MetaRow
-                icon={<DollarSign size={12} strokeWidth={1.5} />}
-                label="Project Value"
-                value={project.projectValue ? INR(project.projectValue) : "—"}
-              />
-              <MetaRow
-                icon={<DollarSign size={12} strokeWidth={1.5} />}
-                label="Agreed Fee"
-                value={project.feeAgreed ? INR(project.feeAgreed) : "—"}
-              />
-              <MetaRow
-                icon={<DollarSign size={12} strokeWidth={1.5} />}
-                label="Fee Structure"
-                value={feeStructureLabel[project.feeStructure] ?? project.feeStructure}
-              />
-            </div>
-          </InfoCard>
-        )}
+          {/* Independently scrollable workload list */}
+          <div className="pw-card-scroll" style={{ flex: 1, minHeight: 0 }}>
+            {teamWorkload.length === 0 ? (
+              <div
+                style={{
+                  height: "100%",
+                  minHeight: 260,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: "32px 18px",
+                  color: "#8C8580",
+                  fontSize: 13,
+                  textAlign: "center",
+                }}
+              >
+                No team members assigned
+              </div>
+            ) : (
+              teamWorkload.map(({ member, tasksCount, percentage }) => {
+                const initials = member.name
+                  .split(" ")
+                  .map((n) => n[0])
+                  .join("")
+                  .slice(0, 2)
+                  .toUpperCase();
 
-        {/* Contractors */}
-        {projectContractors.length > 0 && (
-          <InfoCard title="Contractors">
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {projectContractors.map((c) => (
-                <div key={c.id}>
-                  <p style={{ fontSize: "var(--text-sm)", fontWeight: 500, color: "var(--color-text-primary)", margin: "0 0 1px" }}>
-                    {c.company}
-                  </p>
-                  <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: 0 }}>
-                    {c.trade}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </InfoCard>
-        )}
-
-        {/* Location */}
-        {project.location && (
-          <InfoCard title="Location">
-            <MetaRow icon={<MapPin size={12} strokeWidth={1.5} />} value={project.location} />
-          </InfoCard>
-        )}
-
-        {/* Dates */}
-        <InfoCard title="Dates">
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {project.startDate && (
-              <MetaRow
-                icon={<Calendar size={12} strokeWidth={1.5} />}
-                label="Started"
-                value={format(parseISO(project.startDate), "d MMM yyyy")}
-              />
-            )}
-            {project.expectedEndDate && (
-              <MetaRow
-                icon={<Calendar size={12} strokeWidth={1.5} />}
-                label="Expected End"
-                value={project.expectedEndDate ? (project.expectedEndDate ? format(parseISO(project.expectedEndDate), "d MMM yyyy") : "") : ""}
-              />
-            )}
-            {project.actualEndDate && (
-              <MetaRow
-                icon={<Calendar size={12} strokeWidth={1.5} />}
-                label="Actual End"
-                value={format(parseISO(project.actualEndDate), "d MMM yyyy")}
-              />
+                return (
+                  <div key={member.id} className="pw-row">
+                    <div className="pw-av">{initials}</div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ fontSize: 14, color: "#FFFFFF" }}>{member.name}</span>
+                      <div className="pw-bar" style={{ marginTop: 6 }}>
+                        <i style={{ width: `${percentage}%` }} />
+                      </div>
+                    </div>
+                    <span className="pw-sub">{tasksCount} tasks</span>
+                  </div>
+                );
+              })
             )}
           </div>
-        </InfoCard>
-      </div>
+        </div>
+      </section>
     </div>
   );
 }
-
-// ─── Helper sub-components ────────────────────────────────────────────────────
-
-function SectionTitle({ children }: { children: React.ReactNode }) {
-  return (
-    <h3
-      style={{
-        fontSize: "var(--text-sm)",
-        fontWeight: 600,
-        color: "var(--color-text-primary)",
-        margin: 0,
-        fontFamily: "var(--font-display)",
-      }}
-    >
-      {children}
-    </h3>
-  );
-}
-
-function InfoCard({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div
-      style={{
-        background: "var(--color-bg-card)",
-        border: "1px solid var(--color-border)",
-        borderRadius: "var(--radius-md)",
-        padding: "14px 16px",
-      }}
-    >
-      <p
-        style={{
-          fontSize: 10,
-          fontWeight: 600,
-          letterSpacing: "0.08em",
-          textTransform: "uppercase",
-          color: "var(--color-text-muted)",
-          margin: "0 0 10px",
-        }}
-      >
-        {title}
-      </p>
-      {children}
-    </div>
-  );
-}
-
-function MetaRow({
-  icon,
-  label,
-  value,
-}: {
-  icon?: React.ReactNode;
-  label?: string;
-  value: string;
-}) {
-  return (
-    <div style={{ display: "flex", alignItems: "flex-start", gap: 7 }}>
-      {icon && (
-        <span style={{ color: "var(--color-text-muted)", marginTop: 2, flexShrink: 0 }}>
-          {icon}
-        </span>
-      )}
-      <div>
-        {label && (
-          <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
-            {label}:{" "}
-          </span>
-        )}
-        <span style={{ fontSize: "var(--text-sm)", color: "var(--color-text-secondary)" }}>
-          {value}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-
-
-
-
-
-
-

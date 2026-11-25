@@ -15,9 +15,9 @@ export default function ClientInvoicesPage() {
   const params = useParams<{ projectId: string }>();
   const projectId = params?.projectId;
 
-  const { invoices } = useFinanceStore();
-  const { portalSession } = useAuthStore();
-  const { firms } = useFirmStore();
+  const invoices = useFinanceStore((s) => s.invoices);
+  const portalSession = useAuthStore((s) => s.portalSession);
+  const firms = useFirmStore((s) => s.firms);
 
   const [isLoading, setIsLoading] = useState(true);
 

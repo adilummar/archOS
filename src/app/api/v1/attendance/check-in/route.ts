@@ -4,10 +4,10 @@ import * as AttendanceService from "@/services/attendance.service";
 
 export const POST = withAuth(async (ctx, req) => {
   try {
-    const body = await req.json();
+    const body = await req.json().catch(() => ({}));
     const data = await AttendanceService.checkIn(ctx, { 
-      projectId: body.projectId, 
-      taskId: body.taskId 
+      projectId: body?.projectId, 
+      taskId: body?.taskId 
     });
     return NextResponse.json(data);
   } catch (error: any) {

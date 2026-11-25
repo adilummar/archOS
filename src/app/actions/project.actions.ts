@@ -29,29 +29,6 @@ export async function getProject(projectId: string) {
 }
 
 /** @deprecated Migrated to TanStack Query API: /api/v1/projects */
-export async function createProject(data: {
-  firmId: string;
-  name: string;
-  clientId?: string;
-  clientName?: string;
-  teamLeadId?: string;
-  staffIds?: string[];
-  location?: string;
-  description?: string;
-  startDate?: Date;
-  expectedEndDate?: Date;
-  feeAgreed?: number;
-  feeStructure?: string;
-  projectValue?: number;
-}) {
-  const ctx = await getCtx();
-  const result = await Service.createProject(ctx, data);
-  revalidatePath("/[firmSlug]/projects/[projectId]", "page");
-  revalidatePath("/[firmSlug]/tasks", "page");
-  return result;
-}
-
-/** @deprecated Migrated to TanStack Query API: /api/v1/projects */
 export async function updateProject(projectId: string,
   data: Partial<{
     name: string;
@@ -118,6 +95,7 @@ export async function instantiateProjectFromTemplate(data: {
   firmId: string;
   templateId: string;
   name: string;
+  categoryId?: string;
   clientId?: string;
   clientName?: string;
   teamLeadId?: string;
@@ -130,7 +108,7 @@ export async function instantiateProjectFromTemplate(data: {
   projectValue?: number;
 }) {
   const ctx = await getCtx();
-  const result = await Service.instantiateProjectFromTemplate(ctx, data);
+  const result = await Service.instantiateProjectFromTemplate(ctx, data as any);
   revalidatePath("/[firmSlug]/projects/[projectId]", "page");
   revalidatePath("/[firmSlug]/tasks", "page");
   return result;

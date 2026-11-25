@@ -4,6 +4,7 @@ import { getAuthContext } from "@/services/auth.service";
 import { revalidatePath } from "next/cache";
 import * as Service from "@/services/staff.service";
 import { prisma } from "@/lib/db";
+import { invalidateUserCaches } from "@/lib/tenant-cache";
 import bcrypt from "bcryptjs";
 
 async function getCtx() {
@@ -69,6 +70,7 @@ export async function editStaffMember(
     },
     select: { id: true, name: true, email: true, role: true, status: true, designation: true },
   });
+  invalidateUserCaches(userId); // role may have changed (perf audit C3)
 
   revalidatePath("/[firmSlug]/settings", "page");
   revalidatePath("/[firmSlug]/staff", "page");
@@ -86,6 +88,7 @@ export async function suspendStaffMember(staffId: string) {
     data: { status: "discontinued", discontinuedAt: new Date() },
     select: { id: true, name: true, status: true },
   });
+  invalidateUserCaches(staffId); // takes effect immediately (perf audit C3)
 
   revalidatePath("/[firmSlug]/staff", "page");
   return updated;
@@ -102,6 +105,7 @@ export async function unsuspendStaffMember(staffId: string) {
     data: { status: "active", discontinuedAt: null },
     select: { id: true, name: true, status: true },
   });
+  invalidateUserCaches(staffId);
 
   revalidatePath("/[firmSlug]/staff", "page");
   return updated;

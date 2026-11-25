@@ -1,442 +1,1448 @@
+import { Prisma } from "@prisma/client";
 import { withAuthTx } from "@/lib/db-tx";
-import { AuthContext } from "./auth.service";
-import { prisma } from "@/lib/db";
+import { assertNoStaleOrAmbiguousSessionsTx, closeSpecificWorkSessionTx, closeOpenSessionsTx, assertNoOpenSessionsBlockingRemovalTx } from "@/lib/work-session-coordinator";
+import { randomUUID } from "crypto";
+import { createManyChunked, createdAtSequence } from "@/lib/batch-writes";
+import { seedDefaultCategoriesIfEmpty } from "./category.service";
+
+async function validateTeamLead(tx: any, firmId: string, teamLeadId: string) {
+  const lead = await tx.user.findFirst({
+    where: { id: teamLeadId, firmId, status: "active", role: "team_lead" }
+  });
+  if (!lead) throw new Error("Invalid team lead: User must be an active Team Lead in your firm.");
+}
+
+async function validateStaffIds(tx: any, firmId: string, staffIds: string[]) {
+  if (!staffIds || staffIds.length === 0) return;
+  const staff = await tx.user.findMany({
+    where: { id: { in: staffIds }, firmId, status: "active", role: "staff" }
+  });
+  if (staff.length !== staffIds.length) {
+    throw new Error("Invalid staff: One or more selected users are not active Staff members in your firm.");
+  }
+}
+
+async function validateCategory(tx: any, firmId: string, categoryId: string, allowInactive = false) {
+  if (!categoryId) {
+    throw new Error("Project category is required.");
+  }
+  const category = await tx.projectCategory.findFirst({
+    where: { id: categoryId, firmId }
+  });
+  if (!category) {
+    throw new Error("Invalid project category: Category does not exist in your firm.");
+  }
+  if (!allowInactive && !category.isActive) {
+    throw new Error("Invalid project category: Selected category is inactive and cannot be assigned.");
+  }
+  return category;
+}
+
+import type { AuthContext } from "./auth.service";
+import {
+  mapTemplateRecord,
+  parseDrawingTypes,
+  parseFeeStructure,
+  parseTaskPriority,
+  type CreateTemplateInput,
+  type TemplateRecord,
+  type TemplateStageInput,
+  type UpdateTemplateInput,
+} from "@/lib/project-template";
+import { applySingleStaffAutoAssignment } from "./task.service";
+import type { ProjectTemplate } from "@/lib/store/types";
 
 // â”€â”€ GET all projects for a firm â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function getProjects(ctx: AuthContext, firmId: string) {
   return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        let where: any = { firmId };
-        if (ctx.role === "team_lead") {
-          where.OR = [
-            { teamLeadId: ctx.userId },
-            { staffMembers: { some: { userId: ctx.userId } } }
-          ];
-        } else if (ctx.role === "staff") {
-          where.staffMembers = { some: { userId: ctx.userId } };
-        }
-        return tx.project.findMany({
-          where,
+    let where: any = { firmId };
+    if (ctx.role === "team_lead") {
+      where.OR = [
+        { teamLeadId: ctx.userId },
+        { staffMembers: { some: { userId: ctx.userId } } }
+      ];
+    } else if (ctx.role === "staff") {
+      where.staffMembers = { some: { userId: ctx.userId } };
+    }
+    return tx.project.findMany({
+      where,
+      include: {
+        client: {
+          select: {
+            name: true,
+            company: true
+          }
+        },
+        teamLead: {
+          select: {
+            id: true,
+            name: true,
+            avatarInitials: true,
+            avatarColor: true
+          }
+        },
+        staffMembers: {
           include: {
-            client: {
-              select: {
-                name: true,
-                company: true
-              }
-            },
-            teamLead: {
+            user: {
               select: {
                 id: true,
                 name: true,
                 avatarInitials: true,
                 avatarColor: true
               }
-            },
-            staffMembers: {
-              include: {
-                user: {
-                  select: {
-                    id: true,
-                    name: true,
-                    avatarInitials: true,
-                    avatarColor: true
-                  }
-                }
-              }
-            },
-            stages: {
-              orderBy: {
-                order: "asc"
-              }
-            },
-            _count: {
-              select: {
-                tasks: true
-              }
             }
-          },
-          orderBy: {
-            createdAt: "desc"
           }
-        });
-      });
+        },
+        stages: {
+          where: { isArchived: false },
+          orderBy: {
+            order: "asc"
+          }
+        },
+        category: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            isActive: true,
+          },
+        },
+        _count: {
+          select: {
+            tasks: true
+          }
+        }
+      },
+      orderBy: {
+        createdAt: "desc"
+      }
     });
   });
 }
 
 // â”€â”€ GET a single project â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function getProject(ctx: AuthContext, projectId: string) {
-  return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        return tx.project.findUnique({
-          where: {
-            id: projectId
+  return withAuthTx(ctx, async (tx) => {
+    let where: Prisma.ProjectWhereInput = {
+      id: projectId,
+      firmId: ctx.firmId,
+    };
+
+    if (ctx.role === "admin" || ctx.role === "super_admin" || ctx.role === "accounts") {
+      // Admin: firm-scoped access
+    } else if (ctx.role === "team_lead") {
+      where.OR = [
+        { teamLeadId: ctx.userId },
+        { staffMembers: { some: { userId: ctx.userId } } }
+      ];
+    } else if (ctx.role === "staff") {
+      where.staffMembers = { some: { userId: ctx.userId } };
+    } else {
+      return null;
+    }
+
+    return tx.project.findFirst({
+      where,
+      include: {
+        client: true,
+        teamLead: {
+          select: {
+            id: true,
+            name: true,
+            avatarInitials: true,
+            avatarColor: true,
           },
+        },
+        staffMembers: {
           include: {
-            client: true,
-            teamLead: {
+            user: {
               select: {
                 id: true,
                 name: true,
                 avatarInitials: true,
-                avatarColor: true
-              }
-            },
-            staffMembers: {
-              include: {
-                user: {
-                  select: {
-                    id: true,
-                    name: true,
-                    avatarInitials: true,
-                    avatarColor: true,
-                    role: true
-                  }
-                }
-              }
-            },
-            stages: {
-              orderBy: {
-                order: "asc"
-              }
-            },
-            tasks: {
-              include: {
-                assignee: {
-                  select: {
-                    id: true,
-                    name: true,
-                    avatarInitials: true,
-                    avatarColor: true
-                  }
-                },
-                subtasks: true
+                avatarColor: true,
+                role: true,
               },
-              orderBy: {
-                createdAt: "desc"
-              }
-            }
-          }
-        });
-      });
-    });
-  });
-}
-
-// â”€â”€ CREATE project â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-export async function createProject(ctx: AuthContext, data: {
-  firmId: string;
-  name: string;
-  clientId?: string;
-  clientName?: string;
-  teamLeadId?: string;
-  staffIds?: string[];
-  location?: string;
-  description?: string;
-  startDate?: Date;
-  expectedEndDate?: Date;
-  feeAgreed?: number;
-  feeStructure?: string;
-  projectValue?: number;
-}) {
-  if (ctx.role !== 'admin') throw new Error('Unauthorized: Only Admin can create projects');
-  return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        const {
-          staffIds = [],
-          ...rest
-        } = data;
-        const project = await tx.project.create({
-          data: {
-            ...rest,
-            staffMembers: {
-              create: staffIds.map(userId => ({
-                userId
-              }))
-            }
+            },
+          },
+        },
+        stages: {
+          where: { isArchived: false },
+          orderBy: {
+            order: "asc",
+          },
+        },
+        tasks: {
+          where: { isArchived: false },
+          include: {
+            assignee: {
+              select: {
+                id: true,
+                name: true,
+                avatarInitials: true,
+                avatarColor: true,
+              },
+            },
+            subtasks: true,
+          },
+          orderBy: {
+            createdAt: "desc",
+          },
+        },
+        activityLogs: {
+          where: {
+            firmId: ctx.firmId,
+          },
+          take: 50,
+          orderBy: {
+            createdAt: "desc",
           },
           include: {
-            stages: true
-          }
-        });
-
-        // Log the creation
-        await tx.activityLog.create({
-          data: {
-            firmId: ctx.firmId,
-            userId: data.teamLeadId,
-            projectId: project.id,
-            entity: "project",
-            entityId: project.id,
-            action: "created",
-            description: `Project "${project.name}" was created`
-          }
-        });
-        return project;
-      });
+            user: {
+              select: {
+                id: true,
+                name: true,
+                avatarInitials: true,
+                avatarColor: true,
+              },
+            },
+          },
+        },
+        category: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            isActive: true,
+            description: true,
+          },
+        },
+      },
     });
   });
 }
 
-// â”€â”€ UPDATE project â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// NOTE: there is intentionally no blank-project creator. Every project is created from a template via
+// instantiateProjectFromTemplate (see below).
+
+// ─── PROJECT METADATA HELPERS ──────────────────────────────────────────────
+export function extractProjectMeta(desc: string | null | undefined): {
+  cleanDescription?: string;
+  plotArea?: string;
+  projectArea?: string;
+  keyConstraints?: string;
+  cancellationReason?: string;
+  cancelledAt?: string;
+  cancelledById?: string;
+} {
+  if (!desc) return { cleanDescription: undefined, plotArea: undefined, projectArea: undefined, keyConstraints: undefined };
+  const match = desc.match(/<!--\s*meta:\s*(\{[\s\S]*?\})\s*-->/);
+  if (!match) return { cleanDescription: desc, plotArea: undefined, projectArea: undefined, keyConstraints: undefined };
+  try {
+    const meta = JSON.parse(match[1]);
+    const clean = desc.replace(/<!--\s*meta:\s*\{[\s\S]*?\}\s*-->\s*/, "").trim();
+    return {
+      cleanDescription: clean || undefined,
+      plotArea: meta.plotArea || undefined,
+      projectArea: meta.projectArea || undefined,
+      keyConstraints: meta.keyConstraints || undefined,
+      cancellationReason: meta.cancellationReason || undefined,
+      cancelledAt: meta.cancelledAt || undefined,
+      cancelledById: meta.cancelledById || undefined,
+    };
+  } catch {
+    return { cleanDescription: desc, plotArea: undefined, projectArea: undefined, keyConstraints: undefined };
+  }
+}
+
+export function embedProjectMeta(
+  desc: string | null | undefined,
+  metaUpdates: {
+    plotArea?: string | null;
+    projectArea?: string | null;
+    keyConstraints?: string | null;
+    cancellationReason?: string | null;
+    cancelledAt?: string | null;
+    cancelledById?: string | null;
+  }
+): string | null {
+  const currentClean = (desc || "").replace(/<!--\s*meta:\s*\{[\s\S]*?\}\s*-->\s*/, "").trim();
+  const existingMeta = extractProjectMeta(desc);
+
+  const merged = {
+    plotArea:
+      metaUpdates.plotArea !== undefined
+        ? metaUpdates.plotArea?.trim() || undefined
+        : existingMeta.plotArea,
+    projectArea:
+      metaUpdates.projectArea !== undefined
+        ? metaUpdates.projectArea?.trim() || undefined
+        : existingMeta.projectArea,
+    keyConstraints:
+      metaUpdates.keyConstraints !== undefined
+        ? metaUpdates.keyConstraints?.trim() || undefined
+        : existingMeta.keyConstraints,
+    cancellationReason:
+      metaUpdates.cancellationReason !== undefined
+        ? metaUpdates.cancellationReason?.trim() || undefined
+        : existingMeta.cancellationReason,
+    cancelledAt:
+      metaUpdates.cancelledAt !== undefined
+        ? metaUpdates.cancelledAt?.trim() || undefined
+        : existingMeta.cancelledAt,
+    cancelledById:
+      metaUpdates.cancelledById !== undefined
+        ? metaUpdates.cancelledById?.trim() || undefined
+        : existingMeta.cancelledById,
+  };
+
+  const hasMeta = Object.values(merged).some((v) => v !== undefined && v !== "");
+  if (!hasMeta) {
+    return currentClean || null;
+  }
+
+  const cleanObj: Record<string, string> = {};
+  if (merged.plotArea) cleanObj.plotArea = merged.plotArea;
+  if (merged.projectArea) cleanObj.projectArea = merged.projectArea;
+  if (merged.keyConstraints) cleanObj.keyConstraints = merged.keyConstraints;
+  if (merged.cancellationReason) cleanObj.cancellationReason = merged.cancellationReason;
+  if (merged.cancelledAt) cleanObj.cancelledAt = merged.cancelledAt;
+  if (merged.cancelledById) cleanObj.cancelledById = merged.cancelledById;
+
+  const metaStr = `<!-- meta: ${JSON.stringify(cleanObj)} -->`;
+  return currentClean ? `${metaStr}\n\n${currentClean}` : metaStr;
+}
+
+export const embedPlotArea = (desc: string | null | undefined, plotArea: string | undefined | null) =>
+  embedProjectMeta(desc, { plotArea });
+export const extractPlotArea = extractProjectMeta;
+
+// ─── UPDATE project ──────────────────────────────────────────────────────────
 export async function updateProject(ctx: AuthContext, projectId: string, data: Partial<any>) {
   if (ctx.role !== 'admin' && ctx.role !== 'team_lead') throw new Error('Unauthorized');
-  return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        const project = await tx.project.update({
-          where: {
-            id: projectId
-          },
-          data: (() => {
-            const { staffIds, contractorIds, updatedAt, ...rest } = data;
-            const updateData = { ...rest };
-            // Convert date-only strings (YYYY-MM-DD) to full ISO DateTime for Prisma
-            if (updateData.startDate && typeof updateData.startDate === 'string' && updateData.startDate.length === 10) {
-              updateData.startDate = new Date(updateData.startDate + 'T00:00:00.000Z');
-            }
-            if (updateData.expectedEndDate && typeof updateData.expectedEndDate === 'string' && updateData.expectedEndDate.length === 10) {
-              updateData.expectedEndDate = new Date(updateData.expectedEndDate + 'T00:00:00.000Z');
-            }
-            if (updateData.actualEndDate && typeof updateData.actualEndDate === 'string' && updateData.actualEndDate.length === 10) {
-              updateData.actualEndDate = new Date(updateData.actualEndDate + 'T00:00:00.000Z');
-            }
-            if (Array.isArray(staffIds)) {
-              updateData.staffMembers = { deleteMany: {}, create: staffIds.map(userId => ({ userId })) };
-            }
-            return updateData;
-          })()
-        });
-        return project;
-      });
+  return withAuthTx(ctx, async (tx) => {
+    const existing = await tx.project.findFirst({
+      where: {
+        id: projectId,
+        firmId: ctx.firmId,
+      },
+      select: {
+        id: true,
+        teamLeadId: true,
+        categoryId: true,
+        clientId: true,
+        description: true,
+      },
     });
-  });
-}
+    if (!existing) {
+      throw new Error("Project not found");
+    }
 
-// â”€â”€ ADD staff to project â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-export async function addStaffToProject(ctx: AuthContext, projectId: string, userId: string) {
-  return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        return tx.projectStaff.upsert({
-          where: {
-            projectId_userId: {
-              projectId,
-              userId
-            }
-          },
-          create: {
-            projectId,
-            userId
-          },
-          update: {}
-        });
+    if (ctx.role === "team_lead") {
+      if (existing.teamLeadId !== ctx.userId) {
+        throw new Error("Unauthorized: Only the designated Team Lead can mutate project metadata");
+      }
+    }
+
+    if (data.categoryId !== undefined && data.categoryId !== null) {
+      if (data.categoryId !== existing.categoryId) {
+        await validateCategory(tx, ctx.firmId, data.categoryId, false);
+      }
+    }
+
+    if (data.teamLeadId) { await validateTeamLead(tx, ctx.firmId, data.teamLeadId); }
+    if (data.staffIds && Array.isArray(data.staffIds)) await validateStaffIds(tx, ctx.firmId, data.staffIds);
+
+    if (data.clientName && existing.clientId) {
+      await tx.client.update({
+        where: { id: existing.clientId },
+        data: { name: data.clientName.trim() },
+      }).catch(() => {
+        // Silently continue if client row not found
       });
-    });
-  });
-}
+    }
 
-// â”€â”€ REMOVE staff from project â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-export async function removeStaffFromProject(ctx: AuthContext, projectId: string, userId: string) {
-  return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        return tx.projectStaff.delete({
-          where: {
-            projectId_userId: {
-              projectId,
-              userId
-            }
+    const project = await tx.project.update({
+      where: {
+        id: projectId,
+      },
+      data: (() => {
+        const plotAreaVal = data.plotArea;
+        const projectAreaVal = data.projectArea;
+        const keyConstraintsVal = data.keyConstraints;
+        const {
+          staffIds,
+          contractorIds,
+          updatedAt,
+          plotArea: _plotArea,
+          projectArea: _projectArea,
+          keyConstraints: _keyConstraints,
+          ...rest
+        } = data;
+        const updateData = { ...rest };
+
+        if (
+          plotAreaVal !== undefined ||
+          projectAreaVal !== undefined ||
+          keyConstraintsVal !== undefined ||
+          rest.description !== undefined
+        ) {
+          const baseDesc = rest.description !== undefined ? rest.description : existing.description;
+          updateData.description = embedProjectMeta(baseDesc, {
+            plotArea: plotAreaVal,
+            projectArea: projectAreaVal,
+            keyConstraints: keyConstraintsVal,
+          });
+        }
+
+        if (updateData.startDate === "" || updateData.startDate === null) {
+          updateData.startDate = null;
+        } else if (updateData.startDate && typeof updateData.startDate === 'string' && updateData.startDate.length === 10) {
+          updateData.startDate = new Date(updateData.startDate + 'T00:00:00.000Z');
+        }
+
+        if (updateData.expectedEndDate === "" || updateData.expectedEndDate === null) {
+          updateData.expectedEndDate = null;
+        } else if (updateData.expectedEndDate && typeof updateData.expectedEndDate === 'string' && updateData.expectedEndDate.length === 10) {
+          updateData.expectedEndDate = new Date(updateData.expectedEndDate + 'T00:00:00.000Z');
+        }
+
+        if (updateData.actualEndDate === "" || updateData.actualEndDate === null) {
+          updateData.actualEndDate = null;
+        } else if (updateData.actualEndDate && typeof updateData.actualEndDate === 'string' && updateData.actualEndDate.length === 10) {
+          updateData.actualEndDate = new Date(updateData.actualEndDate + 'T00:00:00.000Z');
+        }
+
+        return updateData;
+      })(),
+      include: {
+        category: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            isActive: true,
+            description: true,
+          },
+        },
+      },
+    });
+
+    if (Array.isArray(data.staffIds)) {
+      const existingMembers = await tx.projectStaff.findMany({
+        where: { projectId }
+      });
+      const existingMap = new Map(existingMembers.map((m: any) => [m.userId, m]));
+
+      for (const uid of data.staffIds) {
+        const existing = existingMap.get(uid);
+        if (existing) {
+          if (existing.status !== "active") {
+            await tx.projectStaff.update({
+              where: { projectId_userId: { projectId, userId: uid } },
+              data: { status: "active", deactivatedAt: null }
+            });
           }
-        });
-      });
+        } else {
+          await tx.projectStaff.create({
+            data: {
+              projectId,
+              userId: uid,
+              status: "active",
+              assignedAt: new Date(),
+              deactivatedAt: null
+            }
+          });
+        }
+      }
+
+      for (const em of existingMembers) {
+        if (!data.staffIds.includes(em.userId) && em.status === "active") {
+          // D1 (Option B): ANY open work session of this member on the project blocks the removal (409, nothing closed).
+          // Same lock-protected guard as removeStaffFromProject, so both removal paths behave identically.
+          await assertNoOpenSessionsBlockingRemovalTx(tx, ctx, { projectId, userId: em.userId });
+
+          await tx.projectStaff.update({
+            where: { projectId_userId: { projectId, userId: em.userId } },
+            data: { status: "inactive", deactivatedAt: new Date() }
+          });
+        }
+      }
+
+      await applySingleStaffAutoAssignment(tx, projectId, ctx.firmId);
+    }
+
+    let actionDesc = `Project "${project.name}" was updated`;
+    if (data.status) {
+      actionDesc = `Project status set to "${data.status}"`;
+    }
+    await tx.activityLog.create({
+      data: {
+        firmId: ctx.firmId,
+        userId: ctx.userId,
+        projectId: project.id,
+        entity: "project",
+        entityId: project.id,
+        action: "updated",
+        description: actionDesc,
+      },
+    });
+
+    return project;
+  });
+}
+
+// ── ADD staff to project ──────────────────────────────────────────────────
+export async function addStaffToProject(ctx: AuthContext, projectId: string, userId: string) {
+  if (ctx.role !== "admin" && ctx.role !== "team_lead") {
+    throw new Error("Unauthorized: Only Admin or Team Lead can add project members");
+  }
+  return withAuthTx(ctx, async (tx) => {
+    if (ctx.role === "team_lead") {
+      const prj = await tx.project.findFirst({ where: { id: projectId, firmId: ctx.firmId } });
+      if (prj?.teamLeadId !== ctx.userId) {
+        throw new Error("Unauthorized: You do not lead this project");
+      }
+    }
+    await validateStaffIds(tx, ctx.firmId, [userId]);
+    const targetUser = await tx.user.findFirst({ where: { id: userId, firmId: ctx.firmId } });
+    if (!targetUser || targetUser.status !== "active") {
+      throw new Error("Cannot add inactive user to project: User firm account must be active");
+    }
+
+    const res = await tx.projectStaff.upsert({
+      where: {
+        projectId_userId: {
+          projectId,
+          userId,
+        },
+      },
+      create: {
+        projectId,
+        userId,
+        status: "active",
+        assignedAt: new Date(),
+        deactivatedAt: null,
+      },
+      update: {
+        status: "active",
+        deactivatedAt: null,
+      },
+    });
+
+    await tx.activityLog.create({
+      data: {
+        firmId: ctx.firmId,
+        userId: ctx.userId,
+        projectId,
+        entity: "project_staff",
+        entityId: userId,
+        action: "project_membership_added",
+        description: `Added user ${targetUser.name || userId} to project`,
+      },
+    });
+
+    await applySingleStaffAutoAssignment(tx, projectId, ctx.firmId);
+    return res;
+  });
+}
+
+// ── REMOVE (deactivate) staff from project ────────────────────────────────
+export async function removeStaffFromProject(ctx: AuthContext, projectId: string, userId: string) {
+  if (ctx.role !== "admin" && ctx.role !== "team_lead") {
+    throw new Error("Unauthorized: Only Admin or Team Lead can deactivate project members");
+  }
+  return withAuthTx(ctx, async (tx) => {
+    if (ctx.role === "team_lead") {
+      const prj = await tx.project.findFirst({ where: { id: projectId, firmId: ctx.firmId } });
+      if (prj?.teamLeadId !== ctx.userId) {
+        throw new Error("Unauthorized: You do not lead this project");
+      }
+    }
+
+    const existing = await tx.projectStaff.findUnique({
+      where: {
+        projectId_userId: {
+          projectId,
+          userId,
+        },
+      },
+    });
+    if (!existing) {
+      throw new Error("Project membership not found");
+    }
+
+    // D1 (final decision, Option B): ANY open work session (live or stale) of this member on the project BLOCKS the removal
+    // with a 409. Nothing is closed and no history is altered: the member must stop their own timer first.
+    // (Project cancellation and user deactivation keep their separate approved close-at-server-time rules.)
+    await assertNoOpenSessionsBlockingRemovalTx(tx, ctx, { projectId, userId });
+
+    // Soft-deactivate membership without physical deletion
+    const res = await tx.projectStaff.update({
+      where: {
+        projectId_userId: {
+          projectId,
+          userId,
+        },
+      },
+      data: {
+        status: "inactive",
+        deactivatedAt: new Date(),
+      },
+    });
+
+    await tx.activityLog.create({
+      data: {
+        firmId: ctx.firmId,
+        userId: ctx.userId,
+        projectId,
+        entity: "project_staff",
+        entityId: userId,
+        action: "project_membership_deactivated",
+        description: `Deactivated project membership for user ${userId}`,
+      },
+    });
+
+    await applySingleStaffAutoAssignment(tx, projectId, ctx.firmId);
+    return res;
+  });
+}
+
+// ── REACTIVATE staff in project ───────────────────────────────────────────
+export async function reactivateStaffInProject(ctx: AuthContext, projectId: string, userId: string) {
+  if (ctx.role !== "admin" && ctx.role !== "team_lead") {
+    throw new Error("Unauthorized: Only Admin or Team Lead can reactivate project members");
+  }
+  return withAuthTx(ctx, async (tx) => {
+    if (ctx.role === "team_lead") {
+      const prj = await tx.project.findFirst({ where: { id: projectId, firmId: ctx.firmId } });
+      if (prj?.teamLeadId !== ctx.userId) {
+        throw new Error("Unauthorized: You do not lead this project");
+      }
+    }
+
+    // Effective Participation Rule: Firm account must be active!
+    const targetUser = await tx.user.findFirst({ where: { id: userId, firmId: ctx.firmId } });
+    if (!targetUser) {
+      throw new Error("Staff member not found in firm");
+    }
+    if (targetUser.status !== "active") {
+      throw new Error("Cannot reactivate project membership: User firm account is inactive/deactivated");
+    }
+
+    const res = await tx.projectStaff.upsert({
+      where: {
+        projectId_userId: {
+          projectId,
+          userId,
+        },
+      },
+      create: {
+        projectId,
+        userId,
+        status: "active",
+        assignedAt: new Date(),
+        deactivatedAt: null,
+      },
+      update: {
+        status: "active",
+        deactivatedAt: null,
+      },
+    });
+
+    await tx.activityLog.create({
+      data: {
+        firmId: ctx.firmId,
+        userId: ctx.userId,
+        projectId,
+        entity: "project_staff",
+        entityId: userId,
+        action: "project_membership_reactivated",
+        description: `Reactivated project membership for user ${targetUser.name || userId}`,
+      },
+    });
+
+    await applySingleStaffAutoAssignment(tx, projectId, ctx.firmId);
+    return res;
+  });
+}
+
+// ─── PROJECT SCOPE AUTHORIZATION HELPER ────────────────────────────────────
+async function verifyProjectScopeAccess(tx: any, projectId: string, ctx: AuthContext) {
+  if (ctx.role !== "admin" && ctx.role !== "team_lead") {
+    throw new Error("Unauthorized: Only Admin or designated Team Lead can modify project scope");
+  }
+
+  const project = await tx.project.findFirst({
+    where: { id: projectId, firmId: ctx.firmId },
+    select: { id: true, firmId: true, teamLeadId: true, name: true },
+  });
+  if (!project) throw new Error("Project not found");
+
+  if (ctx.role === "team_lead" && project.teamLeadId !== ctx.userId) {
+    throw new Error("Unauthorized: Only the designated Team Lead can modify scope for this project");
+  }
+
+  return project;
+}
+
+// ─── GET PROJECT STAGES ───────────────────────────────────────────────────
+export async function getProjectStages(ctx: AuthContext, projectId: string) {
+  return withAuthTx(ctx, async (tx) => {
+    let where: Prisma.ProjectWhereInput = {
+      id: projectId,
+      firmId: ctx.firmId,
+    };
+
+    if (ctx.role === "admin" || ctx.role === "super_admin" || ctx.role === "accounts") {
+      // Admin: firm-scoped access
+    } else if (ctx.role === "team_lead") {
+      where.OR = [
+        { teamLeadId: ctx.userId },
+        { staffMembers: { some: { userId: ctx.userId } } }
+      ];
+    } else if (ctx.role === "staff") {
+      where.staffMembers = { some: { userId: ctx.userId } };
+    } else {
+      return [];
+    }
+
+    const project = await tx.project.findFirst({
+      where,
+      select: { id: true },
+    });
+    if (!project) return [];
+
+    return tx.projectStage.findMany({
+      where: {
+        projectId,
+        isArchived: false,
+      },
+      orderBy: {
+        order: "asc",
+      },
     });
   });
 }
 
-// â”€â”€ CREATE project stage â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── CREATE PROJECT STAGE ───────────────────────────────────────────────────
 export async function createProjectStage(ctx: AuthContext, data: {
   projectId: string;
   name: string;
-  order: number;
+  order?: number;
   description?: string;
   isClientApprovalRequired?: boolean;
   plannedEndDate?: Date;
 }) {
-  return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        return tx.projectStage.create({
-          data
-        });
+  return withAuthTx(ctx, async (tx) => {
+    const project = await verifyProjectScopeAccess(tx, data.projectId, ctx);
+
+    let stageOrder = data.order;
+    if (stageOrder === undefined || stageOrder === null) {
+      const maxOrderStage = await tx.projectStage.findFirst({
+        where: { projectId: data.projectId, isArchived: false },
+        orderBy: { order: "desc" },
+        select: { order: true },
       });
+      stageOrder = (maxOrderStage?.order ?? 0) + 1;
+    }
+
+    const stage = await tx.projectStage.create({
+      data: {
+        projectId: data.projectId,
+        name: data.name.trim(),
+        order: stageOrder,
+        description: data.description,
+        isClientApprovalRequired: data.isClientApprovalRequired ?? false,
+        plannedEndDate: data.plannedEndDate,
+        isCustom: true,
+      },
     });
+
+    await tx.activityLog.create({
+      data: {
+        firmId: ctx.firmId,
+        userId: ctx.userId,
+        projectId: project.id,
+        entity: "stage",
+        entityId: stage.id,
+        action: "created",
+        description: `Stage "${stage.name}" created`,
+      },
+    });
+
+    return stage;
+  });
+}
+
+// ─── UPDATE PROJECT STAGE ───────────────────────────────────────────────────
+export async function updateProjectStage(
+  ctx: AuthContext,
+  stageId: string,
+  data: {
+    name?: string;
+    description?: string;
+    order?: number;
+    isClientApprovalRequired?: boolean;
+    expectedUpdatedAt?: string | Date;
+  }
+) {
+  return withAuthTx(ctx, async (tx) => {
+    const existing = await tx.projectStage.findFirst({
+      where: { id: stageId },
+      include: { project: { select: { id: true, firmId: true, teamLeadId: true } } },
+    });
+    if (!existing || existing.project.firmId !== ctx.firmId) {
+      throw new Error("Stage not found");
+    }
+
+    await verifyProjectScopeAccess(tx, existing.projectId, ctx);
+
+    // Optimistic concurrency check
+    if (data.expectedUpdatedAt) {
+      const expectedTime = new Date(data.expectedUpdatedAt).getTime();
+      const actualTime = new Date(existing.updatedAt).getTime();
+      if (!Number.isNaN(expectedTime) && actualTime > expectedTime) {
+        throw new Error("Conflict: Stage was updated by another user. Please refresh.");
+      }
+    }
+
+    const updateData: any = {};
+    if (data.name !== undefined) updateData.name = data.name.trim();
+    if (data.description !== undefined) updateData.description = data.description;
+    if (data.order !== undefined) updateData.order = data.order;
+    if (data.isClientApprovalRequired !== undefined) updateData.isClientApprovalRequired = data.isClientApprovalRequired;
+
+    const updated = await tx.projectStage.update({
+      where: { id: stageId },
+      data: updateData,
+    });
+
+    await tx.activityLog.create({
+      data: {
+        firmId: ctx.firmId,
+        userId: ctx.userId,
+        projectId: existing.projectId,
+        entity: "stage",
+        entityId: stageId,
+        action: "updated",
+        description: `Stage "${updated.name}" updated`,
+      },
+    });
+
+    return updated;
+  });
+}
+
+// ─── REORDER PROJECT STAGES ─────────────────────────────────────────────────
+export async function reorderProjectStages(ctx: AuthContext, projectId: string, orderedStageIds: string[]) {
+  if (!orderedStageIds || orderedStageIds.length === 0) {
+    throw new Error("orderedStageIds must be a non-empty array");
+  }
+
+  return withAuthTx(ctx, async (tx) => {
+    await verifyProjectScopeAccess(tx, projectId, ctx);
+
+    const stages = await tx.projectStage.findMany({
+      where: { id: { in: orderedStageIds }, projectId, isArchived: false },
+      select: { id: true },
+    });
+    if (stages.length !== orderedStageIds.length) {
+      throw new Error("Invalid stage list: one or more stages do not belong to this project");
+    }
+
+    // Perf audit C6.3: ONE statement instead of 2n sequential updates (12 stages = 29 round trips). The old
+    // temporary-offset pass is not needed: ProjectStage.order has no unique constraint. Rows are locked in id order
+    // (no deadlock between concurrent reorders) and updatedAt keeps rising with the new order, as before.
+    const orders = orderedStageIds.map((_, i) => i + 1);
+    await tx.$executeRaw`
+      WITH locked AS (
+        SELECT id FROM "ProjectStage"
+        WHERE id = ANY(${orderedStageIds}::text[]) AND "projectId" = ${projectId} AND "isArchived" = false
+        ORDER BY id FOR UPDATE
+      )
+      UPDATE "ProjectStage" t
+      SET "order" = v.ord, "updatedAt" = (clock_timestamp() AT TIME ZONE 'UTC') + (v.ord * interval '1 millisecond')
+      FROM unnest(${orderedStageIds}::text[], ${orders}::int[]) AS v(id, ord)
+      WHERE t.id = v.id AND t.id IN (SELECT id FROM locked)`;
+
+    return tx.projectStage.findMany({ where: { id: { in: orderedStageIds } }, orderBy: { order: "asc" } });
+  });
+}
+
+// ─── ARCHIVE PROJECT STAGE ──────────────────────────────────────────────────
+export async function archiveProjectStage(ctx: AuthContext, stageId: string) {
+  return withAuthTx(ctx, async (tx) => {
+    const existing = await tx.projectStage.findFirst({
+      where: { id: stageId },
+      include: {
+        project: { select: { id: true, firmId: true, teamLeadId: true } },
+      },
+    });
+    if (!existing || existing.project.firmId !== ctx.firmId) {
+      throw new Error("Stage not found");
+    }
+
+    await verifyProjectScopeAccess(tx, existing.projectId, ctx);
+
+    if (existing.isArchived) return existing;
+
+    // Inspect stage tasks and guard against stale/ambiguous work sessions (Decision D3)
+    const stageTasks = await tx.task.findMany({ where: { stageId, isArchived: false }, select: { id: true } });
+    for (const t of stageTasks) {
+      const { activeSessions } = await assertNoStaleOrAmbiguousSessionsTx(tx, ctx, { taskId: t.id });
+      const now = new Date();
+      for (const sess of activeSessions) {
+        await closeSpecificWorkSessionTx(tx, ctx, sess.id, { endReason: "stage_archived", now });
+      }
+    }
+
+    // Archive all active/unarchived tasks in this stage
+    await tx.task.updateMany({
+      where: { stageId, isArchived: false },
+      data: { isArchived: true, archivedAt: new Date() },
+    });
+
+    const archivedStage = await tx.projectStage.update({
+      where: { id: stageId },
+      data: {
+        isArchived: true,
+        archivedAt: new Date(),
+      },
+    });
+
+    await tx.activityLog.create({
+      data: {
+        firmId: ctx.firmId,
+        userId: ctx.userId,
+        projectId: existing.projectId,
+        entity: "stage",
+        entityId: stageId,
+        action: "archived",
+        description: `Stage "${existing.name}" archived`,
+      },
+    });
+
+    return archivedStage;
+  });
+}
+
+// ─── DELETE PROJECT STAGE (HARD DELETE IF SAFE) ─────────────────────────────
+export async function deleteProjectStage(ctx: AuthContext, stageId: string) {
+  return withAuthTx(ctx, async (tx) => {
+    const existing = await tx.projectStage.findFirst({
+      where: { id: stageId },
+      include: {
+        project: { select: { id: true, firmId: true, teamLeadId: true } },
+        tasks: {
+          include: {
+            reviewCycles: { select: { id: true }, take: 1 },
+            assignmentOverrides: { select: { id: true }, take: 1 },
+          },
+        },
+      },
+    });
+    if (!existing || existing.project.firmId !== ctx.firmId) {
+      throw new Error("Stage not found");
+    }
+
+    await verifyProjectScopeAccess(tx, existing.projectId, ctx);
+
+    // Safety checks against deleting stages with history
+    if (existing.status === "completed") {
+      throw new Error("Cannot hard-delete a completed stage; archive it instead.");
+    }
+
+    // Perf audit C6.4: which tasks have logged time, in ONE query (was one findFirst per task). The per-task checks
+    // below keep their original order, so the first offending task still determines the error message.
+    const taskIdsWithTime = new Set<string>(
+      existing.tasks.length === 0
+        ? []
+        : (
+            await tx.taskTimeSegment.findMany({
+              where: { taskId: { in: existing.tasks.map((t) => t.id) } },
+              select: { taskId: true },
+              distinct: ["taskId"],
+            })
+          ).map((r) => r.taskId)
+    );
+
+    for (const task of existing.tasks) {
+      if (task.status !== "future" && task.status !== "todo") {
+        throw new Error(`Cannot hard-delete stage containing task in status '${task.status}'; archive it instead.`);
+      }
+      if (task.reviewCycles.length > 0 || task.assignmentOverrides.length > 0) {
+        throw new Error("Cannot hard-delete stage containing tasks with review or assignment history; archive it instead.");
+      }
+      if (taskIdsWithTime.has(task.id)) {
+        throw new Error("Cannot hard-delete stage containing tasks with logged time segments; archive it instead.");
+      }
+
+      const hasWorkSessions = await tx.taskWorkSession.findFirst({
+        where: { taskId: task.id },
+        select: { id: true },
+      });
+      if (hasWorkSessions) {
+        throw new Error("Cannot hard-delete stage containing tasks with recorded work session history; archive it instead.");
+      }
+    }
+
+    // Cascade delete subtasks and unstarted tasks (perf audit C6.4: two statements for all tasks, not two per task)
+    if (existing.tasks.length > 0) {
+      const taskIds = existing.tasks.map((t) => t.id);
+      await tx.subtask.deleteMany({ where: { taskId: { in: taskIds } } });
+      await tx.task.deleteMany({ where: { id: { in: taskIds } } });
+    }
+
+    await tx.projectStage.delete({ where: { id: stageId } });
+
+    await tx.activityLog.create({
+      data: {
+        firmId: ctx.firmId,
+        userId: ctx.userId,
+        projectId: existing.projectId,
+        entity: "stage",
+        entityId: stageId,
+        action: "deleted",
+        description: `Stage "${existing.name}" deleted`,
+      },
+    });
+
+    return { success: true, deleted: true };
+  });
+}
+
+// ─── SAVE PROJECT AS TEMPLATE ───────────────────────────────────────────────
+export async function saveProjectAsTemplate(
+  ctx: AuthContext,
+  projectId: string,
+  options: {
+    templateName: string;
+    description?: string;
+    feeStructure?: string;
+    defaultFileRequestWindowDays?: number;
+    isDefault?: boolean;
+  }
+): Promise<ProjectTemplate> {
+  if (ctx.role !== "admin" && ctx.role !== "team_lead") {
+    throw new Error("Unauthorized: Only Admin or designated Team Lead can save project scope as template");
+  }
+  if (!options.templateName?.trim()) {
+    throw new Error("Template name is required");
+  }
+
+  return withAuthTx(ctx, async (tx) => {
+    const project = await verifyProjectScopeAccess(tx, projectId, ctx);
+
+    const fullProject = await tx.project.findFirst({
+      where: { id: projectId, firmId: ctx.firmId },
+      include: {
+        stages: {
+          where: { isArchived: false },
+          orderBy: { order: "asc" },
+          include: {
+            tasks: {
+              where: { isArchived: false },
+              orderBy: { order: "asc" },
+              include: {
+                subtasks: {
+                  orderBy: { createdAt: "asc" },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!fullProject) throw new Error("Project not found");
+
+    const templateStages: TemplateStageInput[] = fullProject.stages.map((stage) => {
+      let defaultDurationDays = 7;
+      if (stage.startDate && stage.plannedEndDate) {
+        const diffMs = new Date(stage.plannedEndDate).getTime() - new Date(stage.startDate).getTime();
+        const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+        if (diffDays > 0) defaultDurationDays = diffDays;
+      }
+
+      return {
+        name: stage.name,
+        order: stage.order,
+        defaultDurationDays,
+        description: stage.description ?? undefined,
+        isClientApprovalRequired: stage.isClientApprovalRequired,
+        tasks: stage.tasks.map((task) => {
+          let priority = "normal";
+          if (task.priority === "high" || task.priority === "urgent") priority = "high";
+          else if (task.priority === "low") priority = "low";
+
+          return {
+            title: task.title,
+            description: task.description ?? undefined,
+            order: task.order,
+            priority,
+            subtasks: task.subtasks.map((st, sIdx) => ({
+              title: st.title,
+              order: sIdx + 1,
+            })),
+          };
+        }),
+      };
+    });
+
+    const createdTemplate = await tx.projectTemplate.create({
+      data: {
+        firmId: ctx.firmId,
+        name: options.templateName.trim(),
+        description: options.description ?? fullProject.description,
+        feeStructure: parseFeeStructure(options.feeStructure ?? fullProject.feeStructure ?? "per_stage"),
+        defaultFileRequestWindowDays: options.defaultFileRequestWindowDays ?? fullProject.fileRequestWindowDays ?? 7,
+        isDefault: options.isDefault ?? false,
+        stages: {
+          create: nestedStageCreate(templateStages),
+        },
+      },
+      include: templateInclude,
+    });
+
+    await tx.activityLog.create({
+      data: {
+        firmId: ctx.firmId,
+        userId: ctx.userId,
+        projectId: fullProject.id,
+        entity: "project_template",
+        entityId: createdTemplate.id,
+        action: "created",
+        description: `New master template "${createdTemplate.name}" created from project "${fullProject.name}"`,
+      },
+    });
+
+    return mapTemplateRecord(toTemplateRecord(createdTemplate));
   });
 }
 
 // â”€â”€ UPDATE stage status â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function updateStageStatus(ctx: AuthContext, stageId: string, status: string, firmId: string, userId?: string) {
   return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        const stage = await tx.projectStage.update({
-          where: {
-            id: stageId
-          },
-          data: {
-            status,
-            actualEndDate: status === "completed" ? new Date() : undefined
-          },
-          include: {
-            project: true
-          }
-        });
-        await tx.activityLog.create({
-          data: {
-            firmId: ctx.firmId,
-            userId,
-            projectId: stage.projectId,
-            entity: "stage",
-            entityId: stageId,
-            action: "status_changed",
-            description: `Stage "${stage.name}" moved to ${status}`
-          }
-        });
-        return stage;
-      });
+    const stage = await tx.projectStage.update({
+      where: {
+        id: stageId
+      },
+      data: {
+        status,
+        actualEndDate: status === "completed" ? new Date() : undefined
+      },
+      include: {
+        project: true
+      }
     });
+    await tx.activityLog.create({
+      data: {
+        firmId: ctx.firmId,
+        userId,
+        projectId: stage.projectId,
+        entity: "stage",
+        entityId: stageId,
+        action: "status_changed",
+        description: `Stage "${stage.name}" moved to ${status}`
+      }
+    });
+    return stage;
   });
 }
 
 // â”€â”€â”€ INSTANTIATE PROJECT FROM TEMPLATE â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function instantiateProjectFromTemplate(ctx: AuthContext, data: {
-  firmId: string;
   templateId: string;
   name: string;
+  categoryId?: string;
   clientId?: string;
   clientName?: string;
   teamLeadId?: string;
   staffIds?: string[];
   location?: string;
   description?: string;
-  startDate?: Date;
-  expectedEndDate?: Date;
+  plotArea?: string;
+  projectArea?: string;
+  keyConstraints?: string;
+  startDate?: Date | string;
+  expectedEndDate?: Date | string;
   feeAgreed?: number;
   projectValue?: number;
 }) {
-  if (ctx.role !== 'admin') throw new Error('Unauthorized: Only Admin can create projects');
-  return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        const {
-          staffIds = [],
-          templateId,
-          ...rest
-        } = data;
-        let template = await tx.projectTemplate.findUnique({
-          where: {
-            id: templateId
-          },
-          include: {
-            stages: {
-              include: {
-                tasks: true
-              }
-            }
-          }
-        });
-        if (!template) {
-          template = await tx.projectTemplate.findFirst({
-            where: {
-              firmId: data.firmId
-            },
-            include: {
-              stages: {
-                include: {
-                  tasks: true
-                }
-              }
-            }
-          });
-          if (!template) throw new Error("Template not found");
-        }
-        const project = await tx.project.create({
-          data: {
-            ...rest,
-            templateId: template.id,
-            feeStructure: template.feeStructure,
-            fileRequestWindowDays: template.defaultFileRequestWindowDays,
-            staffMembers: {
-              create: staffIds.map(userId => ({
-                userId
-              }))
-            }
-          }
-        });
-        for (const [index, tStage] of template.stages.entries()) {
-          const stage = await tx.projectStage.create({
-            data: {
-              projectId: project.id,
-              name: tStage.name,
-              order: tStage.order,
-              description: tStage.description,
-              isClientApprovalRequired: tStage.isClientApprovalRequired,
-              status: index === 0 ? "in_progress" : "pending"
-            }
-          });
-          for (const [tIndex, tTask] of tStage.tasks.entries()) {
-            const isFirstTask = index === 0 && tIndex === 0;
-            await tx.task.create({
-              data: {
-                firmId: project.firmId,
-                projectId: project.id,
-                stageId: stage.id,
-                title: tTask.title,
-                description: tTask.description,
-                priority: tTask.priority,
-                order: tTask.order,
-                status: isFirstTask ? "active" : "future",
-                // Assignee and assigner start as null until Team Lead sets due date
-                assigneeId: null,
-                assignerId: null
-              }
-            });
-          }
-        }
-        await tx.activityLog.create({
-          data: {
-            firmId: ctx.firmId,
-            userId: data.teamLeadId,
-            projectId: project.id,
-            entity: "project",
-            entityId: project.id,
-            action: "created",
-            description: `Project "${project.name}" was instantiated from template "${template.name}"`
-          }
-        });
-        return project;
+  if (ctx.role !== "admin" && ctx.role !== "team_lead") {
+    throw Object.assign(new Error("Forbidden: Only Admin and Team Lead can create projects"), { statusCode: 403 });
+  }
+  // Every new project must come from a template. This is the single creation path, so it is enforced here
+  // (not only in the UI): the id must be a non-empty string, and the template must exist, belong to this firm
+  // (RLS + firmId filter), not be archived, and define at least one stage.
+  if (typeof data.templateId !== "string" || !data.templateId.trim()) throw new Error("Template is required");
+  if (typeof data.name !== "string" || !data.name.trim()) throw new Error("Project name is required");
+
+  return withAuthTx(ctx, async (tx) => {
+    let finalCategoryId = data.categoryId;
+    if (!finalCategoryId) {
+      let defaultCat = await tx.projectCategory.findFirst({
+        where: { firmId: ctx.firmId, isActive: true },
+        orderBy: { createdAt: "asc" }
       });
+      if (!defaultCat) {
+        await seedDefaultCategoriesIfEmpty(tx, ctx.firmId);
+        defaultCat = await tx.projectCategory.findFirst({
+          where: { firmId: ctx.firmId, isActive: true },
+          orderBy: { createdAt: "asc" }
+        });
+      }
+      finalCategoryId = defaultCat?.id;
+    } else {
+      await validateCategory(tx, ctx.firmId, finalCategoryId);
+    }
+
+    const template = await tx.projectTemplate.findFirst({
+      where: {
+        id: data.templateId.trim(),
+        firmId: ctx.firmId,
+        isArchived: false,
+      },
+      include: {
+        stages: {
+          orderBy: { order: "asc" },
+          include: {
+            tasks: {
+              orderBy: { order: "asc" },
+              include: {
+                subtasks: {
+                  orderBy: { order: "asc" },
+                },
+              },
+            },
+          },
+        },
+      },
     });
+    if (!template) throw new Error("Template not found");
+    if (template.stages.length === 0) {
+      throw new Error("Invalid template: it has no stages. Add at least one stage to the template before creating a project.");
+    }
+
+    if (data.clientId) {
+      const client = await tx.client.findFirst({
+        where: { id: data.clientId, firmId: ctx.firmId },
+      });
+      if (!client) throw new Error("Client not found");
+    }
+
+    let effectiveTeamLeadId: string | undefined = undefined;
+    if (ctx.role === "team_lead") {
+      effectiveTeamLeadId = ctx.userId;
+      await validateTeamLead(tx, ctx.firmId, effectiveTeamLeadId);
+    } else {
+      if (data.teamLeadId) {
+        effectiveTeamLeadId = data.teamLeadId;
+        await validateTeamLead(tx, ctx.firmId, effectiveTeamLeadId);
+      }
+    }
+
+    const staffIds = data.staffIds ?? [];
+    if (staffIds.length > 0) { await validateStaffIds(tx, ctx.firmId, staffIds); }
+
+    const project = await tx.project.create({
+      data: {
+        firmId: ctx.firmId,
+        templateId: template.id,
+        categoryId: finalCategoryId,
+        name: data.name.trim(),
+        clientId: data.clientId,
+        clientName: data.clientName,
+        teamLeadId: effectiveTeamLeadId,
+        location: data.location,
+        description:
+          data.plotArea !== undefined || data.projectArea !== undefined || data.keyConstraints !== undefined
+            ? embedProjectMeta(data.description, {
+                plotArea: data.plotArea,
+                projectArea: data.projectArea,
+                keyConstraints: data.keyConstraints,
+              })
+            : data.description,
+        startDate: data.startDate ? new Date(data.startDate) : undefined,
+        expectedEndDate: data.expectedEndDate ? new Date(data.expectedEndDate) : undefined,
+        feeAgreed: data.feeAgreed,
+        projectValue: data.projectValue,
+        feeStructure: template.feeStructure,
+        fileRequestWindowDays: template.defaultFileRequestWindowDays,
+        staffMembers: {
+          create: staffIds.map((userId) => ({ userId })),
+        },
+      },
+    });
+
+    // Perf audit C6.1: build every row up front and insert stages -> tasks -> subtasks with createMany (3 statements
+    // for the whole template) instead of one INSERT per row (96 tasks + 384 subtasks = ~510 round trips).
+    const structure = buildProjectStructureRows(template.stages, project.id, ctx.firmId, ctx.userId);
+    await createManyChunked(structure.stages, (data) => tx.projectStage.createMany({ data }));
+    await createManyChunked(structure.tasks, (data) => tx.task.createMany({ data }));
+    await createManyChunked(structure.subtasks, (data) => tx.subtask.createMany({ data }));
+
+    await tx.activityLog.create({
+      data: {
+        firmId: ctx.firmId,
+        userId: ctx.userId,
+        projectId: project.id,
+        entity: "project",
+        entityId: project.id,
+        action: "created",
+        description: `Project "${project.name}" was instantiated from template "${template.name}"`,
+      },
+    });
+
+    // Auto-assign first active task if single staff project
+    await applySingleStaffAutoAssignment(tx, project.id, ctx.firmId);
+
+    const created = await tx.project.findFirst({
+      where: { id: project.id, firmId: ctx.firmId },
+      include: {
+        stages: {
+          orderBy: { order: "asc" },
+          include: {
+            tasks: {
+              orderBy: { order: "asc" },
+            },
+          },
+        },
+      },
+    });
+    if (!created) throw new Error("Project not found");
+    return created;
   });
+}
+
+/** The part of a template stage/task that becomes project rows (shared by instantiate and template switch). */
+interface TemplateStageForRows {
+  name: string;
+  order: number;
+  description: string | null;
+  isClientApprovalRequired: boolean;
+  tasks: Array<{
+    title: string;
+    description: string | null;
+    priority: string;
+    order: number;
+    subtasks?: Array<{ title: string }>;
+  }>;
+}
+
+/**
+ * Turns template stages into the rows to insert (perf audit C6.1/C6.2). Same field mapping as the old per-row code:
+ * the first stage is "in_progress", the others "pending"; the very first task is "active", all others "future"; tasks
+ * start unassigned; subtasks (only when `subtaskCreatorId` is given) are created by that user and not completed.
+ * Ids are generated here so parents and children can be inserted in separate statements, and createdAt is a strictly
+ * increasing sequence (see createdAtSequence) so any "ORDER BY createdAt" keeps the template order.
+ */
+function buildProjectStructureRows(
+  stages: readonly TemplateStageForRows[],
+  projectId: string,
+  firmId: string,
+  subtaskCreatorId: string | null
+) {
+  const stageRows: Prisma.ProjectStageCreateManyInput[] = [];
+  const taskRows: Prisma.TaskCreateManyInput[] = [];
+  const subtaskRows: Prisma.SubtaskCreateManyInput[] = [];
+  const taskTotal = stages.reduce((n, st) => n + st.tasks.length, 0);
+  const subtaskTotal = subtaskCreatorId
+    ? stages.reduce((n, st) => n + st.tasks.reduce((m, t) => m + (t.subtasks?.length ?? 0), 0), 0)
+    : 0;
+  const stageClock = createdAtSequence(stages.length);
+  const taskClock = createdAtSequence(taskTotal);
+  const subtaskClock = createdAtSequence(subtaskTotal);
+
+  for (const [index, tStage] of stages.entries()) {
+    const stageId = randomUUID();
+    stageRows.push({
+      id: stageId,
+      projectId,
+      name: tStage.name,
+      order: tStage.order,
+      description: tStage.description,
+      isClientApprovalRequired: tStage.isClientApprovalRequired,
+      status: index === 0 ? "in_progress" : "pending",
+      createdAt: stageClock(),
+    });
+    for (const [tIndex, tTask] of tStage.tasks.entries()) {
+      const isFirstTask = index === 0 && tIndex === 0;
+      const taskId = randomUUID();
+      taskRows.push({
+        id: taskId,
+        firmId,
+        projectId,
+        stageId,
+        title: tTask.title,
+        description: tTask.description,
+        priority: tTask.priority,
+        order: tTask.order,
+        status: isFirstTask ? "active" : "future",
+        // Assignee and assigner start as null until Team Lead sets due date
+        assigneeId: null,
+        assignerId: null,
+        createdAt: taskClock(),
+      });
+      if (subtaskCreatorId && tTask.subtasks) {
+        for (const sub of tTask.subtasks) {
+          subtaskRows.push({
+            id: randomUUID(),
+            taskId,
+            title: sub.title,
+            createdById: subtaskCreatorId,
+            completed: false,
+            createdAt: subtaskClock(),
+          });
+        }
+      }
+    }
+  }
+  return { stages: stageRows, tasks: taskRows, subtasks: subtaskRows };
 }
 
 // ─── UPDATE PROJECT TEMPLATE ─────────────────────────────────────
 export async function updateProjectTemplate(ctx: AuthContext, firmId: string, projectId: string, newTemplateId: string, actorId?: string) {
   return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        const project = await tx.project.findUnique({
+    const project = await tx.project.findFirst({
           where: {
-            id: projectId
-          }
+            id: projectId,
+            firmId: ctx.firmId,
+          },
+          include: { template: true }
         });
         if (!project) throw new Error("Project not found");
-        const template = await tx.projectTemplate.findUnique({
+
+        const startedTasks = await tx.task.count({
           where: {
-            id: newTemplateId
+            projectId,
+            status: { notIn: ["future", "active"] },
+          }
+        });
+        
+        const timeLogs = await tx.timeLog.count({
+          where: { projectId }
+        });
+
+        const completedStages = await tx.projectStage.count({
+          where: { projectId, status: "completed" }
+        });
+
+        if (startedTasks > 0 || timeLogs > 0 || completedStages > 0) {
+          throw new Error("Cannot change template: project already has active workflow history (started tasks, logged time, or completed stages).");
+        }
+
+        // Template replacement deletes every task of the project: never allowed over recorded work-session history.
+        const projectSessionHistory = await tx.taskWorkSession.findFirst({ where: { task: { projectId } }, select: { id: true } });
+        if (projectSessionHistory) {
+          throw Object.assign(new Error("Cannot replace the project template: tasks have recorded work-session history."), { statusCode: 409 });
+        }
+
+        const template = await tx.projectTemplate.findFirst({
+          where: {
+            id: newTemplateId,
+            firmId: ctx.firmId,
+            isArchived: false,
           },
           include: {
             stages: {
@@ -475,36 +1481,13 @@ export async function updateProjectTemplate(ctx: AuthContext, firmId: string, pr
             templateId: newTemplateId
           }
         })]);
-        for (const [index, tStage] of template.stages.entries()) {
-          const stage = await tx.projectStage.create({
-            data: {
-              projectId,
-              name: tStage.name,
-              order: tStage.order,
-              description: tStage.description,
-              isClientApprovalRequired: tStage.isClientApprovalRequired,
-              status: index === 0 ? "in_progress" : "pending"
-            }
-          });
-          for (const [tIndex, tTask] of tStage.tasks.entries()) {
-            const isFirstTask = index === 0 && tIndex === 0;
-            await tx.task.create({
-              data: {
-                firmId: ctx.firmId,
-                projectId,
-                stageId: stage.id,
-                title: tTask.title,
-                description: tTask.description,
-                priority: tTask.priority,
-                order: tTask.order,
-                status: isFirstTask ? "active" : "future",
-                // Assignee and assigner start as null until Team Lead sets due date
-                assigneeId: null,
-                assignerId: null
-              }
-            });
-          }
-        }
+        // Perf audit C6.2: same batching as instantiate (this path has never created subtasks - unchanged).
+        const structure = buildProjectStructureRows(template.stages, projectId, ctx.firmId, null);
+        await createManyChunked(structure.stages, (data) => tx.projectStage.createMany({ data }));
+        await createManyChunked(structure.tasks, (data) => tx.task.createMany({ data }));
+
+        await applySingleStaffAutoAssignment(tx, projectId, ctx.firmId);
+
         if (actorId) {
           await tx.activityLog.create({
             data: {
@@ -514,43 +1497,237 @@ export async function updateProjectTemplate(ctx: AuthContext, firmId: string, pr
               entity: "project",
               entityId: projectId,
               action: "updated",
-              description: `Project template changed to "${template.name}". All tasks were replaced.`
+              description: `Project template changed from "${project.template?.name || "None"}" to "${template.name}". All tasks were replaced.`
             }
           });
         }
         return true;
-      });
-    });
   });
 }
-export async function getTemplatesByFirm(ctx: AuthContext, firmId: string) {
-  return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        return tx.projectTemplate.findMany({
-          where: {
-            firmId: ctx.firmId
+const SORT_ASC: Prisma.SortOrder = "asc";
+
+const templateInclude = Prisma.validator<Prisma.ProjectTemplateInclude>()({
+  stages: {
+    orderBy: { order: SORT_ASC },
+    include: {
+      tasks: {
+        orderBy: { order: SORT_ASC },
+        include: {
+          subtasks: {
+            orderBy: { order: SORT_ASC },
           },
-          include: {
-            stages: {
-              orderBy: {
-                order: "asc"
+        },
+      },
+    },
+  },
+});
+
+function toTemplateRecord(template: {
+  id: string;
+  firmId: string;
+  name: string;
+  description: string | null;
+  feeStructure: string;
+  defaultFileRequestWindowDays: number;
+  isDefault: boolean;
+  isArchived?: boolean;
+  archivedAt?: Date | string | null;
+  stages: Array<{
+    id: string;
+    name: string;
+    order: number;
+    defaultDurationDays: number;
+    description: string | null;
+    isClientApprovalRequired: boolean;
+    isPaymentMilestone: boolean;
+    paymentPercentage: number | null;
+    drawingTypesExpected: string[];
+    tasks: Array<{
+      id: string;
+      stageId: string;
+      title: string;
+      description: string | null;
+      order: number;
+      priority: string;
+      subtasks?: Array<{
+        id: string;
+        taskId: string;
+        title: string;
+        order: number;
+      }>;
+    }>;
+  }>;
+}): TemplateRecord {
+  return template;
+}
+
+function nestedStageCreate(stages: TemplateStageInput[]) {
+  return stages.map((stage) => ({
+    name: stage.name,
+    order: stage.order,
+    defaultDurationDays: stage.defaultDurationDays ?? 7,
+    description: stage.description,
+    isClientApprovalRequired: stage.isClientApprovalRequired ?? false,
+    isPaymentMilestone: stage.isPaymentMilestone ?? false,
+    paymentPercentage: stage.paymentPercentage,
+    drawingTypesExpected: parseDrawingTypes(stage.drawingTypesExpected ?? []),
+    tasks: {
+      create: (stage.tasks ?? []).map((task) => ({
+        title: task.title,
+        description: task.description,
+        order: task.order,
+        priority: parseTaskPriority(task.priority ?? "normal"),
+        ...(task.subtasks && task.subtasks.length > 0
+          ? {
+              subtasks: {
+                create: task.subtasks.map((st, sIdx) => ({
+                  title: st.title,
+                  order: st.order ?? sIdx + 1,
+                })),
               },
-              include: {
-                tasks: {
-                  orderBy: {
-                    order: "asc"
-                  }
-                }
-              }
             }
-          },
-          orderBy: {
-            createdAt: "desc"
-          }
-        });
-      });
+          : {}),
+      })),
+    },
+  }));
+}
+
+export async function getTemplatesByFirm(ctx: AuthContext, _firmId?: string): Promise<ProjectTemplate[]> {
+  return withAuthTx(ctx, async (tx) => {
+    const templates = await tx.projectTemplate.findMany({
+      where: { firmId: ctx.firmId, isArchived: false },
+      include: templateInclude,
+      orderBy: { createdAt: "desc" },
     });
+    return templates.map((template) => mapTemplateRecord(toTemplateRecord(template)));
+  });
+}
+
+export async function createTemplate(ctx: AuthContext, data: CreateTemplateInput): Promise<ProjectTemplate> {
+  if (ctx.role !== "admin") throw new Error("Unauthorized: Only Admin can create templates");
+  if (!data.name?.trim()) throw new Error("Template name is required");
+
+  return withAuthTx(ctx, async (tx) => {
+    if (data.isDefault) {
+      await tx.projectTemplate.updateMany({
+        where: { firmId: ctx.firmId },
+        data: { isDefault: false },
+      });
+    }
+
+    const template = await tx.projectTemplate.create({
+      data: {
+        firmId: ctx.firmId,
+        name: data.name.trim(),
+        description: data.description,
+        feeStructure: parseFeeStructure(data.feeStructure ?? "per_stage"),
+        defaultFileRequestWindowDays: data.defaultFileRequestWindowDays ?? 7,
+        isDefault: data.isDefault ?? false,
+        isArchived: false,
+        stages: {
+          create: nestedStageCreate(data.stages ?? []),
+        },
+      },
+      include: templateInclude,
+    });
+    return mapTemplateRecord(toTemplateRecord(template));
+  });
+}
+
+export async function updateFirmTemplate(
+  ctx: AuthContext,
+  templateId: string,
+  data: UpdateTemplateInput
+): Promise<ProjectTemplate> {
+  if (ctx.role !== "admin") throw new Error("Unauthorized: Only Admin can update templates");
+
+  return withAuthTx(ctx, async (tx) => {
+    const existing = await tx.projectTemplate.findFirst({
+      where: { id: templateId, firmId: ctx.firmId, isArchived: false },
+    });
+    if (!existing) throw new Error("Template not found");
+
+    if (data.isDefault) {
+      await tx.projectTemplate.updateMany({
+        where: { firmId: ctx.firmId },
+        data: { isDefault: false },
+      });
+    }
+
+    if (data.stages) {
+      await tx.templateStage.deleteMany({
+        where: { templateId: existing.id },
+      });
+    }
+
+    const template = await tx.projectTemplate.update({
+      where: { id: existing.id },
+      data: {
+        name: data.name?.trim(),
+        description: data.description,
+        feeStructure: data.feeStructure ? parseFeeStructure(data.feeStructure) : undefined,
+        defaultFileRequestWindowDays: data.defaultFileRequestWindowDays,
+        isDefault: data.isDefault,
+        ...(data.stages
+          ? {
+              stages: {
+                create: nestedStageCreate(data.stages),
+              },
+            }
+          : {}),
+      },
+      include: templateInclude,
+    });
+    return mapTemplateRecord(toTemplateRecord(template));
+  });
+}
+
+export async function deleteTemplate(ctx: AuthContext, templateId: string): Promise<ProjectTemplate> {
+  if (ctx.role !== "admin") {
+    throw new Error("Unauthorized: Only Admin can delete templates");
+  }
+  if (!templateId?.trim()) {
+    throw new Error("Template ID is required");
+  }
+
+  return withAuthTx(ctx, async (tx) => {
+    const existing = await tx.projectTemplate.findFirst({
+      where: { id: templateId, firmId: ctx.firmId },
+      include: templateInclude,
+    });
+    if (!existing) {
+      throw new Error("Template not found");
+    }
+
+    // Repeated deletion requests are handled safely and idempotently
+    if (existing.isArchived) {
+      return mapTemplateRecord(toTemplateRecord(existing));
+    }
+
+    // Safe archival: marks template as archived so existing projects remain 100% attached and intact,
+    // while excluding the template from future selection and instantiation.
+    const archived = await tx.projectTemplate.update({
+      where: { id: existing.id },
+      data: {
+        isArchived: true,
+        archivedAt: new Date(),
+        isDefault: false,
+      },
+      include: templateInclude,
+    });
+
+    await tx.activityLog.create({
+      data: {
+        firmId: ctx.firmId,
+        userId: ctx.userId,
+        entity: "template",
+        entityId: existing.id,
+        action: "ARCHIVE",
+        description: `Template "${existing.name}" was deleted/archived`,
+      },
+    });
+
+    return mapTemplateRecord(toTemplateRecord(archived));
   });
 }
 export async function createClient(ctx: AuthContext, data: {
@@ -559,26 +1736,132 @@ export async function createClient(ctx: AuthContext, data: {
 }) {
   if (ctx.role !== "admin") throw new Error("Unauthorized: Only Admin can create clients");
   return withAuthTx(ctx, async tx => {
-    return withAuthTx(ctx, async tx => {
-      return withAuthTx(ctx, async tx => {
-        return tx.client.create({
-          data: {
-            firmId: ctx.firmId,
-            name: data.name,
-            email: data.email
-          }
-        });
-      });
+    return tx.client.create({
+      data: {
+        firmId: ctx.firmId,
+        name: data.name,
+        email: data.email
+      }
     });
   });
 }
 
 export async function deleteProject(ctx: AuthContext, projectId: string) {
   if (ctx.role !== 'admin') throw new Error('Unauthorized');
-  return withAuthTx(ctx, async tx => {
+  return withAuthTx(ctx, async (tx) => {
+    const existing = await tx.project.findFirst({
+      where: { id: projectId, firmId: ctx.firmId },
+      select: { id: true },
+    });
+    if (!existing) throw new Error("Project not found");
+
+    const hasWorkSessions = await tx.taskWorkSession.findFirst({
+      where: { task: { projectId } },
+      select: { id: true },
+    });
+    if (hasWorkSessions) {
+      throw new Error("Cannot hard-delete project with recorded work session history; cancel it instead.");
+    }
+
     return tx.project.delete({
-      where: { id: projectId }
+      where: { id: projectId },
     });
   });
 }
 
+
+// ─── CANCEL project ────────────────────────────────────────────────────────
+export async function cancelProject(
+  ctx: AuthContext,
+  projectId: string,
+  reason: string
+) {
+  if (ctx.role !== "admin" && ctx.role !== "team_lead") {
+    throw new Error("Unauthorized: Only Admin or Team Lead can cancel a project");
+  }
+  if (!reason || reason.trim().length < 10) {
+    throw new Error("Cancellation reason must be at least 10 characters");
+  }
+
+  return withAuthTx(ctx, async (tx) => {
+    const existing = await tx.project.findFirst({
+      where: { id: projectId, firmId: ctx.firmId },
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        teamLeadId: true,
+        description: true,
+      },
+    });
+    if (!existing) {
+      throw new Error("Project not found");
+    }
+    if (ctx.role === "team_lead" && existing.teamLeadId !== ctx.userId) {
+      throw new Error("Unauthorized: Only the designated Team Lead can cancel this project");
+    }
+    if (existing.status === "cancelled") {
+      throw new Error("Project is already cancelled");
+    }
+
+    // Guard against stale or ambiguous work sessions across project tasks (Decision D3)
+    const { activeSessions } = await assertNoStaleOrAmbiguousSessionsTx(tx, ctx, { projectId });
+
+    const trimmedReason = reason.trim();
+    const now = new Date();
+    const cancelledAtIso = now.toISOString();
+
+    // Close live active sessions cleanly at now
+    for (const sess of activeSessions) {
+      await closeSpecificWorkSessionTx(tx, ctx, sess.id, {
+        endReason: "project_cancelled",
+        now,
+      });
+    }
+
+    const updatedDescription = embedProjectMeta(existing.description, {
+      cancellationReason: trimmedReason,
+      cancelledAt: cancelledAtIso,
+      cancelledById: ctx.userId,
+    });
+
+    const project = await tx.project.update({
+      where: { id: projectId },
+      data: {
+        status: "cancelled",
+        description: updatedDescription,
+      },
+      include: {
+        category: true,
+        client: { select: { name: true, company: true } },
+        teamLead: { select: { id: true, name: true, avatarInitials: true, avatarColor: true } },
+        staffMembers: {
+          include: {
+            user: { select: { id: true, name: true, avatarInitials: true, avatarColor: true } },
+          },
+        },
+        stages: true,
+      },
+    });
+
+    const actor = await tx.user.findUnique({
+      where: { id: ctx.userId },
+      select: { name: true },
+    });
+    const actorName = actor?.name || "User";
+
+    await tx.activityLog.create({
+      data: {
+        firmId: ctx.firmId,
+        userId: ctx.userId,
+        projectId: existing.id,
+        entity: "project",
+        entityId: existing.id,
+        action: "cancelled",
+        description: `Project "${existing.name}" was cancelled by ${actorName}. Reason: ${trimmedReason}`,
+      },
+    });
+
+    return project;
+  });
+}

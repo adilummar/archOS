@@ -11,45 +11,52 @@ import { useAuthStore } from "@/lib/store/auth.store";
 import { useProjectStore } from "@/lib/store/project.store";
 import { useTasks } from "@/hooks/useTasks";
 import { useStaff } from "@/hooks/useStaff";
-import { useMyAttendance } from "@/hooks/useAttendance";
+import { AttendanceTimerTile } from "@/components/dashboard/AttendanceTimerTile";
 import type { Task } from "@/lib/store/types";
+
+/**
+ * Ticking leaf components (perf audit F-06): the 1 Hz clock used to live in DashboardPage state,
+ * re-rendering the entire 700-line dashboard every second. Now only these tiny nodes tick.
+ */
+function useNow(intervalMs: number): Date | null {
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+    const id = setInterval(() => setNow(new Date()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}
+
+function LiveClockTime() {
+  const now = useNow(1000);
+  return <>{now ? format(now, "h:mma").toLowerCase() : "8:40pm"}</>;
+}
+
+function LiveClockDate() {
+  const now = useNow(30000);
+  return <>{now ? format(now, "d MMM, EEE") : "21 Sep, Mon"}</>;
+}
+
+function LiveGreeting() {
+  const now = useNow(30000);
+  const hour = now ? now.getHours() : 12;
+  return <>{hour < 12 ? "Good Morning" : hour < 17 ? "Good Afternoon" : "Good Evening"}</>;
+}
 
 export default function DashboardPage() {
   const router = useRouter();
   const params = useParams<{ firmSlug: string }>();
-  const { user, firm } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
   const firmId = firm?.id || "";
 
   const { data: tasks = [] } = useTasks(firmId);
-  const { data: staff = [] } = useStaff(firmId);
-  const { projects } = useProjectStore();
-  const { data: attendanceData } = useMyAttendance(firmId, user?.id || "");
-
-  // Real-time clock & live timer state
-  const [currentTime, setCurrentTime] = useState<Date | null>(null);
-  const [timerSeconds, setTimerSeconds] = useState(2 * 3600 + 14 * 60 + 37);
-  const [timerRunning, setTimerRunning] = useState(true);
-
-  useEffect(() => {
-    setCurrentTime(new Date());
-    const clockInterval = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(clockInterval);
-  }, []);
-
-  useEffect(() => {
-    if (!timerRunning) return;
-    const timerInterval = setInterval(() => {
-      setTimerSeconds((s) => s + 1);
-    }, 1000);
-    return () => clearInterval(timerInterval);
-  }, [timerRunning]);
-
-  const formatTimer = (totalSeconds: number) => {
-    const h = String(Math.floor(totalSeconds / 3600)).padStart(2, "0");
-    const m = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, "0");
-    const s = String(totalSeconds % 60).padStart(2, "0");
-    return `${h}:${m}:${s}`;
-  };
+  // D2: Staff never see colleague availability/attendance, so the directory is not even requested for them (the server
+  // also redacts it). The Staff load/attendance tile below is rendered for Admin / Team Lead / Accounts only.
+  const showStaffTile = user?.role !== "staff";
+  const { data: staff = [] } = useStaff(showStaffTile ? firmId : "");
+  const projects = useProjectStore((s) => s.projects);
 
   // Derived real business data
   const firmTasks = useMemo(() => tasks.filter((t) => t.firmId === firmId), [tasks, firmId]);
@@ -177,15 +184,7 @@ export default function DashboardPage() {
     });
   }, [firmTasks]);
 
-  // Current active tracking task (first active task assigned to user, or fallback)
-  const myActiveTask = useMemo(() => {
-    return (
-      firmTasks.find(
-        (t) => t.assigneeId === user?.id && ["in_progress", "active"].includes(t.status)
-      ) ||
-      openTasks[0]
-    );
-  }, [firmTasks, user?.id, openTasks]);
+
 
   // Staff attendance & workload data
   const staffList = useMemo(() => {
@@ -265,10 +264,6 @@ export default function DashboardPage() {
     );
   }
 
-  // Greeting period
-  const hour = currentTime ? currentTime.getHours() : 12;
-  const greetingTime = hour < 12 ? "Good Morning" : hour < 17 ? "Good Afternoon" : "Good Evening";
-
   return (
     <div
       style={{
@@ -310,7 +305,7 @@ export default function DashboardPage() {
                 color: "#FFFFFF",
               }}
             >
-              {currentTime ? format(currentTime, "h:mma").toLowerCase() : "8:40pm"}
+              <LiveClockTime />
             </div>
             <div
               id="date"
@@ -321,7 +316,7 @@ export default function DashboardPage() {
                 fontWeight: 400,
               }}
             >
-              {currentTime ? format(currentTime, "d MMM, EEE") : "21 Sep, Mon"}
+              <LiveClockDate />
             </div>
           </div>
 
@@ -335,7 +330,7 @@ export default function DashboardPage() {
                 fontWeight: 400,
               }}
             >
-              {greetingTime},
+              <LiveGreeting />,
               <br />
               {firm.name || user.name.split(" ")[0]}
             </div>
@@ -365,6 +360,7 @@ export default function DashboardPage() {
               {atRiskProjectsCount} Project{atRiskProjectsCount === 1 ? "" : "s"} at Risk
             </div>
           </div>
+
         </section>
 
         {/* Flexible Vertical Spacer */}
@@ -647,88 +643,14 @@ export default function DashboardPage() {
           </article>
 
           {/* =========================================================================
-              ROW 2, COL 1: START / LIVE TIMER TILE (Accent gradient #2F7556 -> #25563F)
+              ROW 2, COL 1: ATTENDANCE LIVE TIMER TILE (Universal)
              ========================================================================= */}
-          <article
-            className="t-accent col-span-1 flex flex-col justify-between"
-            style={{
-              padding: "18px 20px",
-              minHeight: 236,
-              gap: 8,
-            }}
-          >
-            <div className="r" style={{ justifyContent: "space-between" }}>
-              <span style={{ fontSize: 12 }} className="r">
-                <span
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: "50%",
-                    background: timerRunning ? "#B8FFD2" : "#FFA64D",
-                    animation: timerRunning ? "pulse 2s infinite" : "none",
-                  }}
-                />
-                {timerRunning ? "Tracking" : "Paused"}
-              </span>
-              <span style={{ fontSize: 12 }}>
-                {(myActiveTask as any)?.code || "ARC-214"}
-              </span>
-            </div>
-
-            <div
-              id="timer"
-              style={{
-                fontFamily: "var(--font-sans)",
-                fontSize: 34,
-                fontWeight: 300,
-                letterSpacing: ".02em",
-                lineHeight: 1.1,
-              }}
-              aria-live="off"
-            >
-              {formatTimer(timerSeconds)}
-            </div>
-
-            <div style={{ fontSize: 12, lineHeight: 1.4 }}>
-              {(myActiveTask as any)?.project?.name || activeProjects[0]?.name || "Harbour Tower"}
-              <br />
-              <span style={{ opacity: 0.9 }}>
-                {myActiveTask?.title || "Level 3 façade detailing"}
-              </span>
-            </div>
-
-            <div className="r" style={{ marginTop: "auto" }}>
-              <button
-                id="pause"
-                type="button"
-                className="b"
-                onClick={() => setTimerRunning((r) => !r)}
-                style={{
-                  background: "#FFFFFF",
-                  color: "#14392A",
-                  flex: 1,
-                  fontWeight: 600,
-                }}
-              >
-                {timerRunning ? "Pause" : "Resume"}
-              </button>
-              <button
-                type="button"
-                className="b"
-                aria-label="Start new timer"
-                onClick={() => router.push(`/${params.firmSlug}/tasks`)}
-                style={{
-                  background: "rgba(255,255,255,.2)",
-                  color: "#fff",
-                  padding: 0,
-                  width: 44,
-                  fontSize: 18,
-                }}
-              >
-                +
-              </button>
-            </div>
-          </article>
+          <AttendanceTimerTile
+            firmSlug={params.firmSlug}
+            firmId={firmId}
+            userId={user?.id || ""}
+            role={user?.role}
+          />
 
           {/* =========================================================================
               ROW 2, COL 2: PROJECT TILE
@@ -771,6 +693,7 @@ export default function DashboardPage() {
           {/* =========================================================================
               ROW 2, COLS 3-4: STAFF TILE (Load & Attendance)
              ========================================================================= */}
+          {showStaffTile && (
           <article
             className="t cursor-pointer col-span-1 md:col-span-2 lg:col-span-2 flex flex-col justify-between"
             onClick={() => router.push(`/${params.firmSlug}/staff`)}
@@ -781,7 +704,7 @@ export default function DashboardPage() {
             }}
           >
             <div className="r" style={{ justifyContent: "space-between" }}>
-              <span style={{ fontSize: 15, color: "#F3F1EE" }}>Staff</span>
+              <span style={{ fontSize: 15, color: "#F3F1EE" }}>Team</span>
               <span className="s">
                 Load · attendance{" "}
                 <b style={{ color: "#9FE8B5" }}>
@@ -842,6 +765,7 @@ export default function DashboardPage() {
               Attendance is automatic: office Wi-Fi, project geofence, or first timer start.
             </div>
           </article>
+          )}
         </section>
       </div>
     </div>

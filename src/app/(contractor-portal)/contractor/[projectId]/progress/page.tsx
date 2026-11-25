@@ -14,9 +14,10 @@ export default function ContractorProgressPage() {
   const params = useParams<{ projectId: string }>();
   const projectId = params?.projectId;
 
-  const { reports, add } = useSitereportStore();
-  const { projects } = useProjectStore();
-  const { portalSession } = useAuthStore();
+  const reports = useSitereportStore((s) => s.reports);
+  const add = useSitereportStore((s) => s.add);
+  const projects = useProjectStore((s) => s.projects);
+  const portalSession = useAuthStore((s) => s.portalSession);
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   

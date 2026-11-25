@@ -321,7 +321,7 @@ tr.tasks-grp td {
   pointer-events: auto;
 }
 
-aside {
+aside.task-drawer {
   position: fixed;
   top: 0;
   right: 0;
@@ -338,7 +338,7 @@ aside {
   color: var(--tx);
 }
 
-aside.open {
+aside.task-drawer.open {
   transform: none;
 }
 
@@ -535,7 +535,7 @@ textarea.f {
 
 @media (prefers-reduced-motion: reduce) {
   .scrim,
-  aside {
+  aside.task-drawer {
     transition: none !important;
   }
 }

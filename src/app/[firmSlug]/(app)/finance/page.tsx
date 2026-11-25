@@ -6,7 +6,7 @@
  * Tab 3: Salary     (admin / accounts only)
  */
 
-import { useEffect, useState, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { useParams } from "next/navigation";
 import { format, parseISO, isPast, isSameMonth } from "date-fns";
 import {
@@ -459,10 +459,15 @@ const inputStyle: React.CSSProperties = {
 // ─── Tab 1: My Expenses ───────────────────────────────────────────────────────
 
 function ExpensesTab() {
-  const { user, firm } = useAuthStore();
-  const { users } = useFirmStore();
-  const { projects } = useProjectStore();
-  const { expenses, addExpense, approveExpense, rejectExpense, payExpense } = useFinanceStore();
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const users = useFirmStore((s) => s.users);
+  const projects = useProjectStore((s) => s.projects);
+  const expenses = useFinanceStore((s) => s.expenses);
+  const addExpense = useFinanceStore((s) => s.addExpense);
+  const approveExpense = useFinanceStore((s) => s.approveExpense);
+  const rejectExpense = useFinanceStore((s) => s.rejectExpense);
+  const payExpense = useFinanceStore((s) => s.payExpense);
 
   const isAdmin = user?.role === "admin" || user?.role === "accounts";
 
@@ -538,7 +543,7 @@ function ExpensesTab() {
       {/* Submit form toggle */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <p style={{ margin: 0, fontSize: "var(--text-sm)", fontWeight: 500, color: "var(--color-text-primary)" }}>
-          {isAdmin ? "All Staff Expenses" : "My Expenses"}
+          {isAdmin ? "All Team Expenses" : "My Expenses"}
         </p>
         <button
           onClick={() => setShowForm((v) => !v)}
@@ -732,7 +737,7 @@ function ExpensesTab() {
           <thead>
             <tr>
               <Th>Date</Th>
-              {isAdmin && <Th>Staff</Th>}
+              {isAdmin && <Th>Team</Th>}
               <Th>Category</Th>
               <Th>Description</Th>
               <Th>Project</Th>
@@ -817,7 +822,7 @@ function ExpensesTab() {
                             onClick={() => {
                               if (!user) return;
                               approveExpense(exp.id, user.id);
-                              toast(`Expense by ${staffUser?.name ?? "staff"} approved.`, "success");
+                              toast(`Expense by ${staffUser?.name ?? "team member"} approved.`, "success");
                             }}
                           />
                           <ActionBtn
@@ -873,10 +878,12 @@ interface PaymentFormState {
 }
 
 function InvoicesTab() {
-  const { firm } = useAuthStore();
-  const { projects } = useProjectStore();
-  const { clients } = useFirmStore();
-  const { invoices, markInvoiceSent, recordPayment } = useFinanceStore();
+  const firm = useAuthStore((s) => s.firm);
+  const projects = useProjectStore((s) => s.projects);
+  const clients = useFirmStore((s) => s.clients);
+  const invoices = useFinanceStore((s) => s.invoices);
+  const markInvoiceSent = useFinanceStore((s) => s.markInvoiceSent);
+  const recordPayment = useFinanceStore((s) => s.recordPayment);
 
   const [payingId, setPayingId] = useState<string | null>(null);
   const [payForm, setPayForm] = useState<PaymentFormState>({
@@ -1156,9 +1163,11 @@ function InvoicesTab() {
 // ─── Tab 3: Salary ─────────────────────────────────────────────────────────────
 
 function SalaryTab() {
-  const { user, firm } = useAuthStore();
-  const { users } = useFirmStore();
-  const { salaries, paySalary } = useFinanceStore();
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const users = useFirmStore((s) => s.users);
+  const salaries = useFinanceStore((s) => s.salaries);
+  const paySalary = useFinanceStore((s) => s.paySalary);
 
   const firmSalaries = useMemo(
     () =>
@@ -1247,7 +1256,7 @@ function SalaryTab() {
                 <TableWrapper>
                   <thead>
                     <tr>
-                      <Th>Staff Member</Th>
+                      <Th>Team Member</Th>
                       <Th>Role</Th>
                       <Th>Month</Th>
                       <Th right>Amount</Th>
@@ -1306,7 +1315,7 @@ function SalaryTab() {
                                   if (!user) return;
                                   paySalary(sal.id, user.id, new Date().toISOString().slice(0, 10));
                                   toast(
-                                    `Salary of ${rupees(sal.amount)} paid to ${staffUser?.name ?? "staff"} for ${sal.month}.`,
+                                    `Salary of ${rupees(sal.amount)} paid to ${staffUser?.name ?? "team member"} for ${sal.month}.`,
                                     "success"
                                   );
                                 }}
@@ -1335,14 +1344,10 @@ type TabId = "expenses" | "invoices" | "salary";
 
 export default function FinancePage() {
   useParams<{ firmSlug: string }>();
-  const { user, firm } = useAuthStore();
-  const [ready, setReady] = useState(false);
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const [ready] = useState(true); // fake 1.2s skeleton removed (perf audit F-01)
   const [activeTab, setActiveTab] = useState<TabId>("expenses");
-
-  useEffect(() => {
-    const t = setTimeout(() => setReady(true), 1200);
-    return () => clearTimeout(t);
-  }, []);
 
   if (!user || !firm) return null;
 

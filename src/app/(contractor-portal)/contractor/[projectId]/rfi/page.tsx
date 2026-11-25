@@ -14,9 +14,10 @@ export default function ContractorRFIsPage() {
   const params = useParams<{ projectId: string }>();
   const projectId = params?.projectId;
 
-  const { rfis, create } = useRfiStore();
-  const { projects } = useProjectStore();
-  const { portalSession } = useAuthStore();
+  const rfis = useRfiStore((s) => s.rfis);
+  const create = useRfiStore((s) => s.create);
+  const projects = useProjectStore((s) => s.projects);
+  const portalSession = useAuthStore((s) => s.portalSession);
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newTitle, setNewTitle] = useState("");

@@ -4,8 +4,9 @@
  * Sticky at top of content area.
  */
 
-import { useRouter } from "next/navigation";
-import { Bell, Search, LogOut, ChevronDown, User } from "lucide-react";
+import { useRouter, usePathname } from "next/navigation";
+import Link from "next/link";
+import { Bell, Search, LogOut, ChevronDown, User, Settings, ArrowLeft } from "lucide-react";
 import { useAuthStore } from "../../lib/store/auth.store";
 import { useNotificationStore } from "../../lib/store/notification.store";
 import { clearTenantPersistedState } from "../../lib/reset-tenant-state";
@@ -19,9 +20,13 @@ interface TopbarProps {
 
 export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onToggleMobile?: () => void }) {
   const router = useRouter();
-  const { user, firm } = useAuthStore();
-  const { notifications } = useNotificationStore();
+  const pathname = usePathname();
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const notifications = useNotificationStore((s) => s.notifications);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+
+  const isDashboard = pathname === `/${firmSlug}/dashboard` || pathname === `/${firmSlug}`;
 
   const unreadCount = notifications.filter(
     (n) => !n.read && n.firmId === firm?.id && n.userId === user?.id
@@ -42,31 +47,68 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
     <header
       style={{
         height: 52,
-        borderBottom: "1px solid var(--color-border)",
-        background: "var(--color-bg-canvas)",
+        borderBottom: "1px solid #2B2B2B",
+        background: "rgba(8, 8, 8, 0.95)",
+        backdropFilter: "blur(12px)",
+        WebkitBackdropFilter: "blur(12px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
         padding: "0 20px 0 24px",
         position: "sticky",
         top: 0,
-        zIndex: 10,
+        zIndex: 50,
         flexShrink: 0,
       }}
     >
-      {/* Page title */}
-      <h1
-        style={{
-          fontSize: "var(--text-base)",
-          fontFamily: "var(--font-display)",
-          fontWeight: 600,
-          color: "var(--color-text-primary)",
-          margin: 0,
-          letterSpacing: "-0.01em",
-        }}
-      >
-        {title}
-      </h1>
+      {/* Page title and Back to Dashboard */}
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        {!isDashboard && (
+          <Link
+            href={`/${firmSlug}/dashboard`}
+            title="Back to Dashboard"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "4px 10px",
+              borderRadius: "6px",
+              background: "rgba(255, 255, 255, 0.05)",
+              border: "1px solid #2B2B2B",
+              color: "#CFCAC4",
+              fontSize: 12,
+              fontWeight: 500,
+              textDecoration: "none",
+              transition: "all 150ms ease",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.color = "#FFFFFF";
+              e.currentTarget.style.background = "rgba(255, 255, 255, 0.1)";
+              e.currentTarget.style.borderColor = "#3D3D3D";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.color = "#CFCAC4";
+              e.currentTarget.style.background = "rgba(255, 255, 255, 0.05)";
+              e.currentTarget.style.borderColor = "#2B2B2B";
+            }}
+          >
+            <ArrowLeft size={13} strokeWidth={2} />
+            <span className="hidden sm:inline">Dashboard</span>
+          </Link>
+        )}
+        <h1
+          style={{
+            fontSize: "var(--text-base)",
+            fontFamily: "var(--font-display)",
+            fontWeight: 600,
+            color: "var(--color-text-primary)",
+            margin: 0,
+            letterSpacing: "-0.01em",
+          }}
+        >
+          {title}
+        </h1>
+      </div>
 
       {/* Right actions */}
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -124,12 +166,12 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            width: 34,
-            height: 34,
+            width: 36,
+            height: 36,
             borderRadius: "var(--radius-sm)",
             background: "transparent",
             border: "none",
-            color: "var(--color-text-muted)",
+            color: "var(--color-icon, #BDB8B2)",
             cursor: "pointer",
             transition: "all var(--duration-fast)",
           }}
@@ -139,20 +181,20 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
           }}
           onMouseLeave={(e) => {
             e.currentTarget.style.background = "transparent";
-            e.currentTarget.style.color = "var(--color-text-muted)";
+            e.currentTarget.style.color = "var(--color-icon, #BDB8B2)";
           }}
         >
-          <Bell size={16} strokeWidth={1.5} />
+          <Bell size={17} strokeWidth={1.5} />
           {unreadCount > 0 && (
             <span
               style={{
                 position: "absolute",
-                top: 5,
-                right: 5,
+                top: 6,
+                right: 6,
                 width: 8,
                 height: 8,
                 borderRadius: "50%",
-                background: "var(--color-accent)",
+                background: "var(--color-notification-dot, #E5483A)",
                 border: "1.5px solid var(--color-bg-canvas)",
               }}
             />
@@ -208,7 +250,7 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
                 style={{
                   position: "fixed",
                   inset: 0,
-                  zIndex: 40,
+                  zIndex: 51,
                 }}
                 onClick={() => setUserMenuOpen(false)}
               />
@@ -223,7 +265,7 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
                   border: "1px solid var(--color-border-strong)",
                   borderRadius: "var(--radius-md)",
                   boxShadow: "var(--shadow-elevated)",
-                  zIndex: 50,
+                  zIndex: 52,
                   overflow: "hidden",
                   padding: "4px",
                 }}
@@ -259,6 +301,11 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
                 </div>
                 {/* Profile item */}
                 <button
+                  id="topbar-profile"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    if (user?.id) router.push(`/${firmSlug}/staff/${user.id}`);
+                  }}
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -286,6 +333,42 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
                   <User size={13} strokeWidth={1.5} />
                   Profile
                 </button>
+                {/* Settings item */}
+                {(user?.role === "admin" || user?.role === "team_lead") && (
+                  <button
+                    id="topbar-settings"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      router.push(`/${firmSlug}/settings`);
+                    }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      width: "100%",
+                      padding: "7px 10px",
+                      borderRadius: "var(--radius-sm)",
+                      background: "transparent",
+                      border: "none",
+                      color: "var(--color-text-secondary)",
+                      fontSize: "var(--text-sm)",
+                      cursor: "pointer",
+                      textAlign: "left",
+                      transition: "all var(--duration-fast)",
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.background = "var(--color-bg-card-hover)";
+                      e.currentTarget.style.color = "var(--color-text-primary)";
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.background = "transparent";
+                      e.currentTarget.style.color = "var(--color-text-secondary)";
+                    }}
+                  >
+                    <Settings size={13} strokeWidth={1.5} />
+                    Settings
+                  </button>
+                )}
                 {/* Logout */}
                 <button
                   id="topbar-logout"

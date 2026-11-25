@@ -6,7 +6,7 @@
  * Admin/lead see all; staff see their own submitted.
  */
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { useParams } from "next/navigation";
 import { format, parseISO, isToday, isYesterday } from "date-fns";
 import {
@@ -36,12 +36,14 @@ function dateLabel(dateStr: string): string {
 
 export default function SiteReportsPage() {
   const params = useParams<{ firmSlug: string }>();
-  const { reports, add } = useSitereportStore();
-  const { projects } = useProjectStore();
-  const { user, firm } = useAuthStore();
-  const { users } = useFirmStore();
+  const reports = useSitereportStore((s) => s.reports);
+  const add = useSitereportStore((s) => s.add);
+  const projects = useProjectStore((s) => s.projects);
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const users = useFirmStore((s) => s.users);
 
-  const [loading, setLoading] = useState(true);
+  const [loading] = useState(false); // fake 1.2s skeleton removed (perf audit F-01)
   const [showForm, setShowForm] = useState(false);
   const [projectFilter, setProjectFilter] = useState("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -55,11 +57,6 @@ export default function SiteReportsPage() {
   const [formMaterials, setFormMaterials] = useState("");
   const [formWorkers, setFormWorkers] = useState("");
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
 
   const firmProjects = useMemo(
     () => projects.filter((p) => p.firmId === firm?.id),

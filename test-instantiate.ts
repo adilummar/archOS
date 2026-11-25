@@ -26,7 +26,6 @@ async function test() {
     } as any;
 
     const project = await instantiateProjectFromTemplate(ctx, {
-      firmId: firm.id,
       templateId: template.id,
       name: "DUMMY TEST PROJECT " + Date.now(),
       clientId: undefined,

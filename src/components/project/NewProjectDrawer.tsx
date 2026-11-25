@@ -19,6 +19,8 @@ import { Avatar } from "../shared/Avatar";
 import { Plus, X } from "lucide-react";
 import type { Project, ProjectStage, TemplateStage } from "../../lib/store/types";
 import { useInstantiateProject, useCreateClient } from "@/hooks/useProjects";
+import { useCategories } from "@/hooks/useCategories";
+import { useTemplates } from "@/hooks/useTemplates";
 
 interface Props {
   open: boolean;
@@ -53,21 +55,30 @@ export function NewProjectDrawer({ open, onClose }: Props) {
   const params = useParams<{ firmSlug: string }>();
   const firmSlug = params?.firmSlug ?? "demo";
 
-  const { user, firm } = useAuthStore();
-  const { clients, contractors, templates } = useFirmStore();
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const clients = useFirmStore((s) => s.clients);
+  const contractors = useFirmStore((s) => s.contractors);
   const { data: staffUsers = [], isLoading: isLoadingStaff, isError: isErrorStaff } = useStaff(firm?.id || "");
-  const { addProject } = useProjectStore();
+  const addProject = useProjectStore((s) => s.addProject);
 
   const instantiateProjectMut = useInstantiateProject(firm?.id || "");
   const createClientMut = useCreateClient(firm?.id || "");
+  const { data: categories = [], isLoading: isLoadingCategories } = useCategories(firm?.id || "");
+  const {
+    data: templates = [],
+    isLoading: isLoadingTemplates,
+    isError: isErrorTemplates,
+    refetch: refetchTemplates,
+  } = useTemplates(firm?.id || "");
 
   const firmClients = useMemo(
     () => clients.filter((c) => c.firmId === firm?.id),
     [clients, firm]
   );
-  const firmTemplates = useMemo(
-    () => templates.filter((t) => t.firmId === firm?.id),
-    [templates, firm]
+  const activeTemplates = useMemo(
+    () => templates.filter((t) => !t.isArchived),
+    [templates]
   );
   const activeStaff = useMemo(
     () => staffUsers.filter((u) => u.status === "active"),
@@ -75,6 +86,7 @@ export function NewProjectDrawer({ open, onClose }: Props) {
   );
 
   const [name, setName] = useState("");
+  const [categoryId, setCategoryId] = useState("");
   const [clientId, setClientId] = useState("");
   const [isNewClient, setIsNewClient] = useState(false);
   const [newClientName, setNewClientName] = useState("");
@@ -92,7 +104,7 @@ export function NewProjectDrawer({ open, onClose }: Props) {
   const [contractorIds, setContractorIds] = useState<string[]>([]);
   const [error, setError] = useState("");
 
-  const selectedTemplate = firmTemplates.find((t) => t.id === templateId);
+  const selectedTemplate = activeTemplates.find((t) => t.id === templateId);
   const selectedClient = firmClients.find((c) => c.id === clientId);
 
   const toggleStaff = (id: string) => {
@@ -109,6 +121,7 @@ export function NewProjectDrawer({ open, onClose }: Props) {
 
   const reset = () => {
     setName("");
+    setCategoryId("");
     setClientId("");
     setIsNewClient(false);
     setNewClientName("");
@@ -129,9 +142,11 @@ export function NewProjectDrawer({ open, onClose }: Props) {
   const handleSubmit = async () => {
     if (!firm || !user) return;
     if (!name.trim()) return setError("Project name is required.");
+    if (!categoryId) return setError("Project category is required.");
     if (!isNewClient && !clientId) return setError("Select a client.");
     if (isNewClient && !newClientName.trim()) return setError("Client name is required.");
     if (!templateId || !selectedTemplate) return setError("Select a project template.");
+    if (selectedTemplate.stages.length === 0) return setError("This template has no stages. Add stages to it in Settings, or pick another template.");
     if (!teamLeadId) return setError("Assign a team lead.");
 
     try {
@@ -161,6 +176,7 @@ export function NewProjectDrawer({ open, onClose }: Props) {
       }
       const project = await instantiateProjectMut.mutateAsync({
         templateId,
+        categoryId,
         name: name.trim(),
         clientId: finalClientId,
         clientName: finalClientName,
@@ -179,8 +195,56 @@ export function NewProjectDrawer({ open, onClose }: Props) {
       window.location.href = `/${firmSlug}/projects/${project.id}`;
     } catch (err: any) {
       setError(err.message || "Failed to create project");
+      // The template may have been archived/edited since the list was loaded: refresh and clear the selection.
+      if (/template/i.test(err?.message || "")) {
+        setTemplateId("");
+        refetchTemplates();
+      }
     }
   };
+
+  // No usable template exists: a project cannot be created. Show an explanation instead of the form.
+  if (!isLoadingTemplates && !isErrorTemplates && activeTemplates.length === 0) {
+    return (
+      <Drawer open={open} onClose={onClose} title="New Project" width={520}>
+        <div
+          role="status"
+          style={{ display: "flex", flexDirection: "column", gap: 14, padding: "8px 0" }}
+        >
+          <h3 style={{ margin: 0, fontSize: "var(--text-md)", fontWeight: 600, color: "var(--color-text-primary)" }}>
+            Create a project template first
+          </h3>
+          <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--color-text-muted)", lineHeight: 1.5 }}>
+            Every project is created from a project template, which defines its stages and tasks.
+            Your firm doesn&apos;t have an active template yet, so a project can&apos;t be created.
+          </p>
+          {user?.role === "admin" ? (
+            <div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  router.push(`/${firmSlug}/settings?section=project-templates`);
+                }}
+                style={primaryBtnStyle}
+              >
+                Go to Templates
+              </button>
+            </div>
+          ) : (
+            <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--color-text-secondary)" }}>
+              Please ask an admin to create a template in Settings.
+            </p>
+          )}
+          <div>
+            <button type="button" onClick={onClose} style={ghostBtnStyle}>
+              Close
+            </button>
+          </div>
+        </div>
+      </Drawer>
+    );
+  }
 
   return (
     <Drawer open={open} onClose={onClose} title="New Project" width={520}>
@@ -211,67 +275,175 @@ export function NewProjectDrawer({ open, onClose }: Props) {
           />
         </Field>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-              <label style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-primary)" }}>Client <span style={{ color: "var(--color-destructive)" }}>*</span></label>
-              <button
-                type="button"
-                onClick={() => setIsNewClient(!isNewClient)}
-                style={{ background: "none", border: "none", color: "var(--color-accent)", fontSize: "var(--text-xs)", cursor: "pointer", padding: 0 }}
-              >
-                {isNewClient ? "Select existing" : "+ Add new client"}
-              </button>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+            <label style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-primary)" }}>Client <span style={{ color: "var(--color-destructive)" }}>*</span></label>
+            <button
+              type="button"
+              onClick={() => setIsNewClient(!isNewClient)}
+              style={{ background: "none", border: "none", color: "var(--color-accent)", fontSize: "var(--text-xs)", cursor: "pointer", padding: 0 }}
+            >
+              {isNewClient ? "Select existing" : "+ Add new client"}
+            </button>
+          </div>
+          {isNewClient ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <input
+                type="text"
+                value={newClientName}
+                onChange={(e) => setNewClientName(e.target.value)}
+                placeholder="Client Name *"
+                style={inputStyle}
+              />
+              <input
+                type="email"
+                value={newClientEmail}
+                onChange={(e) => setNewClientEmail(e.target.value)}
+                placeholder="Email (optional)"
+                style={inputStyle}
+              />
             </div>
-            {isNewClient ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <input
-                  type="text"
-                  value={newClientName}
-                  onChange={(e) => setNewClientName(e.target.value)}
-                  placeholder="Client Name *"
-                  style={inputStyle}
-                />
-                <input
-                  type="email"
-                  value={newClientEmail}
-                  onChange={(e) => setNewClientEmail(e.target.value)}
-                  placeholder="Email (optional)"
-                  style={inputStyle}
-                />
+          ) : (
+            <select
+              value={clientId}
+              onChange={(e) => setClientId(e.target.value)}
+              style={inputStyle}
+            >
+              <option value="">Select client…</option>
+              {firmClients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+          <Field label="Project Category" required>
+            {isLoadingCategories ? (
+              <div style={{ ...inputStyle, display: "flex", alignItems: "center", color: "var(--color-text-muted)" }}>
+                Loading categories…
+              </div>
+            ) : categories.length === 0 ? (
+              <div style={{ ...inputStyle, borderColor: "rgba(239, 68, 68, 0.4)", color: "#EF4444", fontSize: "var(--text-xs)" }}>
+                No active categories.{" "}
+                {user?.role === "admin" ? (
+                  <button
+                    type="button"
+                    onClick={() => { onClose(); router.push(`/${firmSlug}/settings?section=project-categories`); }}
+                    style={{ background: "none", border: "none", color: "#6FDC95", textDecoration: "underline", cursor: "pointer", padding: 0 }}
+                  >
+                    Configure in Settings →
+                  </button>
+                ) : (
+                  "Please ask an admin to configure categories in Settings."
+                )}
               </div>
             ) : (
               <select
-                value={clientId}
-                onChange={(e) => setClientId(e.target.value)}
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
                 style={inputStyle}
               >
-                <option value="">Select client…</option>
-                {firmClients.map((c) => (
+                <option value="">Select category…</option>
+                {categories.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>
                 ))}
               </select>
             )}
-          </div>
+          </Field>
 
           <Field label="Template" required>
-            <select
-              value={templateId}
-              onChange={(e) => setTemplateId(e.target.value)}
-              style={inputStyle}
-            >
-              <option value="">Select template…</option>
-              {firmTemplates.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+            {isLoadingTemplates ? (
+              <div style={{ ...inputStyle, display: "flex", alignItems: "center", color: "var(--color-text-muted)" }}>
+                Loading templates…
+              </div>
+            ) : isErrorTemplates ? (
+              <div
+                style={{
+                  ...inputStyle,
+                  borderColor: "rgba(239, 68, 68, 0.4)",
+                  color: "#EF4444",
+                  fontSize: "var(--text-xs)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <span>Failed to load templates</span>
+                <button
+                  type="button"
+                  onClick={() => refetchTemplates()}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    color: "#6FDC95",
+                    textDecoration: "underline",
+                    cursor: "pointer",
+                    padding: 0,
+                    fontSize: "var(--text-xs)",
+                  }}
+                >
+                  Retry
+                </button>
+              </div>
+            ) : activeTemplates.length === 0 ? (
+              <div
+                style={{
+                  ...inputStyle,
+                  borderColor: "rgba(239, 68, 68, 0.4)",
+                  color: "#EF4444",
+                  fontSize: "var(--text-xs)",
+                }}
+              >
+                No active templates.{" "}
+                {user?.role === "admin" ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      router.push(`/${firmSlug}/settings?section=project-templates`);
+                    }}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: "#6FDC95",
+                      textDecoration: "underline",
+                      cursor: "pointer",
+                      padding: 0,
+                    }}
+                  >
+                    Configure in Settings →
+                  </button>
+                ) : (
+                  "Please ask an admin to configure templates in Settings."
+                )}
+              </div>
+            ) : (
+              <select
+                value={templateId}
+                onChange={(e) => setTemplateId(e.target.value)}
+                style={inputStyle}
+              >
+                <option value="">Select template…</option>
+                {activeTemplates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}{t.isDefault ? " (Default)" : ""}
+                  </option>
+                ))}
+              </select>
+            )}
           </Field>
         </div>
 
+        {!selectedTemplate && (
+          <p style={{ margin: "-6px 0 0", fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+            A template is required — the project&apos;s stages and tasks are created from it.
+          </p>
+        )}
         {selectedTemplate && (
           <p style={{ margin: "-6px 0 0", fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
             {selectedTemplate.stages.length} stages · {selectedTemplate.stages.filter((s) => s.isClientApprovalRequired).length} client approval gates
@@ -377,7 +549,7 @@ export function NewProjectDrawer({ open, onClose }: Props) {
               disabled={isLoadingStaff || isErrorStaff}
             >
               <option value="">
-                {isLoadingStaff ? "Loading staff..." : isErrorStaff ? "Failed to load staff" : "Select lead..."}
+                {isLoadingStaff ? "Loading team..." : isErrorStaff ? "Failed to load team" : "Select lead..."}
               </option>
               {activeStaff
                 .filter((u) => u.role === "admin" || u.role === "team_lead")
@@ -389,11 +561,11 @@ export function NewProjectDrawer({ open, onClose }: Props) {
             </select>
           </Field>
 
-          <Field label="Staff">
+          <Field label="Team">
             {isLoadingStaff ? (
-              <div style={{ color: "var(--color-text-dim)", padding: "8px 0" }}>Loading staff...</div>
+              <div style={{ color: "var(--color-text-dim)", padding: "8px 0" }}>Loading team...</div>
             ) : isErrorStaff ? (
-              <div style={{ color: "var(--color-danger)", padding: "8px 0" }}>Failed to load staff</div>
+              <div style={{ color: "var(--color-danger)", padding: "8px 0" }}>Failed to load team</div>
             ) : (
               <div
                 style={{
@@ -515,7 +687,11 @@ export function NewProjectDrawer({ open, onClose }: Props) {
           <button
             type="button"
             onClick={handleSubmit}
-            style={primaryBtnStyle}
+            disabled={!selectedTemplate || instantiateProjectMut.isPending}
+            style={{
+              ...primaryBtnStyle,
+              ...(!selectedTemplate || instantiateProjectMut.isPending ? { opacity: 0.5, cursor: "not-allowed" } : {}),
+            }}
           >
             Create Project
           </button>

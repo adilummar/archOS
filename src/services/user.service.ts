@@ -4,6 +4,8 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { prisma } from "@/lib/db";
 import { platformPrisma } from "@/lib/platform-db";
+import { invalidateUserCaches } from "@/lib/tenant-cache";
+import { assertNoStaleOrAmbiguousSessionsTx, closeSpecificWorkSessionTx } from "@/lib/work-session-coordinator";
 
 const SAFE_USER_SELECT = {
   id: true,
@@ -144,22 +146,48 @@ export async function updateUser(ctx: AuthContext, userId: string, data: any) {
     throw new Error("Forbidden: Invalid role assignment");
   }
 
-  return withAuthTx(ctx, async tx => {
+  const result = await withAuthTx(ctx, async tx => {
     // Verify target user belongs to same firm
     const target = await tx.user.findUnique({ where: { id: userId, firmId: ctx.firmId } });
     if (!target) throw new Error("Not found");
 
     const updateData: any = {};
-    if (data.name !== undefined) updateData.name = data.name;
+    if (data.name !== undefined && typeof data.name === "string" && data.name.trim()) {
+      updateData.name = data.name.trim();
+      const initials = updateData.name.split(" ").filter(Boolean).map((n: string) => n[0]).join("").toUpperCase().slice(0, 2);
+      if (initials) updateData.avatarInitials = initials;
+    }
+    if (data.email !== undefined && typeof data.email === "string" && data.email.trim()) {
+      const normalizedEmail = data.email.toLowerCase().trim();
+      if (normalizedEmail !== target.email) {
+        const existing = await platformPrisma.user.findUnique({ where: { email: normalizedEmail } });
+        if (existing && existing.id !== userId) {
+          throw new Error("A user with this email already exists");
+        }
+        updateData.email = normalizedEmail;
+      }
+    }
     if (data.phone !== undefined) updateData.phone = data.phone;
     if (data.designation !== undefined) updateData.designation = data.designation;
-    if (data.costRatePerHour !== undefined) updateData.costRatePerHour = data.costRatePerHour;
+    if (data.costRatePerHour !== undefined) updateData.costRatePerHour = Number(data.costRatePerHour);
     
     // Status handling
     if (data.status !== undefined) {
       updateData.status = data.status;
-      if (data.status === "discontinued") updateData.discontinuedAt = new Date();
-      else if (data.status === "active") updateData.discontinuedAt = null;
+      if (data.status === "discontinued") {
+        // Guard against stale or ambiguous work sessions (Decision D3)
+        const { activeSessions } = await assertNoStaleOrAmbiguousSessionsTx(tx, ctx, { userId });
+        const now = new Date();
+        for (const sess of activeSessions) {
+          await closeSpecificWorkSessionTx(tx, ctx, sess.id, {
+            endReason: "user_deactivated",
+            now,
+          });
+        }
+        updateData.discontinuedAt = now;
+      } else if (data.status === "active") {
+        updateData.discontinuedAt = null;
+      }
     }
     
     // Role handling
@@ -168,7 +196,9 @@ export async function updateUser(ctx: AuthContext, userId: string, data: any) {
     }
 
     // Password handling
-    if (typeof data.passwordHash === "string" && data.passwordHash.length > 0) {
+    if (typeof data.password === "string" && data.password.length >= 6) {
+      updateData.passwordHash = await bcrypt.hash(data.password, 10);
+    } else if (typeof data.passwordHash === "string" && data.passwordHash.length > 0) {
       updateData.passwordHash = data.passwordHash;
     }
 
@@ -201,15 +231,19 @@ export async function updateUser(ctx: AuthContext, userId: string, data: any) {
 
     return user;
   });
+  // Perf audit C3: the cached auth context (status/role) must not outlive this committed change.
+  invalidateUserCaches(userId);
+  return result;
 }
 
 // ── GET staff assigned to a project ─────────────────────────────────────────────────────
-export async function getProjectStaff(ctx: AuthContext, projectId: string) {
+export async function getProjectStaff(ctx: AuthContext, projectId: string, options?: { includeInactive?: boolean }) {
   return withAuthTx(ctx, async tx => {
     return tx.projectStaff.findMany({
       where: {
         projectId,
-        project: { firmId: ctx.firmId } // firm isolation
+        project: { firmId: ctx.firmId }, // firm isolation
+        ...(options?.includeInactive ? {} : { status: "active" })
       },
       include: {
         user: {

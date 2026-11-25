@@ -13,9 +13,11 @@ export default function ClientChatPage() {
   const params = useParams<{ projectId: string }>();
   const projectId = params?.projectId;
 
-  const { messages, send, markRead } = useChatStore();
-  const { projects } = useProjectStore();
-  const { portalSession } = useAuthStore();
+  const messages = useChatStore((s) => s.messages);
+  const send = useChatStore((s) => s.send);
+  const markRead = useChatStore((s) => s.markRead);
+  const projects = useProjectStore((s) => s.projects);
+  const portalSession = useAuthStore((s) => s.portalSession);
 
   const [newMessage, setNewMessage] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);

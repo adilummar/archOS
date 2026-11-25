@@ -6,7 +6,7 @@
  * Add Lead (admin/team_lead only) → inline slide-down form.
  */
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { format, isPast, parseISO } from "date-fns";
 import {
   Users,
@@ -150,7 +150,7 @@ interface LeadCardProps {
 }
 
 function LeadCard({ lead, onClick, isSelected }: LeadCardProps) {
-  const { users } = useFirmStore();
+  const users = useFirmStore((s) => s.users);
   const assignee = lead.assignedToId ? users.find((u) => u.id === lead.assignedToId) : null;
   const isOverdue = lead.followUpDate ? isPast(parseISO(lead.followUpDate)) : false;
   const isLost = lead.stage === "lost";
@@ -403,7 +403,7 @@ interface AddLeadFormProps {
 }
 
 function AddLeadForm({ firmId, users, onClose }: AddLeadFormProps) {
-  const { addLead } = useCrmStore();
+  const addLead = useCrmStore((s) => s.addLead);
 
   const [form, setForm] = useState({
     name: "",
@@ -699,7 +699,9 @@ interface LeadDetailPanelProps {
 }
 
 function LeadDetailPanel({ lead, onClose, firmUsers, currentUserId, isAdmin }: LeadDetailPanelProps) {
-  const { updateLead, setStage, addNote } = useCrmStore();
+  const updateLead = useCrmStore((s) => s.updateLead);
+  const setStage = useCrmStore((s) => s.setStage);
+  const addNote = useCrmStore((s) => s.addNote);
 
   const [noteText, setNoteText] = useState("");
   const [lostReasonInput, setLostReasonInput] = useState(lead.lostReason ?? "");
@@ -1074,7 +1076,7 @@ function LeadDetailPanel({ lead, onClose, firmUsers, currentUserId, isAdmin }: L
                         <Avatar name={author.name} color={author.avatarColor} size="sm" />
                       )}
                       <span style={{ fontSize: "var(--text-xs)", fontWeight: 500, color: "var(--color-text-secondary)" }}>
-                        {author?.name ?? "Staff"}
+                        {author?.name ?? "Team member"}
                       </span>
                       <span style={{ fontSize: 10, color: "var(--color-text-muted)", marginLeft: "auto" }}>
                         {format(parseISO(note.createdAt), "d MMM, HH:mm")}
@@ -1170,18 +1172,14 @@ function LeadDetailPanel({ lead, onClose, firmUsers, currentUserId, isAdmin }: L
 // ─── CRM Page ─────────────────────────────────────────────────────────────────
 
 export default function CrmPage() {
-  const { leads } = useCrmStore();
-  const { user, firm } = useAuthStore();
-  const { users } = useFirmStore();
+  const leads = useCrmStore((s) => s.leads);
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const users = useFirmStore((s) => s.users);
 
-  const [loading, setLoading] = useState(true);
+  const [loading] = useState(false); // fake 1.2s skeleton removed (perf audit F-01)
   const [showAddForm, setShowAddForm] = useState(false);
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
-
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
 
   const canAddLead = user?.role === "admin" || user?.role === "team_lead";
   const isAdmin = user?.role === "admin";

@@ -1,29 +1,33 @@
 /* ============================================================================
-   ARCH OS — Staff Module Design System (Authoritative Source of Truth)
-   Based on DESIGN-SYSTEM.md & arch-os-staff-module.html
+   ARCH OS — Staff Module Obsidian Design System
+   Authoritative Reference: arch-os-design-system.md
    ========================================================================== */
 
 :root {
-  --staff-bg: #0E1116;
-  --staff-surface: #151A21;
-  --staff-border: #232A34;
-  --staff-text: #E6E9EE;
-  --staff-text-muted: #9AA4B2;
-  --staff-accent: #E8A33D;
-  --staff-success: #3DD68C;
-  --staff-warning: #F2B544;
-  --staff-danger: #F0626B;
-  --staff-info: #5B9DFF;
-  --staff-meeting: #B58CFF;
-  --staff-neutral: #6B7686;
+  --staff-bg: #080808;
+  --staff-surface: #141414;
+  --staff-surface-elevated: #1A1A1A;
+  --staff-border: #2B2B2B;
+  --staff-text: #F5F2EB;
+  --staff-text-secondary: #CFCAC4;
+  --staff-text-muted: #8C877D;
+  --staff-accent: #6FDC95;
+  --staff-accent-hover: #85E3A5;
+  --staff-accent-muted: rgba(111, 220, 149, 0.12);
+  --staff-success: #9FE8B5;
+  --staff-warning: #FFC38A;
+  --staff-danger: #FF9A8F;
+  --staff-info: #7DD3FC;
+  --staff-meeting: #C084FC;
+  --staff-neutral: #8C877D;
 }
 
 .staff-root {
-  font-family: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans, 'Poppins', system-ui, -apple-system, sans-serif);
   background: var(--staff-bg);
   color: var(--staff-text);
   min-height: 100%;
-  padding: 28px 40px;
+  padding: 32px 36px;
   box-sizing: border-box;
   font-size: 14px;
 }
@@ -35,11 +39,21 @@
 .staff-card {
   background: var(--staff-surface);
   border: 1px solid var(--staff-border);
-  border-radius: 10px;
+  border-radius: 14px;
+}
+
+.staff-tile {
+  background: linear-gradient(160deg, #4A4743, #34322F);
+  border-radius: 12px;
+  padding: 16px 20px;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
 .staff-mono {
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  font-variant-numeric: tabular-nums;
 }
 
 .staff-muted {
@@ -57,7 +71,8 @@
 
 .staff-label-caps {
   font-size: 11px;
-  letter-spacing: .08em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--staff-text-muted);
 }
@@ -66,29 +81,31 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
+  padding: 4px 14px;
   border-radius: 99px;
   font-size: 12px;
   font-weight: 500;
   border: 1px solid;
   white-space: nowrap;
+  min-height: 36px;
+  transition: all 0.15s ease;
 }
 
 .staff-avatar {
   border-radius: 50%;
-  background: var(--staff-border);
+  background: #2B2B2B;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 600;
   flex: none;
-  color: #fff;
+  color: #F5F2EB;
 }
 
 .staff-bar-track {
   height: 6px;
   border-radius: 3px;
-  background: var(--staff-border);
+  background: #242424;
   overflow: hidden;
   flex: 1;
 }
@@ -101,7 +118,7 @@
 
 .staff-table-row {
   display: grid;
-  grid-template-columns: 260px 130px 1fr 220px 90px;
+  grid-template-columns: 260px 140px 1fr 200px 90px;
   gap: 16px;
   align-items: center;
   padding: 14px 20px;
@@ -110,16 +127,21 @@
 }
 
 .staff-table-row:hover {
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .staff-tab-item {
-  padding: 12px 4px;
+  padding: 10px 16px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
   color: var(--staff-text-muted);
   font-weight: 500;
+  font-size: 14px;
   cursor: pointer;
   transition: all 0.15s ease;
   user-select: none;
+  border-bottom: 2px solid transparent;
 }
 
 .staff-tab-item:hover {
@@ -127,20 +149,21 @@
 }
 
 .staff-tab-item.staff-tab-active {
-  color: var(--staff-text);
+  color: var(--staff-accent);
   border-bottom: 2px solid var(--staff-accent);
 }
 
 .staff-cal-cell {
   height: 74px;
   border: 1px solid var(--staff-border);
-  border-radius: 6px;
-  padding: 6px;
+  border-radius: 8px;
+  padding: 8px;
   font-size: 11px;
   color: var(--staff-text-muted);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
+  background: #0F0F0F;
   overflow: hidden;
 }
 
@@ -153,87 +176,121 @@
 .staff-cal-cell.staff-cal-today {
   border-color: var(--staff-accent);
   color: var(--staff-accent);
+  background: rgba(111, 220, 149, 0.05);
+}
+
+.staff-cal-cell:hover {
+  border-color: #7DD3FC;
+  background: rgba(125, 211, 252, 0.05);
+}
+
+.staff-cal-cell.staff-cal-selected {
+  border-color: #7DD3FC;
+  background: rgba(125, 211, 252, 0.14);
+  color: #7DD3FC;
+  box-shadow: 0 0 0 1px #7DD3FC inset;
 }
 
 .staff-log-item {
   display: flex;
   gap: 12px;
-  padding: 10px 0;
+  padding: 12px 0;
   border-top: 1px solid var(--staff-border);
   font-size: 13px;
 }
 
 .staff-log-item b {
   font-weight: 500;
+  color: var(--staff-text);
 }
 
 .staff-input {
   width: 100%;
-  background: var(--staff-bg);
+  background: #0D0D0D;
   color: var(--staff-text);
   border: 1px solid var(--staff-border);
   border-radius: 8px;
-  padding: 10px 12px;
+  padding: 10px 14px;
+  min-height: 40px;
   font-family: inherit;
   font-size: 14px;
   outline: none;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .staff-input:focus {
   border-color: var(--staff-accent);
+  box-shadow: 0 0 0 1px var(--staff-accent);
 }
 
 .staff-label {
   display: block;
   font-size: 12px;
-  color: var(--staff-text-muted);
+  font-weight: 500;
+  color: var(--staff-text-secondary);
   margin: 12px 0 6px;
 }
 
 .staff-btn-primary {
   background: var(--staff-accent);
-  color: #1A1204;
+  color: #080808;
   border: 0;
-  border-radius: 8px;
-  padding: 10px 16px;
+  border-radius: 99px;
+  padding: 10px 20px;
+  min-height: 44px;
   font-weight: 600;
   font-family: inherit;
   font-size: 14px;
   cursor: pointer;
-  transition: opacity 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: all 0.15s ease;
 }
 
 .staff-btn-primary:hover {
-  opacity: 0.9;
+  background: var(--staff-accent-hover);
+}
+
+.staff-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .staff-btn-secondary {
-  background: var(--staff-surface);
-  color: var(--staff-text);
+  background: transparent;
+  color: var(--staff-text-secondary);
   border: 1px solid var(--staff-border);
-  border-radius: 8px;
-  padding: 10px 16px;
+  border-radius: 99px;
+  padding: 10px 18px;
+  min-height: 44px;
   font-weight: 500;
   font-family: inherit;
   font-size: 14px;
   cursor: pointer;
-  transition: background 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: all 0.15s ease;
 }
 
 .staff-btn-secondary:hover {
   background: rgba(255, 255, 255, 0.05);
+  color: var(--staff-text);
+  border-color: #3D3D3D;
 }
 
 /* Responsive queries */
 @media (max-width: 1024px) {
   .staff-root {
-    padding: 20px;
+    padding: 24px;
   }
   .staff-table-row {
-    grid-template-columns: 200px 110px 1fr 160px 80px;
-    gap: 10px;
-    padding: 12px 14px;
+    grid-template-columns: 200px 120px 1fr 160px 80px;
+    gap: 12px;
+    padding: 12px 16px;
   }
 }
 
@@ -248,3 +305,52 @@
     gap: 8px;
   }
 }
+
+/* Staff Attendance Scrollable Table */
+.staff-attendance-scroll {
+  max-height: 480px;
+  overflow-y: auto;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+.staff-attendance-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.staff-attendance-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.staff-attendance-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+}
+
+.staff-attendance-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.32);
+}
+
+.staff-attendance-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--staff-surface-elevated, #1A1A1A);
+  border-bottom: 1px solid var(--staff-border, #2B2B2B);
+}
+
+@media (max-width: 768px) {
+  .staff-attendance-scroll {
+    max-height: 380px;
+  }
+}
+
+@media (max-width: 480px) {
+  .staff-attendance-scroll {
+    max-height: 320px;
+  }
+}
+

@@ -1,10 +1,12 @@
 /**
  * Avatar — initials fallback, deterministic color from name hash.
- * Sizes: sm=24px, md=32px, lg=40px. Tooltip on hover.
+ * Sizes: sm=24px, md=32px, lg=40px, xl=48px. Tooltip on hover.
  */
 "use client";
 
-interface AvatarProps {
+import React from "react";
+
+export interface AvatarProps {
   name: string;
   /** Explicit override color (hex). Falls back to hash-derived color. */
   color?: string;
@@ -26,7 +28,7 @@ const PALETTE = [
 ];
 
 /** Deterministic color from a name string (same name → same color). */
-function hashColor(name: string): string {
+export function hashColor(name: string): string {
   let hash = 0;
   for (let i = 0; i < name.length; i++) {
     hash = name.charCodeAt(i) + ((hash << 5) - hash);
@@ -35,12 +37,17 @@ function hashColor(name: string): string {
 }
 
 /** Extract initials from a name (up to 2 chars). */
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
+export function getInitials(name: string): string {
+  if (!name || typeof name !== "string") return "";
+  const cleaned = name.trim();
+  if (!cleaned) return "";
+  const parts = cleaned.split(/\s+/).filter(Boolean);
   if (parts.length >= 2) {
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    const firstChar = parts[0][0] || "";
+    const lastChar = parts[parts.length - 1][0] || "";
+    return (firstChar + lastChar).toUpperCase();
   }
-  return name.slice(0, 2).toUpperCase();
+  return cleaned.slice(0, 2).toUpperCase();
 }
 
 const SIZE_PX: Record<string, number> = {
@@ -70,6 +77,9 @@ export function Avatar({
   const fs = FONT_SIZE[size] ?? "12px";
   const bg = color ?? hashColor(name);
   const label = initials ?? getInitials(name);
+  const isHex6 = typeof bg === "string" && /^#[0-9A-Fa-f]{6}$/.test(bg);
+  const bgFill = isHex6 ? `${bg}22` : "rgba(255, 255, 255, 0.08)";
+  const bgBorder = isHex6 ? `${bg}44` : "rgba(255, 255, 255, 0.15)";
 
   return (
     <span
@@ -83,8 +93,8 @@ export function Avatar({
         width: px,
         height: px,
         borderRadius: "var(--radius-sm)",
-        background: `${bg}22`,  // 13% opacity fill
-        border: `1px solid ${bg}44`,
+        background: bgFill, // 13% opacity fill
+        border: `1px solid ${bgBorder}`,
         color: bg,
         fontSize: fs,
         fontWeight: 600,
@@ -101,32 +111,56 @@ export function Avatar({
   );
 }
 
+export interface AvatarItem {
+  id?: string;
+  name: string;
+  color?: string;
+  initials?: string;
+}
+
 /** Stacked avatar group — shows up to `max` avatars then a +N overflow badge. */
-interface AvatarGroupProps {
-  names: string[];
+export interface AvatarGroupProps {
+  names?: string[];
   colors?: string[];
+  items?: AvatarItem[];
   size?: "sm" | "md" | "lg";
   max?: number;
 }
 
-export function AvatarGroup({ names, colors = [], size = "sm", max = 4 }: AvatarGroupProps) {
-  const visible = names.slice(0, max);
-  const overflow = names.length - max;
+export function AvatarGroup({ names, colors = [], items, size = "sm", max = 4 }: AvatarGroupProps) {
+  const memberList: AvatarItem[] = items && items.length > 0
+    ? items.filter((item) => item && typeof item.name === "string" && item.name.trim().length > 0)
+    : (names || [])
+        .filter((name) => name && typeof name === "string" && name.trim().length > 0)
+        .map((name, i) => ({
+          name,
+          color: colors[i],
+        }));
+
+  const visible = memberList.slice(0, max);
+  const overflow = memberList.length - max;
+
+  if (memberList.length === 0) {
+    return null;
+  }
 
   return (
     <span style={{ display: "inline-flex", alignItems: "center" }}>
-      {visible.map((name, i) => (
+      {visible.map((item, i) => (
         <Avatar
-          key={name + i}
-          name={name}
-          color={colors[i]}
+          key={(item.id || item.name) + i}
+          name={item.name}
+          color={item.color}
+          initials={item.initials}
           size={size}
+          tooltip={true}
           style={{ marginLeft: i > 0 ? -6 : 0, zIndex: visible.length - i }}
         />
       ))}
       {overflow > 0 && (
         <span
           title={`${overflow} more`}
+          aria-label={`${overflow} more team members`}
           style={{
             display: "inline-flex",
             alignItems: "center",

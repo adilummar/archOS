@@ -1,4 +1,4 @@
-import { createProject } from './src/services/project.service';
+import { instantiateProjectFromTemplate as createProject } from './src/services/project.service'; // blank createProject was removed: all projects come from a template
 import { assignActiveTask, getTeamLeadActiveTasks } from './src/services/task.service';
 import { stopCounting } from './src/services/attendance.service';
 import { PrismaClient } from '@prisma/client';
@@ -23,7 +23,7 @@ async function runTests() {
 
   // 1. Staff cannot create project
   try {
-    await createProject({ role: 'staff', firmId: '1', userId: '1' } as any, { firmId: '1', name: 'Test' } as any);
+    await createProject({ role: 'staff', firmId: '1', userId: '1' } as any, { firmId: '1', templateId: 'x', name: 'Test' } as any);
     assert(false, 'Staff should not be able to create project');
   } catch (e: any) {
     assert(e.message.includes('Unauthorized'), 'Staff cannot create project -> 403');
@@ -31,7 +31,7 @@ async function runTests() {
 
   // 2. Team Lead cannot create project
   try {
-    await createProject({ role: 'team_lead', firmId: '1', userId: '1' } as any, { firmId: '1', name: 'Test' } as any);
+    await createProject({ role: 'team_lead', firmId: '1', userId: '1' } as any, { firmId: '1', templateId: 'x', name: 'Test' } as any);
     assert(false, 'Team Lead should not be able to create project');
   } catch (e: any) {
     assert(e.message.includes('Unauthorized'), 'Team Lead cannot create project -> 403');
@@ -40,7 +40,7 @@ async function runTests() {
   // 3. Admin can create project -> success
   // Note: we'd need a real DB context to test this fully, but we know the role check passes if it reaches DB error instead of Auth error.
   try {
-    await createProject({ role: 'admin', firmId: 'test_firm', userId: '1' } as any, { firmId: 'test_firm', name: 'Test' } as any);
+    await createProject({ role: 'admin', firmId: 'test_firm', userId: '1' } as any, { firmId: 'test_firm', templateId: 'x', name: 'Test' } as any);
   } catch (e: any) {
     assert(!e.message.includes('Unauthorized'), 'Admin can create project -> auth check passes');
   }

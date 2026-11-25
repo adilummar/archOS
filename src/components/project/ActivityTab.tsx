@@ -4,7 +4,7 @@
  * Chronological activity log for this project from activity store.
  */
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { format, parseISO, formatDistanceToNow } from "date-fns";
 import { Activity } from "lucide-react";
 import { useActivityStore } from "../../lib/store/activity.store";
@@ -29,13 +29,8 @@ const ENTITY_LABELS: Record<string, string> = {
 };
 
 export function ActivityTab({ project }: { project: Project }) {
-  const { logs } = useActivityStore();
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
+  const logs = useActivityStore((s) => s.logs);
+  const [loading] = useState(false); // fake 1.2s skeleton removed (perf audit F-01)
 
   const projectLogs = logs
     .filter((l) => l.projectId === project.id)

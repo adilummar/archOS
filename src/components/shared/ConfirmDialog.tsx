@@ -146,7 +146,7 @@ export function ConfirmDialog({
               border: "none",
               fontSize: "12px",
               fontWeight: 500,
-              minHeight: "38px",
+              minHeight: "44px",
               cursor: "pointer",
               transition: "opacity 0.15s ease",
             }}
@@ -165,7 +165,7 @@ export function ConfirmDialog({
               border: "none",
               fontSize: "12px",
               fontWeight: 500,
-              minHeight: "38px",
+              minHeight: "44px",
               cursor: "pointer",
               transition: "opacity 0.15s ease",
             }}

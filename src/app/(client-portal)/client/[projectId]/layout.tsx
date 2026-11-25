@@ -13,8 +13,9 @@ export default function ClientPortalLayout({
 }) {
   const router = useRouter();
   const params = useParams<{ projectId: string }>();
-  const { isPortal, portalSession } = useAuthStore();
-  const { projects } = useProjectStore();
+  const isPortal = useAuthStore((s) => s.isPortal);
+  const portalSession = useAuthStore((s) => s.portalSession);
+  const projects = useProjectStore((s) => s.projects);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {

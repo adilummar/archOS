@@ -58,20 +58,20 @@ function useTickingTimer(startTime: string | null): string {
 
 export default function TimePage() {
   const params = useParams<{ firmSlug: string }>();
-  const { timeLogs, activeSessions, startClock, stopClock, deleteTimeLog } = useTimeStore();
-  const { projects } = useProjectStore();
-  const { user, firm } = useAuthStore();
-  const { users } = useFirmStore();
+  const timeLogs = useTimeStore((s) => s.timeLogs);
+  const activeSessions = useTimeStore((s) => s.activeSessions);
+  const startClock = useTimeStore((s) => s.startClock);
+  const stopClock = useTimeStore((s) => s.stopClock);
+  const deleteTimeLog = useTimeStore((s) => s.deleteTimeLog);
+  const projects = useProjectStore((s) => s.projects);
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const users = useFirmStore((s) => s.users);
 
-  const [loading, setLoading] = useState(true);
+  const [loading] = useState(false); // fake 1.2s skeleton removed (perf audit F-01)
   const [teamView, setTeamView] = useState(false);
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [selectedPhase, setSelectedPhase] = useState("Design");
-
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
 
   const mySession = user ? activeSessions.find((s) => s.userId === user.id) : null;
   const elapsed = useTickingTimer(mySession?.startTime ?? null);

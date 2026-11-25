@@ -79,7 +79,7 @@ export default function NewFirmPage() {
             <div className="flex flex-col gap-1 col-span-2">
               <label className="text-xs text-muted font-medium">Subscription Plan *</label>
               <select name="planType" required className="p-2 border border-border rounded bg-canvas text-primary">
-                <option value="starter">Starter (PM, Tasks, Staff, Attendance)</option>
+                <option value="starter">Starter (PM, Tasks, Team, Attendance)</option>
                 <option value="professional">Professional (All MVP features)</option>
                 <option value="enterprise">Enterprise (All MVP features)</option>
               </select>

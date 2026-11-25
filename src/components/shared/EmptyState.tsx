@@ -69,17 +69,19 @@ export function EmptyState({ icon: Icon, title, description, action }: EmptyStat
       {action && (
         <button
           onClick={action.onClick}
+          className="b"
           style={{
-            marginTop: 4,
-            padding: "7px 16px",
-            borderRadius: "var(--radius-md)",
+            marginTop: 8,
+            padding: "0 22px",
+            minHeight: 44,
+            borderRadius: "var(--radius-pill, 99px)",
             background: "var(--color-accent)",
-            color: "var(--color-text-inverse)",
+            color: "#FFFFFF",
             border: "none",
             fontSize: "var(--text-sm)",
             fontWeight: 500,
             cursor: "pointer",
-            transition: "background var(--duration-fast)",
+            transition: "opacity var(--duration-fast), background var(--duration-fast)",
           }}
           onMouseEnter={(e) => (e.currentTarget.style.background = "var(--color-accent-hover)")}
           onMouseLeave={(e) => (e.currentTarget.style.background = "var(--color-accent)")}

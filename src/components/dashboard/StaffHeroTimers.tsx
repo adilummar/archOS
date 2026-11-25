@@ -1,0 +1,205 @@
+"use client";
+
+/**
+ * StaffHeroTimers: compact workday + active-task timers for the Staff dashboard hero.
+ *
+ * Sources of truth (nothing is computed from the browser clock alone, nothing is duplicated):
+ *  - Workday: GET /api/v1/staff-workspace -> workday (server attendance data). Elapsed = server accumulatedWorkSeconds,
+ *    advanced locally only for display between refetches (re-anchored on every server response, 15 s polling + refresh).
+ *  - Active task: the same response -> activeTaskSession.elapsedSeconds, derived server-side from TaskWorkSession.startedAt.
+ *    The task timer is never derived from workday time.
+ *  - Actions reuse the existing endpoints through useStaffWorkspaceMutations (check-in never starts a task; break closes the
+ *    task session and ending it never resumes; start is always an explicit choice of one eligible task).
+ */
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { LogIn, LogOut, Coffee, Play, Pause, AlertTriangle } from "lucide-react";
+import { useStaffWorkspace, useStaffWorkspaceMutations } from "@/hooks/useStaffWorkspace";
+
+function fmt(total: number): string {
+  const t = Math.max(0, Math.floor(total));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = t % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function fmtClock(iso: string | null): string {
+  return iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "-";
+}
+
+/** Seconds that passed on this device since the server value was received (display-only drift between refetches). */
+function useSinceFetch(active: boolean, anchor: number): number {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const id = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [active]);
+  return active ? Math.max(0, (Date.now() - anchor) / 1000) : 0;
+}
+
+const baseCard: React.CSSProperties = {
+  flex: "1 1 260px",
+  minWidth: 0,
+  background: "rgba(0, 0, 0, 0.22)",
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  borderRadius: 12,
+  padding: "14px 16px",
+  display: "flex",
+  flexDirection: "column",
+  gap: 10,
+  color: "#FFFFFF",
+};
+const label: React.CSSProperties = { fontSize: 11, letterSpacing: "0.06em", textTransform: "uppercase", color: "rgba(255,255,255,0.7)" };
+const baseTimerStyle: React.CSSProperties = { fontFamily: "var(--font-sans)", fontSize: 32, fontWeight: 500, lineHeight: 1.1, fontVariantNumeric: "tabular-nums" };
+const btn = (primary: boolean): React.CSSProperties => ({
+  display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 8, fontSize: 13, fontWeight: 500,
+  cursor: "pointer", border: primary ? "0" : "1px solid rgba(255,255,255,0.25)", background: primary ? "#FFFFFF" : "transparent",
+  color: primary ? "#0B0B0B" : "#FFFFFF", minHeight: 40,
+});
+
+const STATUS_LABEL: Record<string, string> = {
+  not_checked_in: "Not Checked In",
+  working: "Working",
+  on_break: "On Break",
+  interim_away: "Away (interim departure)",
+  checked_out: "Checked Out",
+};
+const STATUS_COLOR: Record<string, string> = {
+  not_checked_in: "#CFCAC4", working: "#6FDC95", on_break: "#FFA64D", interim_away: "#5B9EFF", checked_out: "#CFCAC4",
+};
+
+export function StaffHeroTimers({ firmSlug, compact = false }: { firmSlug: string; compact?: boolean }) {
+  // compact = stacked layout used inside the dashboard Quick Actions tile (staff).
+  const card: React.CSSProperties = compact ? { ...baseCard, flex: "0 0 auto", padding: "10px 12px", gap: 6 } : baseCard;
+  const timerStyle: React.CSSProperties = compact ? { ...baseTimerStyle, fontSize: 26 } : baseTimerStyle;
+  const { data, isError, dataUpdatedAt } = useStaffWorkspace();
+  const m = useStaffWorkspaceMutations();
+  const [pick, setPick] = useState("");
+
+  const workday = data?.workday;
+  const active = data?.activeTaskSession ?? null;
+  const dayTicking = workday?.status === "working";
+  const taskTicking = !!active && !active.isStale;
+  const dayDrift = useSinceFetch(dayTicking, dataUpdatedAt);
+  const taskDrift = useSinceFetch(taskTicking, dataUpdatedAt);
+
+  if (isError) {
+    return <div style={{ ...card, flex: "1 1 100%" }}>Timers are unavailable right now. Refresh the page to try again.</div>;
+  }
+  if (!data || !workday) {
+    return <div style={{ ...card, flex: "1 1 100%", minHeight: 96 }} aria-busy="true">Loading your workday...</div>;
+  }
+
+  const sessionId = workday.attendanceSessionId;
+  const eligible = data.assignedTasks.filter((t) => t.isEligibleToStart && !t.isCurrentlyActive);
+  const status = workday.status;
+  // A task is never started during a break or after checkout (ending a break must not resume work; start is explicit afterwards).
+  const startBlocked = status === "on_break" || status === "checked_out";
+
+  return (
+    <section aria-label="Workday and task timers" style={compact ? { display: "flex", flexDirection: "column", gap: 8 } : { display: "flex", flexWrap: "wrap", gap: 12, marginTop: 4, maxWidth: 820 }}>
+      {/* Workday timer */}
+      <div style={card}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <span style={label}>Workday</span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 500, color: STATUS_COLOR[status] }}>
+            <span style={{ width: 8, height: 8, borderRadius: "50%", background: STATUS_COLOR[status] }} />
+            {STATUS_LABEL[status] ?? status}
+          </span>
+        </div>
+        {status === "not_checked_in" ? (
+          <>
+            <div style={{ ...timerStyle, color: "rgba(255,255,255,0.55)" }}>00:00:00</div>
+            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.75)" }}>Checking in starts your workday only. Tasks are started separately.</div>
+            <div><button type="button" style={btn(true)} disabled={m.isCheckingIn} onClick={() => m.checkIn()}><LogIn size={15} /> Check In</button></div>
+          </>
+        ) : status === "checked_out" ? (
+          <>
+            <div style={timerStyle}>{fmt(workday.accumulatedWorkSeconds)}</div>
+            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.75)" }}>
+              Workday complete. In {fmtClock(workday.checkInTime)} · Out {fmtClock(workday.checkOutTime)} · Breaks {fmt(workday.accumulatedBreakSeconds)}
+            </div>
+          </>
+        ) : (
+          <>
+            <div style={timerStyle}>{fmt(workday.accumulatedWorkSeconds + dayDrift)}</div>
+            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.75)" }}>
+              Checked in at {fmtClock(workday.checkInTime)}{status === "on_break" ? " · timer paused during break" : ""}
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {status === "working" && (
+                <>
+                  <button type="button" style={btn(true)} disabled={!sessionId || m.isStartingBreak} onClick={() => sessionId && m.startBreak(sessionId)}><Coffee size={15} /> Start Break</button>
+                  <button
+                    type="button" style={btn(false)} disabled={!sessionId || m.isCheckingOut}
+                    onClick={() => {
+                      if (sessionId && window.confirm("Check out for the day? Any running task timer will be stopped.")) m.checkOut(sessionId);
+                    }}
+                  ><LogOut size={15} /> Check Out</button>
+                </>
+              )}
+              {status === "on_break" && (
+                <button type="button" style={btn(true)} disabled={!sessionId || m.isEndingBreak} onClick={() => sessionId && m.endBreak(sessionId)}><Play size={15} /> End Break</button>
+              )}
+              {status === "interim_away" && (
+                <button type="button" style={btn(true)} disabled={m.isCheckingIn} onClick={() => m.checkIn()}><LogIn size={15} /> Check In</button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Active task timer (TaskWorkSession, independent of the workday timer). Hidden in the compact dashboard tile: workday timer only. */}
+      {!compact && <div style={card}>
+        <span style={label}>Active task</span>
+        {active && active.isStale ? (
+          <>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, fontWeight: 500, color: "#FFA64D" }}><AlertTriangle size={16} /> Open session needs review</div>
+            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.75)" }}>A session from an earlier day was left open. It is not a running timer.</div>
+            <div><Link href={`/${firmSlug}/workspace`} style={{ ...btn(true), textDecoration: "none" }}>Open workspace</Link></div>
+          </>
+        ) : active ? (
+          <>
+            <div style={timerStyle}>{fmt(active.elapsedSeconds + taskDrift)}</div>
+            <div style={{ fontSize: 13, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={active.taskTitle}>
+              {active.isClientRevision ? "Client revision · " : ""}{active.taskTitle}
+            </div>
+            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.75)" }}>{active.projectName}</div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {!active.isClientRevision && (
+                <button type="button" style={btn(true)} disabled={m.isPausingTask} onClick={() => m.pauseTask(active.taskId)}><Pause size={15} /> Pause Task</button>
+              )}
+              <Link href={`/${firmSlug}/workspace`} style={{ ...btn(false), textDecoration: "none" }}>Switch / submit in workspace</Link>
+            </div>
+          </>
+        ) : (
+          <>
+            <div style={{ ...timerStyle, color: "rgba(255,255,255,0.55)" }}>No active task</div>
+            {eligible.length > 0 ? (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <select
+                  aria-label="Choose a task to start" value={pick} disabled={startBlocked} onChange={(e) => setPick(e.target.value)}
+                  style={{ flex: "1 1 160px", minWidth: 0, minHeight: 40, borderRadius: 8, padding: "0 10px", background: "rgba(0,0,0,0.35)", color: "#FFFFFF", border: "1px solid rgba(255,255,255,0.25)" }}
+                >
+                  <option value="">Choose a task...</option>
+                  {eligible.map((t) => (<option key={t.id} value={t.id}>{t.title}</option>))}
+                </select>
+                {startBlocked && (
+                  <span style={{ flex: "1 1 100%", fontSize: 12, color: "rgba(255,255,255,0.75)" }}>
+                    {status === "on_break" ? "End your break, then choose a task to start." : "Your workday is complete."}
+                  </span>
+                )}
+                <button type="button" style={{ ...btn(true), opacity: pick && !startBlocked ? 1 : 0.5 }} disabled={!pick || startBlocked || m.isStartingTask} onClick={() => { if (pick) { m.startTask(pick); setPick(""); } }}><Play size={15} /> Start Task</button>
+              </div>
+            ) : (
+              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.75)" }}>No eligible task is assigned to you right now.</div>
+            )}
+          </>
+        )}
+      </div>}
+    </section>
+  );
+}

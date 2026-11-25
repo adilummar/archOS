@@ -13,8 +13,10 @@ import { differenceInDays, parseISO } from "date-fns";
 export default function ClientOverviewPage() {
   const params = useParams<{ projectId: string }>();
   const projectId = params?.projectId;
-  const { projects, approveStageApproval, requestStageRevision } = useProjectStore();
-  const { firms } = useFirmStore();
+  const projects = useProjectStore((s) => s.projects);
+  const approveStageApproval = useProjectStore((s) => s.approveStageApproval);
+  const requestStageRevision = useProjectStore((s) => s.requestStageRevision);
+  const firms = useFirmStore((s) => s.firms);
   
   const project = projects.find((p) => p.id === projectId);
   const firm = firms.find((f) => f.id === project?.firmId);

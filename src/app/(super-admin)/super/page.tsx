@@ -7,8 +7,9 @@ import { format } from "date-fns";
 import { useRouter } from "next/navigation";
 
 export default function SuperAdminPage() {
-  const { firms, users } = useFirmStore();
-  const { projects } = useProjectStore();
+  const firms = useFirmStore((s) => s.firms);
+  const users = useFirmStore((s) => s.users);
+  const projects = useProjectStore((s) => s.projects);
   const router = useRouter();
 
   const handleLogout = () => {
@@ -80,7 +81,7 @@ export default function SuperAdminPage() {
           <div style={{ flex: 1, background: "var(--color-bg-card)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-lg)", padding: 24 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 12, color: "var(--color-text-secondary)", marginBottom: 12 }}>
               <Users size={20} />
-              <h3 style={{ margin: 0, fontSize: "var(--text-sm)", fontWeight: 500 }}>Total Active Staff</h3>
+              <h3 style={{ margin: 0, fontSize: "var(--text-sm)", fontWeight: 500 }}>Total Active Team</h3>
             </div>
             <div style={{ fontSize: "var(--text-3xl)", fontWeight: 700, color: "var(--color-text-primary)" }}>
               {users.filter(u => u.status === 'active').length}
@@ -111,7 +112,7 @@ export default function SuperAdminPage() {
               <tr style={{ background: "var(--color-bg-canvas)" }}>
                 <th style={{ padding: "16px 24px", fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-muted)", textTransform: "uppercase" }}>Firm Name</th>
                 <th style={{ padding: "16px 24px", fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-muted)", textTransform: "uppercase" }}>Plan</th>
-                <th style={{ padding: "16px 24px", fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-muted)", textTransform: "uppercase", textAlign: "right" }}>Staff Count</th>
+                <th style={{ padding: "16px 24px", fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-muted)", textTransform: "uppercase", textAlign: "right" }}>Team Count</th>
                 <th style={{ padding: "16px 24px", fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-muted)", textTransform: "uppercase", textAlign: "right" }}>Projects</th>
                 <th style={{ padding: "16px 24px", fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-muted)", textTransform: "uppercase" }}>Created Date</th>
               </tr>

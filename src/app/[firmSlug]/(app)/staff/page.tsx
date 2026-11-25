@@ -1,33 +1,44 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useAuthStore } from "@/lib/store/auth.store";
-import { useStaff, useAddStaff } from "@/hooks/useStaff";
-import { useProjects } from "@/hooks/useProjects";
+import { useStaff, useAddStaff, useUpdateStaff } from "@/hooks/useStaff";
+import { useProjects, useStaffWorkTime, formatWorkSeconds } from "@/hooks/useProjects";
 import { useTasks } from "@/hooks/useTasks";
 import { format } from "date-fns";
 import { toast } from "@/lib/store/toast.store";
 import { getTimeInTimezone, isCheckInLate } from "@/lib/timezone";
-import { X, Eye, EyeOff } from "lucide-react";
+import { isTaskCompleted } from "@/lib/task-utils";
+import { X, Eye, EyeOff, Search, Download, UserPlus, RotateCcw } from "lucide-react";
 
 export default function StaffPage() {
   const params = useParams<{ firmSlug: string }>();
   const router = useRouter();
-  const { user, firm } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
   const firmId = firm?.id || "";
 
   // Queries
   const { data: staffList = [], isLoading: staffLoading } = useStaff(firmId);
   const { data: projects = [] } = useProjects(firmId);
   const { data: tasks = [] } = useTasks(firmId);
+  // Tracked work time per team member and project (Admin / Accounts / Team Lead only; Staff have no Team section).
+  const { data: workTimeData } = useStaffWorkTime(firmId, !!user && user.role !== "staff");
+  const workTimeByUser = workTimeData?.users ?? {};
+
+  // Team members do not have a Team section: send them back to their dashboard.
+  useEffect(() => {
+    if (user?.role === "staff") router.replace(`/${params.firmSlug}/dashboard`);
+  }, [user?.role, router, params.firmSlug]);
 
   // Mutations
   const addStaffMut = useAddStaff(firmId);
+  const updateStaffMut = useUpdateStaff(firmId);
 
   // Search & Filter
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "present" | "late" | "absent">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "present" | "late" | "absent" | "inactive">("all");
 
   // Admin Add Staff modal
   const [showAddModal, setShowAddModal] = useState(false);
@@ -53,7 +64,7 @@ export default function StaffPage() {
   const firmTimezone = firmPolicy?.timezone || (firm as any)?.timezone || "Asia/Kolkata";
   const firmOfficeStartTime = firmPolicy?.officeStartTime || (firm as any)?.officeStartTime || "09:15";
 
-  // Derive status, workload, and task info for each staff member
+  // Derive status, workload, and task info for each team member
   const processedStaff = useMemo(() => {
     return staffList.map((s: any) => {
       const session = s.attendanceSessions?.[0];
@@ -65,16 +76,20 @@ export default function StaffPage() {
           ))
       );
 
-      let status: "present" | "late" | "absent" = "absent";
+      let status: "present" | "late" | "absent" | "inactive" = "absent";
       let statusLabel = "Absent";
-      let statusPillColor = "#F0626B";
+      let statusPillColor = "#FF9A8F"; // Obsidian Danger/Absent
       let checkInTimeFormatted = "—";
 
-      if (hasApprovedLeave) {
+      if (s.status !== "active") {
+        status = "inactive";
+        statusLabel = "Inactive";
+        statusPillColor = "#8C877D"; // Obsidian Muted Inactive
+      } else if (hasApprovedLeave) {
         status = "absent";
         const leave = s.todayApprovedLeave || s.leaveRequests?.find((l: any) => l.status === "approved");
         statusLabel = "Absent · Leave";
-        statusPillColor = "#F0626B";
+        statusPillColor = "#FF9A8F";
       } else if (session && session.checkInTime) {
         const timeInfo = getTimeInTimezone(session.checkInTime, firmTimezone);
         checkInTimeFormatted = timeInfo.formatted;
@@ -83,18 +98,21 @@ export default function StaffPage() {
         if (late) {
           status = "late";
           statusLabel = `Late ${timeInfo.formatted}`;
-          statusPillColor = "#F2B544";
+          statusPillColor = "#FFC38A"; // Obsidian Warning/Late
         } else {
           status = "present";
           statusLabel = "Present";
-          statusPillColor = "#3DD68C";
+          statusPillColor = "#9FE8B5"; // Obsidian Good/Present
         }
       }
 
       // Current task and project
       let currentTaskTitle = "—";
       let currentProjectName = "—";
-      if (session && (session.status === "working" || session.status === "on_break")) {
+      if (s.status !== "active") {
+        currentTaskTitle = "—";
+        currentProjectName = "Account inactive";
+      } else if (session && (session.status === "working" || session.status === "on_break")) {
         const t = tasks.find((item: any) => item.id === session.currentTaskId);
         const p = projects.find((item: any) => item.id === session.currentProjectId);
         currentTaskTitle = t?.title || session.currentTaskId || "Active Task";
@@ -113,17 +131,17 @@ export default function StaffPage() {
       }
 
       // Workload this week
-      const openTasksCount = s.assignedTasks?.filter((t: any) => t.status !== "done")?.length ?? 0;
+      const openTasksCount = s.assignedTasks?.filter((t: any) => !isTaskCompleted(t.status) && t.status !== "cancelled")?.length ?? 0;
       let workload = 0;
-      if (status !== "absent") {
+      if (status !== "absent" && status !== "inactive") {
         workload = Math.min(95, Math.max(35, openTasksCount * 22 || 50));
       }
 
-      let workloadColor = "#3DD68C"; // < 70%
+      let workloadColor = "#9FE8B5"; // < 70% Obsidian Good
       if (workload >= 90) {
-        workloadColor = "#F0626B";
+        workloadColor = "#FF9A8F"; // >= 90% Obsidian Danger
       } else if (workload >= 70) {
-        workloadColor = "#F2B544";
+        workloadColor = "#FFC38A"; // 70-89% Obsidian Warning
       }
 
       return {
@@ -146,6 +164,7 @@ export default function StaffPage() {
   const lateCount = processedStaff.filter((s) => s.derivedStatus === "late").length;
   const absentCount = processedStaff.filter((s) => s.derivedStatus === "absent").length;
   const onLeaveCount = processedStaff.filter((s) => s.statusLabel.includes("Leave")).length;
+  const inactiveCount = processedStaff.filter((s) => s.derivedStatus === "inactive").length;
 
   // Filtered rows
   const filteredStaff = useMemo(() => {
@@ -158,6 +177,21 @@ export default function StaffPage() {
       return matchSearch && matchStatus;
     });
   }, [processedStaff, search, statusFilter]);
+
+  // Grouped by Role: ADMIN -> TEAM LEADS -> STAFF
+  const groupedStaff = useMemo(() => {
+    const ROLE_GROUPS = [
+      { key: "admin", label: "ADMIN", match: (role: string) => role === "admin" || role === "super_admin" },
+      { key: "team_leads", label: "TEAM LEADS", match: (role: string) => role === "team_lead" },
+      { key: "staff", label: "TEAM", match: (role: string) => role !== "admin" && role !== "super_admin" && role !== "team_lead" },
+    ];
+
+    return ROLE_GROUPS.map((group) => ({
+      key: group.key,
+      label: group.label,
+      staff: filteredStaff.filter((s) => group.match(s.role || "staff")),
+    })).filter((group) => group.staff.length > 0);
+  }, [filteredStaff]);
 
   const handleAddStaff = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -172,15 +206,24 @@ export default function StaffPage() {
       setShowAddModal(false);
       setAddForm({ name: "", email: "", password: "", role: "staff", designation: "", phone: "" });
     } catch (err: any) {
-      toast(err.message || "Failed to add staff member", "error");
+      toast(err.message || "Failed to add team member", "error");
     } finally {
       setActionLoading(false);
     }
   };
 
+  const handleReactivateStaff = async (staffId: string, name: string) => {
+    try {
+      await updateStaffMut.mutateAsync({ staffId, data: { action: "reactivate" } });
+      toast(`${name} reactivated successfully`, "success");
+    } catch (err: any) {
+      toast(err.message || "Failed to reactivate team member", "error");
+    }
+  };
+
   const handleExportCSV = () => {
     if (filteredStaff.length === 0) {
-      toast("No staff records to export", "warning");
+      toast("No team records to export", "warning");
       return;
     }
     const headers = ["Name", "Email", "Role", "Designation", "Status", "Working On", "Workload", "Check-in"];
@@ -205,258 +248,431 @@ export default function StaffPage() {
     toast("Staff list exported to CSV", "success");
   };
 
+  if (user?.role === "staff") return null;
+
   return (
-    <div className="staff-root">
-      {/* Header */}
-      <div className="staff-flex-row" style={{ justifyContent: "space-between", marginBottom: 20 }}>
-        <div>
-          <div className="staff-label-caps">Arch OS · Team</div>
-          <h1 style={{ margin: "4px 0 0", fontSize: 26, fontWeight: 600 }}>Staff</h1>
+    <div className="staff-root relative min-h-screen bg-[#080808]">
+      {/* Top green radial ambiance glow */}
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-96 opacity-40 z-0"
+        style={{
+          background: "radial-gradient(ellipse 80% 50% at 50% -20%, rgba(111, 220, 149, 0.15), transparent 70%)",
+        }}
+      />
+
+      <div className="relative z-1">
+        {/* Header */}
+        <div className="staff-flex-row" style={{ justifyContent: "space-between", marginBottom: 24 }}>
+          <div>
+            <div className="staff-label-caps" style={{ color: "#8C877D" }}>Arch OS · Team</div>
+            <h1 style={{ margin: "4px 0 0", fontSize: 26, fontWeight: 700, letterSpacing: "-0.03em", color: "#F5F2EB" }}>
+              Team Directory
+            </h1>
+          </div>
+          <div className="staff-flex-row" style={{ gap: 12 }}>
+            <button className="staff-btn-secondary" onClick={handleExportCSV}>
+              <Download size={15} />
+              Export
+            </button>
+            {isAdmin && (
+              <button className="staff-btn-primary" onClick={() => setShowAddModal(true)}>
+                <UserPlus size={15} />
+                + Add staff
+              </button>
+            )}
+          </div>
         </div>
-        <div className="staff-flex-row" style={{ gap: 10 }}>
-          <button className="staff-btn-secondary" onClick={handleExportCSV}>
-            Export
+
+        {/* 4 KPI Charcoal Gradient Tiles */}
+        <div className="staff-grid" style={{ gridTemplateColumns: "repeat(4, 1fr)", gap: 16, marginBottom: 24 }}>
+          {/* Total Staff Tile */}
+          <div className="staff-tile">
+            <div className="staff-label-caps" style={{ color: "#CFCAC4" }}>Total team</div>
+            <div className="staff-flex-row" style={{ gap: 10, marginTop: 8, alignItems: "baseline" }}>
+              <span className="staff-mono" style={{ fontSize: 32, fontWeight: 700, color: "#FFFFFF", lineHeight: 1 }}>
+                {totalCount}
+              </span>
+              <span style={{ fontSize: 12, color: "#CFCAC4" }}>
+                {todayDisplay}
+              </span>
+            </div>
+          </div>
+
+          {/* Present Tile */}
+          <div className="staff-tile">
+            <div className="staff-label-caps" style={{ color: "#CFCAC4" }}>Present</div>
+            <div className="staff-flex-row" style={{ gap: 10, marginTop: 8, alignItems: "baseline" }}>
+              <span className="staff-mono" style={{ fontSize: 32, fontWeight: 700, color: "#9FE8B5", lineHeight: 1 }}>
+                {presentCount}
+              </span>
+              <span style={{ fontSize: 12, color: "#CFCAC4" }}>
+                checked in
+              </span>
+            </div>
+          </div>
+
+          {/* Late Tile */}
+          <div className="staff-tile">
+            <div className="staff-label-caps" style={{ color: "#CFCAC4" }}>Late</div>
+            <div className="staff-flex-row" style={{ gap: 10, marginTop: 8, alignItems: "baseline" }}>
+              <span className="staff-mono" style={{ fontSize: 32, fontWeight: 700, color: "#FFC38A", lineHeight: 1 }}>
+                {lateCount}
+              </span>
+              <span style={{ fontSize: 12, color: "#CFCAC4" }}>
+                after {firmOfficeStartTime}
+              </span>
+            </div>
+          </div>
+
+          {/* Absent Tile */}
+          <div className="staff-tile">
+            <div className="staff-label-caps" style={{ color: "#CFCAC4" }}>Absent</div>
+            <div className="staff-flex-row" style={{ gap: 10, marginTop: 8, alignItems: "baseline" }}>
+              <span className="staff-mono" style={{ fontSize: 32, fontWeight: 700, color: "#FF9A8F", lineHeight: 1 }}>
+                {absentCount}
+              </span>
+              <span style={{ fontSize: 12, color: "#CFCAC4" }}>
+                {onLeaveCount > 0 ? `${onLeaveCount} approved leave` : "no check-in"}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Search, Filter Pills, and Workload Legend */}
+        <div className="staff-flex-row" style={{ gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
+          {/* Search Box */}
+          <div
+            style={{
+              width: 320,
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              background: "#0D0D0D",
+              border: "1px solid #2B2B2B",
+              borderRadius: 8,
+              padding: "0 12px",
+              height: 40,
+            }}
+          >
+            <Search size={15} style={{ color: "#8C877D", flexShrink: 0 }} />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, designation or role..."
+              style={{
+                width: "100%",
+                background: "transparent",
+                border: "none",
+                color: "#F5F2EB",
+                fontSize: 13,
+                outline: "none",
+              }}
+            />
+          </div>
+
+          {/* Filter Pills */}
+          <button
+            onClick={() => setStatusFilter("all")}
+            className="staff-pill"
+            style={{
+              color: statusFilter === "all" ? "#6FDC95" : "#CFCAC4",
+              borderColor: statusFilter === "all" ? "#6FDC95" : "#2B2B2B",
+              background: statusFilter === "all" ? "rgba(111, 220, 149, 0.12)" : "transparent",
+              cursor: "pointer",
+            }}
+          >
+            All {totalCount}
           </button>
-          {isAdmin && (
-            <button className="staff-btn-primary" onClick={() => setShowAddModal(true)}>
-              + Add staff
+
+          <button
+            onClick={() => setStatusFilter("present")}
+            className="staff-pill"
+            style={{
+              color: statusFilter === "present" ? "#9FE8B5" : "#8C877D",
+              borderColor: statusFilter === "present" ? "#9FE8B5" : "#2B2B2B",
+              background: statusFilter === "present" ? "rgba(159, 232, 181, 0.15)" : "transparent",
+              cursor: "pointer",
+            }}
+          >
+            ● Present {presentCount}
+          </button>
+
+          <button
+            onClick={() => setStatusFilter("late")}
+            className="staff-pill"
+            style={{
+              color: statusFilter === "late" ? "#FFC38A" : "#8C877D",
+              borderColor: statusFilter === "late" ? "#FFC38A" : "#2B2B2B",
+              background: statusFilter === "late" ? "rgba(255, 195, 138, 0.15)" : "transparent",
+              cursor: "pointer",
+            }}
+          >
+            ● Late {lateCount}
+          </button>
+
+          <button
+            onClick={() => setStatusFilter("absent")}
+            className="staff-pill"
+            style={{
+              color: statusFilter === "absent" ? "#FF9A8F" : "#8C877D",
+              borderColor: statusFilter === "absent" ? "#FF9A8F" : "#2B2B2B",
+              background: statusFilter === "absent" ? "rgba(255, 154, 143, 0.15)" : "transparent",
+              cursor: "pointer",
+            }}
+          >
+            ● Absent {absentCount}
+          </button>
+
+          {inactiveCount > 0 && (
+            <button
+              onClick={() => setStatusFilter("inactive")}
+              className="staff-pill"
+              style={{
+                color: statusFilter === "inactive" ? "#F5F2EB" : "#8C877D",
+                borderColor: statusFilter === "inactive" ? "#8C877D" : "#2B2B2B",
+                background: statusFilter === "inactive" ? "rgba(140, 135, 125, 0.2)" : "transparent",
+                cursor: "pointer",
+              }}
+            >
+              ● Inactive {inactiveCount}
             </button>
           )}
-        </div>
-      </div>
 
-      {/* 4 KPI Cards */}
-      <div className="staff-grid" style={{ gridTemplateColumns: "repeat(4, 1fr)", gap: 16, marginBottom: 20 }}>
-        <div className="staff-card" style={{ padding: "16px 20px" }}>
-          <div className="staff-label-caps">Total staff</div>
-          <div className="staff-flex-row" style={{ gap: 10, marginTop: 6 }}>
-            <span className="staff-mono" style={{ fontSize: 32, color: "var(--staff-text)" }}>
-              {totalCount}
-            </span>
-            <span className="staff-muted" style={{ fontSize: 12 }}>
-              {todayDisplay}
-            </span>
+          <span style={{ flex: 1 }} />
+
+          {/* Workload Legend */}
+          <div className="staff-flex-row" style={{ gap: 8, fontSize: 12, color: "#8C877D" }}>
+            <span>Workload:</span>
+            <span style={{ color: "#9FE8B5" }}>● &lt;70%</span>
+            <span style={{ color: "#FFC38A" }}>● 70–89%</span>
+            <span style={{ color: "#FF9A8F" }}>● 90%+</span>
           </div>
         </div>
 
-        <div className="staff-card" style={{ padding: "16px 20px" }}>
-          <div className="staff-label-caps">Present</div>
-          <div className="staff-flex-row" style={{ gap: 10, marginTop: 6 }}>
-            <span className="staff-mono" style={{ fontSize: 32, color: "var(--staff-success)" }}>
-              {presentCount}
-            </span>
-            <span className="staff-muted" style={{ fontSize: 12 }}>
-              checked in
-            </span>
-          </div>
-        </div>
-
-        <div className="staff-card" style={{ padding: "16px 20px" }}>
-          <div className="staff-label-caps">Late</div>
-          <div className="staff-flex-row" style={{ gap: 10, marginTop: 6 }}>
-            <span className="staff-mono" style={{ fontSize: 32, color: "var(--staff-warning)" }}>
-              {lateCount}
-            </span>
-            <span className="staff-muted" style={{ fontSize: 12 }}>
-              after {firmOfficeStartTime}
-            </span>
-          </div>
-        </div>
-
-        <div className="staff-card" style={{ padding: "16px 20px" }}>
-          <div className="staff-label-caps">Absent</div>
-          <div className="staff-flex-row" style={{ gap: 10, marginTop: 6 }}>
-            <span className="staff-mono" style={{ fontSize: 32, color: "var(--staff-danger)" }}>
-              {absentCount}
-            </span>
-            <span className="staff-muted" style={{ fontSize: 12 }}>
-              {onLeaveCount > 0 ? `${onLeaveCount} approved leave` : "no check-in"}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Search and Filters with Workload Legend */}
-      <div className="staff-flex-row" style={{ gap: 10, marginBottom: 14, flexWrap: "wrap" }}>
-        <div className="staff-card" style={{ padding: "0 14px", width: 320, display: "flex", alignItems: "center" }}>
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search name or role"
+        {/* Staff Table Card */}
+        <div className="staff-card" style={{ overflow: "hidden" }}>
+          {/* Table Column Headers */}
+          <div
+            className="staff-table-row staff-label-caps"
             style={{
-              width: "100%",
-              background: "transparent",
-              border: "none",
-              color: "var(--staff-text)",
-              fontSize: 14,
-              padding: "10px 0",
-              outline: "none",
+              borderTop: 0,
+              background: "rgba(0, 0, 0, 0.25)",
+              paddingTop: 12,
+              paddingBottom: 12,
+              color: "#8C877D",
             }}
-          />
-        </div>
-
-        <button
-          onClick={() => setStatusFilter("all")}
-          className="staff-pill"
-          style={{
-            color: "var(--staff-text)",
-            borderColor: statusFilter === "all" ? "var(--staff-accent)" : "rgba(230,233,238,0.33)",
-            background: statusFilter === "all" ? "rgba(232,163,61,0.14)" : "rgba(230,233,238,0.08)",
-            cursor: "pointer",
-          }}
-        >
-          All {totalCount}
-        </button>
-
-        <button
-          onClick={() => setStatusFilter("present")}
-          className="staff-pill"
-          style={{
-            color: "var(--staff-success)",
-            borderColor: statusFilter === "present" ? "var(--staff-success)" : "rgba(61,214,140,0.33)",
-            background: statusFilter === "present" ? "rgba(61,214,140,0.2)" : "rgba(61,214,140,0.08)",
-            cursor: "pointer",
-          }}
-        >
-          Present {presentCount}
-        </button>
-
-        <button
-          onClick={() => setStatusFilter("late")}
-          className="staff-pill"
-          style={{
-            color: "var(--staff-warning)",
-            borderColor: statusFilter === "late" ? "var(--staff-warning)" : "rgba(242,181,68,0.33)",
-            background: statusFilter === "late" ? "rgba(242,181,68,0.2)" : "rgba(242,181,68,0.08)",
-            cursor: "pointer",
-          }}
-        >
-          Late {lateCount}
-        </button>
-
-        <button
-          onClick={() => setStatusFilter("absent")}
-          className="staff-pill"
-          style={{
-            color: "var(--staff-danger)",
-            borderColor: statusFilter === "absent" ? "var(--staff-danger)" : "rgba(240,98,107,0.33)",
-            background: statusFilter === "absent" ? "rgba(240,98,107,0.2)" : "rgba(240,98,107,0.08)",
-            cursor: "pointer",
-          }}
-        >
-          Absent {absentCount}
-        </button>
-
-        <span style={{ flex: 1 }} />
-
-        <span className="staff-muted" style={{ fontSize: 12 }}>
-          Workload: <span style={{ color: "var(--staff-success)" }}>●</span> under 70%{" "}
-          <span style={{ color: "var(--staff-warning)" }}>●</span> 70–89%{" "}
-          <span style={{ color: "var(--staff-danger)" }}>●</span> 90%+
-        </span>
-      </div>
-
-      {/* Staff Table Card */}
-      <div className="staff-card">
-        {/* Table Column Headers */}
-        <div className="staff-table-row staff-label-caps" style={{ borderTop: 0, paddingTop: 12, paddingBottom: 12 }}>
-          <div>Staff</div>
-          <div>Status</div>
-          <div>Working on now</div>
-          <div>Workload this week</div>
-          <div style={{ textAlign: "right" }}>Check-in</div>
-        </div>
-
-        {staffLoading ? (
-          <div style={{ padding: 40, textAlign: "center", color: "var(--staff-text-muted)" }}>
-            Loading staff records...
+          >
+            <div>Team Member</div>
+            <div>Status</div>
+            <div>Working on now</div>
+            <div>Workload this week</div>
+            <div style={{ textAlign: "right" }}>Check-in</div>
           </div>
-        ) : filteredStaff.length === 0 ? (
-          <div style={{ padding: 48, textAlign: "center", color: "var(--staff-text-muted)" }}>
-            No staff records found matching your filters.
-          </div>
-        ) : (
-          filteredStaff.map((s) => (
-            <div
-              key={s.id}
-              className="staff-table-row"
-              onClick={() => router.push(`/${params.firmSlug}/staff/${s.id}`)}
-              style={{ cursor: "pointer" }}
-            >
-              {/* Staff Info */}
-              <div className="staff-flex-row" style={{ gap: 12 }}>
-                <div
-                  className="staff-avatar"
-                  style={{
-                    width: 36,
-                    height: 36,
-                    fontSize: 13,
-                    background: s.avatarColor || "var(--staff-border)",
-                  }}
-                >
-                  {s.avatarInitials || s.name.slice(0, 2).toUpperCase()}
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {s.name}
-                  </div>
-                  <div className="staff-muted" style={{ fontSize: 12, textTransform: "capitalize" }}>
-                    {s.designation || s.role.replace("_", " ")}
-                  </div>
-                </div>
-              </div>
 
-              {/* Status Pill */}
-              <div>
-                <span
-                  className="staff-pill"
-                  style={{
-                    color: s.statusPillColor,
-                    borderColor: `${s.statusPillColor}55`,
-                    background: `${s.statusPillColor}14`,
-                  }}
-                >
-                  ● {s.statusLabel}
-                </span>
-              </div>
-
-              {/* Working on now */}
-              <div>
-                <div style={{ fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {s.currentTaskTitle}
-                </div>
-                <div className="staff-muted" style={{ fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {s.currentProjectName}
-                </div>
-              </div>
-
-              {/* Workload this week */}
-              <div className="staff-flex-row" style={{ gap: 10 }}>
-                <div className="staff-bar-track">
-                  <i style={{ width: `${s.workload}%`, background: s.workloadColor }} />
-                </div>
-                <span className="staff-mono" style={{ fontSize: 12, width: 34, textAlign: "right" }}>
-                  {s.workload}%
-                </span>
-              </div>
-
-              {/* Check-in */}
-              <div className="staff-mono staff-muted" style={{ fontSize: 12, textAlign: "right" }}>
-                {s.checkInTimeFormatted}
-              </div>
+          {staffLoading ? (
+            <div style={{ padding: 48, textAlign: "center", color: "#8C877D" }}>
+              Loading staff records...
             </div>
-          ))
-        )}
+          ) : filteredStaff.length === 0 ? (
+            <div style={{ padding: 56, textAlign: "center", color: "#8C877D" }}>
+              No team records found matching your filters.
+            </div>
+          ) : (
+            groupedStaff.map((group, groupIdx) => (
+              <div key={group.key} style={{ marginTop: groupIdx > 0 ? 16 : 4 }}>
+                {/* Subtle horizontal divider between groups */}
+                {groupIdx > 0 && (
+                  <div
+                    style={{
+                      height: 1,
+                      background: "#2B2B2B",
+                      margin: "0 0 12px",
+                    }}
+                  />
+                )}
+
+                {/* Small uppercase group heading */}
+                <div
+                  className="staff-label-caps"
+                  style={{
+                    padding: "4px 20px 8px",
+                    color: "#8C877D",
+                    fontSize: 11,
+                    fontWeight: 600,
+                    letterSpacing: "0.08em",
+                  }}
+                >
+                  {group.label}
+                </div>
+
+                {/* Staff rows for this group */}
+                {group.staff.map((s) => (
+                  <div
+                    key={s.id}
+                    className="staff-table-row"
+                    onClick={() => router.push(`/${params.firmSlug}/staff/${s.id}`)}
+                    style={{ cursor: "pointer" }}
+                  >
+                    {/* Staff Info */}
+                    <div className="staff-flex-row" style={{ gap: 12 }}>
+                      <div
+                        className="staff-avatar"
+                        style={{
+                          width: 38,
+                          height: 38,
+                          fontSize: 13,
+                          background: s.avatarColor || "#242424",
+                          border: "1px solid #333333",
+                        }}
+                      >
+                        {s.avatarInitials || s.name.slice(0, 2).toUpperCase()}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, color: "#F5F2EB", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {s.name}
+                        </div>
+                        <div style={{ fontSize: 12, color: "#8C877D", textTransform: "capitalize" }}>
+                          {s.designation || s.role.replace("_", " ")}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Status Pill */}
+                    <div>
+                      <span
+                        className="staff-pill"
+                        style={{
+                          color: s.statusPillColor,
+                          borderColor: `${s.statusPillColor}44`,
+                          background: `${s.statusPillColor}15`,
+                          fontSize: 11,
+                          fontWeight: 500,
+                        }}
+                      >
+                        ● {s.statusLabel}
+                      </span>
+                    </div>
+
+                    {/* Working on now */}
+                    <div>
+                      <div style={{ fontWeight: 500, color: "#F5F2EB", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {s.currentTaskTitle}
+                      </div>
+                      <div style={{ fontSize: 12, color: "#8C877D", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {workTimeByUser[s.id]?.current
+                          ? `${workTimeByUser[s.id].current!.projectName} · working now`
+                          : s.currentProjectName}
+                      </div>
+                      {workTimeByUser[s.id] && workTimeByUser[s.id].projects.length > 0 && (
+                        <div
+                          title={workTimeByUser[s.id].projects.map((p) => `${p.projectName} ${formatWorkSeconds(p.seconds)}`).join(" · ")}
+                          style={{ fontSize: 11, color: "#6FDC95", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: 2 }}
+                        >
+                          {formatWorkSeconds(workTimeByUser[s.id].totalSeconds)} tracked · {workTimeByUser[s.id].projects.slice(0, 2).map((p) => `${p.projectName} ${formatWorkSeconds(p.seconds)}`).join(", ")}{workTimeByUser[s.id].projects.length > 2 ? ` +${workTimeByUser[s.id].projects.length - 2}` : ""}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Workload this week */}
+                    <div className="staff-flex-row" style={{ gap: 10 }}>
+                      <div className="staff-bar-track" style={{ background: "#242424" }}>
+                        <i style={{ width: `${s.workload}%`, background: s.workloadColor }} />
+                      </div>
+                      <span className="staff-mono" style={{ fontSize: 12, width: 36, textAlign: "right", color: s.workloadColor }}>
+                        {s.workload}%
+                      </span>
+                    </div>
+
+                    {/* Check-in / Actions */}
+                    {s.derivedStatus === "inactive" ? (
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "flex-end",
+                          gap: 8,
+                        }}
+                      >
+                        <span className="staff-mono" style={{ fontSize: 12, color: "#8C877D" }}>
+                          Inactive
+                        </span>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleReactivateStaff(s.id, s.name);
+                            }}
+                            style={{
+                              padding: "3px 8px",
+                              background: "rgba(111, 220, 149, 0.12)",
+                              border: "1px solid rgba(111, 220, 149, 0.3)",
+                              borderRadius: 4,
+                              color: "#6FDC95",
+                              fontSize: 11,
+                              cursor: "pointer",
+                              fontWeight: 500,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                            }}
+                          >
+                            <RotateCcw size={11} />
+                            Reactivate
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="staff-mono" style={{ fontSize: 12, textAlign: "right", color: "#CFCAC4" }}>
+                        {s.checkInTimeFormatted}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ))
+          )}
+        </div>
       </div>
 
       {/* ── ADD STAFF MODAL ── */}
       {showAddModal && (
         <div style={{ position: "fixed", inset: 0, zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.65)" }} onClick={() => setShowAddModal(false)} />
-          <div className="staff-card" style={{ position: "relative", width: 440, padding: 28, zIndex: 1 }}>
+          <div
+            style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.75)", backdropFilter: "blur(6px)" }}
+            onClick={() => setShowAddModal(false)}
+          />
+          <div
+            className="staff-card"
+            style={{
+              position: "relative",
+              width: 460,
+              padding: 28,
+              zIndex: 1,
+              background: "#161616",
+              borderColor: "#2B2B2B",
+              boxShadow: "0 20px 40px rgba(0,0,0,0.6)",
+            }}
+          >
             <div className="staff-flex-row" style={{ justifyContent: "space-between", marginBottom: 20 }}>
-              <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600, color: "var(--staff-text)" }}>Add New Staff</h2>
-              <button onClick={() => setShowAddModal(false)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--staff-text-muted)" }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#F5F2EB" }}>Add New Staff</h2>
+                <p style={{ margin: "4px 0 0", fontSize: 12, color: "#8C877D" }}>Invite or provision a team member</p>
+              </div>
+              <button
+                onClick={() => setShowAddModal(false)}
+                style={{
+                  background: "none",
+                  border: "none",
+                  cursor: "pointer",
+                  color: "#8C877D",
+                  padding: 4,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: 6,
+                }}
+              >
                 <X size={18} />
               </button>
             </div>
@@ -512,7 +728,7 @@ export default function StaffPage() {
                   value={addForm.role}
                   onChange={(e) => setAddForm((f) => ({ ...f, role: e.target.value }))}
                 >
-                  <option value="staff">Staff</option>
+                  <option value="staff">Team</option>
                   <option value="team_lead">Team Lead</option>
                   <option value="accounts">Accounts</option>
                   <option value="admin">Admin</option>
@@ -534,21 +750,32 @@ export default function StaffPage() {
                   <button
                     type="button"
                     onClick={() => setShowAddPwd((v) => !v)}
-                    style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "var(--staff-text-muted)" }}
+                    style={{
+                      position: "absolute",
+                      right: 12,
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      background: "none",
+                      border: "none",
+                      cursor: "pointer",
+                      color: "#8C877D",
+                      display: "flex",
+                      alignItems: "center",
+                    }}
                   >
                     {showAddPwd ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>
                 </div>
               </div>
 
-              <div className="staff-flex-row" style={{ gap: 10, marginTop: 22 }}>
+              <div className="staff-flex-row" style={{ gap: 12, marginTop: 24 }}>
                 <button
                   type="submit"
                   disabled={actionLoading}
                   className="staff-btn-primary"
                   style={{ flex: 1 }}
                 >
-                  {actionLoading ? "Adding..." : "+ Create Staff Member"}
+                  {actionLoading ? "Adding..." : "+ Create Team Member"}
                 </button>
                 <button
                   type="button"

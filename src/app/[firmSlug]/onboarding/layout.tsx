@@ -7,7 +7,8 @@ import { ToastProvider } from "@/components/shared/Toast";
 export default function OnboardingLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const params = useParams<{ firmSlug: string }>();
-  const { user, firm } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => { setMounted(true); }, []);

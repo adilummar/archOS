@@ -8,11 +8,13 @@ export const dynamic = "force-dynamic";
 
 export const GET = withAuth(async (ctx, req) => {
   await requireFeature(ctx, "STAFF");
+  const url = new URL(req.url);
+  const includeInactive = url.searchParams.get("includeInactive") === "true" || ctx.role === "admin";
   if (ctx.role === "team_lead") {
     const data = await StaffService.getTeamLeadStaffWithAttendance(ctx, ctx.userId);
     return NextResponse.json(data);
   }
-  const data = await StaffService.getStaffWithAttendance(ctx, ctx.firmId);
+  const data = await StaffService.getStaffWithAttendance(ctx, ctx.firmId, undefined, { includeInactive });
   return NextResponse.json(data);
 });
 

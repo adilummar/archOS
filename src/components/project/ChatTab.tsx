@@ -14,16 +14,14 @@ import { Avatar } from "../shared/Avatar";
 import type { Project } from "../../lib/store/types";
 
 export function ChatTab({ project }: { project: Project }) {
-  const { messages, send, markRead } = useChatStore();
-  const { user, firm } = useAuthStore();
-  const [loading, setLoading] = useState(true);
+  const messages = useChatStore((s) => s.messages);
+  const send = useChatStore((s) => s.send);
+  const markRead = useChatStore((s) => s.markRead);
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const [loading] = useState(false); // fake 1.2s skeleton removed (perf audit F-01)
   const [input, setInput] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
 
   const projectMessages = messages
     .filter((m) => m.projectId === project.id)

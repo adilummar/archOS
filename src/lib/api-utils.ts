@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { getAuthContext, AuthContext } from "@/services/auth.service";
+import { compressJsonResponse } from "@/lib/compress-response";
 
 export function withAuth(
   handler: (ctx: AuthContext, req: NextRequest | Request, ...args: any[]) => Promise<NextResponse>
@@ -28,7 +29,8 @@ export function withAuth(
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
       }
       const ctx = await getAuthContext(userId);
-      return await handler(ctx, req, ...args);
+      // Perf audit C9: gzip large JSON bodies (Next's own compression skips Route Handler responses).
+      return await compressJsonResponse(req, await handler(ctx, req, ...args));
     } catch (error: any) {
       console.error("API Error:", error);
       const msg = error.message || "";
