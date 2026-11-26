@@ -1,6 +1,6 @@
 # ARCH OS — Staging rollout checklist (release batch baseline/2026-11-25)
 
-**Status: WRITTEN, NOT EXECUTED.** Nothing in this document has been run against staging or production. Every step below that touches a
+**Status: EXECUTED ON STAGING 2026-11-25 (see "Execution record" at the end). Production untouched.** The text below was written before the run; where the run differed, the record says so. Original status line: WRITTEN, NOT EXECUTED. Nothing in this document has been run against staging or production. Every step below that touches a
 server, a database or a deployed process needs the owner's explicit go-ahead *in the session where it is run*; approval for one step
 does not carry to the next. Production needs its own, separate approval and is out of scope here.
 
@@ -293,3 +293,28 @@ For this batch that pattern would be reused **as a pattern**, with these require
 - [ ] rehearsal output (raw) for both migrations, including the `Project_id_firmId_key` build time
 - [ ] the new deploy script for review
 - [ ] the list of what could not be verified (section (f))
+
+
+---
+
+## Execution record: staging, 2026-11-25 (owner-authorised, staging only)
+
+Release commit deployed: `7a60f442f06605074f2ffc00ca94f66fbdb5e69d` (HEAD of baseline/2026-11-25; tree clean; predeploy-check with -Build passed).
+
+| Step | Result |
+|------|--------|
+| Read-only inspection | Staging had the first 18 migrations (to 20261119) applied, no failed / unfinished rows, 32 tables, PostgreSQL 16, 82 GB free, PM2 process `archos-staging` online, health ok. Pending: `20261125_attendance_late_status`, `20261126_meetings_site_visits`. Only 2 migrations were pending (not the earlier baseline ones: staging already had them). |
+| Surprises found and judged harmless | (1) The applied checksum of `20261118_work_session_guards` differs from the repo file: the server copy lacks one `ADD COLUMN IF NOT EXISTS "supersedesId"` line that the repo has; the column exists on staging (added by `20261119`), so nothing is missing. (2) 20261001000002_rls_policies differs only by line endings. (3) Staging has an extra `archos` schema and the repo's earliest migration cannot be replayed on an empty database (it references that schema), so drift was checked by comparing staging's real schema against local instead: no object exists only on staging; every extra object locally is from the 2 pending migrations or four unused local-only functions. (4) `/opt/archos-staging` is not a git checkout and its sources were an older, hand-synced mix; deploys are file copies. |
+| Backup | `backup_and_verify_staging.sh` run on the server: dump in `/var/backups/archos_staging/archos_staging_backup_20261125_174615.dump` (1,619,010 bytes, 391 TOC entries), sha256 recorded, a second copy in `second_copy/`, strict `pg_restore --exit-on-error` into a scratch DB succeeded, row counts of all 32 tables identical to live. Known weakness of the script noted (restore step ends with `|| true`); compensated by the strict restore + count comparison. |
+| Rehearsal | Both migrations applied in order on the restored copy: 31 ms and 204 ms; 31 pre-existing tables identical row counts; 7 new tables empty with RLS and policies; `Project_id_firmId_key` created; `Firm.lateGraceMinutes` default 0 on all 4 firms; no attendance row got a late value. Behaviour tests as the application role (rolled back): tenant isolation (RLS), composite foreign key, CHECK constraints, guard triggers (held record immutable / undeletable, reschedule history append-only, cross-firm attendee refused). |
+| Live migration | `prisma migrate deploy` with the migration role, 17:50:08–17:50:09 UTC: the two migrations applied, no destructive statement. Row counts of the 31 existing tables identical before and after; the old build kept running healthy against the new schema. |
+| Build and deploy | Previous sources + build archived to `/var/backups/archos_staging/release_prev_20261125_174950.tgz` (sha256 file beside it; previous BUILD_ID oNNzMQ4AZ_SzlPIM7Ui6A). Release (src, prisma, public) copied; 409 files byte-identical to the release commit; marker file `/opt/archos-staging/RELEASE_COMMIT` holds the hash; `prisma generate`, `npm run build` (exit 0, BUILD_ID OdBv6I156bj6SXw57GPSc), only `archos-staging` restarted, healthy in ~6 s. Production process was neither touched nor restarted. Dependencies unchanged (package.json identical). |
+| Smoke tests | 49 / 49 pass (headless Chrome over a temporary SSH tunnel to the staging port, existing staging accounts of the firm `demo`, read-only navigation; the tunnel and browser profile were removed afterwards). See TASKS.md row 28. |
+| Data check | Row counts of all 31 pre-existing tables unchanged after deploy and after the smoke tests; only `_prisma_migrations` grew (18 to 20). New tables: 0 rows. No users, passwords, flags or settings were changed; nothing was created by the smoke tests apart from login sessions. |
+
+### Rollback (staging)
+1. Code and build only (safe, data untouched): `cd /opt/archos-staging && rm -rf src prisma public .next && tar xzf /var/backups/archos_staging/release_prev_20261125_174950.tgz` then `pm2 restart archos-staging`. The old code runs fine on the new schema (the migrations are additive; verified: the old build stayed healthy after the migrations). Remove `RELEASE_COMMIT` or note the rollback in it.
+2. Schema (only if ever needed; destroys data written since): see section (e). The pre-migration backup is `archos_staging_backup_20261125_174615.dump` (+ `.sha256`, and a copy in `second_copy/`): restoring it also discards every other write made after 17:46 UTC. Prefer flags-off or roll-forward.
+
+### Still off on staging
+`MEETINGS` and `SITE_REPORTS` are off for all 4 firms (archdemo, demo, staging-firm, z-plus-studio); `ATTENDANCE` is on for all. Nothing was changed. The meetings / site visits screens were therefore verified only as "disabled / redirected / API 403 / counts null"; the working feature has not been exercised on staging. The late-check-in and check-in-with-task paths were also not exercised (they would write data).
