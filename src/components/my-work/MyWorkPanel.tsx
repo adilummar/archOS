@@ -16,8 +16,8 @@ import { useAttendanceHistory } from "@/hooks/useAttendance";
 import { TaskDrawer } from "@/components/drawers/TaskDrawer";
 import { getTodayInTimezone, getDateInTimezone } from "@/lib/timezone";
 import { projectTasksHref } from "@/lib/project-links";
-import { groupPendingTasks, pickNextUp, summarizeMyWork, sumWeekWorkMinutes, PENDING_GROUP_LABEL, type MyWorkTask, type PendingGroupId } from "@/lib/my-work";
-import { MyWorkUpcoming } from "./MyWorkUpcoming";
+import { groupPendingTasks, pickNextUp, summarizeMyWork, sumWeekWorkMinutes, nextEventByProject, PENDING_GROUP_LABEL, type MyWorkTask, type PendingGroupId } from "@/lib/my-work";
+import { MyWorkUpcoming, useMyUpcomingEvents } from "./MyWorkUpcoming";
 
 const C = { bg: "#0D0D0D", card: "#111111", border: "#2B2B2B", text: "#F5F2EB", muted: "#8C877D", sub: "#CFCAC4", green: "#6FDC95", warn: "#FF9A8F", amber: "#D9A15B", blue: "#7DD3FC" };
 const GROUP_COLOR: Record<PendingGroupId, string> = { overdue: C.warn, due_today: C.amber, rework: C.amber, blocked: C.warn, due_week: C.sub, in_progress: C.blue, in_review: C.muted, not_started: C.muted };
@@ -92,6 +92,8 @@ export function MyWorkPanel({ onClose }: { onClose: () => void }) {
   const weekMinutes = useMemo(() => (history ? sumWeekWorkMinutes(history as Array<{ date: string; effectiveWorkMinutes?: number }>, today) : null), [history, today]);
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const firmSlug = firm?.slug ?? "";
+  const { events: upcomingEvents } = useMyUpcomingEvents(firmId, meId, flags);
+  const nextEvent = useMemo(() => nextEventByProject(upcomingEvents), [upcomingEvents]);
 
   const projectLink = (id: string | null | undefined, name: string | null | undefined, stop = false) => {
     const href = id && projectById.has(id) ? projectTasksHref(firmSlug, id) : null; // a project I was removed from has no page for me
@@ -228,13 +230,18 @@ export function MyWorkPanel({ onClose }: { onClose: () => void }) {
                         <span data-testid="mywork-project-tasks">{p.myTasks - p.myDoneTasks} open of {p.projectTasks - p.projectDoneTasks} · {p.myDoneTasks} done</span>
                         <span>{formatWorkSeconds(p.mySeconds)}{p.working ? " · working now" : ""}</span>
                       </div>
+                      {nextEvent.get(p.projectId) && (
+                        <div data-testid="mywork-project-next" style={{ fontSize: 11, color: C.muted, marginTop: 3 }}>
+                          Next: {nextEvent.get(p.projectId)!.kind === "meeting" ? "meeting" : "site visit"} · {nextEvent.get(p.projectId)!.title} · {new Date(nextEvent.get(p.projectId)!.startsAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: tz })}
+                        </div>
+                      )}
                     </div>
                   ))}
               </div>
             </Section>
           )}
 
-          <MyWorkUpcoming firmId={firmId} meId={meId} tz={tz} today={today} flags={flags} tasks={myTasks} summary={summary} onOpenTask={setOpenTaskId} />
+          <MyWorkUpcoming firmId={firmId} meId={meId} tz={tz} today={today} flags={flags} tasks={myTasks} summary={summary} firmSlug={firmSlug} onOpenTask={setOpenTaskId} events={upcomingEvents} />
         </div>
       </aside>
       {openTaskId && <TaskDrawer taskId={openTaskId} onClose={() => setOpenTaskId(null)} readonly />}
