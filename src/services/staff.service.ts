@@ -397,6 +397,12 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
       user.projectStaff = user.projectStaff.filter((ps: any) => inScope.has(ps.project.id));
       user.projectsAsLead = user.projectsAsLead.filter((pr: any) => inScope.has(pr.id));
     }
+    // A Staff member or Team Lead opening THEIR OWN profile only gets projects they currently belong to (ACTIVE membership). A project they were
+    // removed from is not listed, and with it go its project-wide task list (titles, assignees); the tasks still assigned to them stay in
+    // `tasks` below, which is keyed by assignee. Admin / Accounts keep the full membership history (their view of a person).
+    if (userId === ctx.userId && (ctx.role === "staff" || ctx.role === "team_lead")) {
+      user.projectStaff = user.projectStaff.filter((ps: any) => ps.status === "active");
+    }
     const scopeIds = leadScopeIds;
     const taskProjectScope = scopeIds ? { projectId: { in: scopeIds } } : {};
 
