@@ -76,6 +76,11 @@ async function main() {
   check((await M.listMeetings(ctxOf(tlLeads), { projectId: P2.id })).length === 1, "lead of P2 lists and manages P2");
   check((await getStaffProjectStats(ctxOf(tlLeads), s.id)).projects.some((p: any) => p.projectId === P2.id), "lead of P2 sees the colleague through P2");
 
+  console.log("\n[7b] Own stats: a removed Team Lead does not get the project in their OWN stats");
+  const ownStatsOut = (await getStaffProjectStats(ctxOf(tlOut), tlOut.id)).projects as Array<{ projectId: string }>;
+  check(!ownStatsOut.some((p) => p.projectId === P1.id), "a Team Lead removed from a project does not get it in their own stats");
+  check((await getStaffProjectStats(ctxOf(tlIn), tlIn.id)).projects.some((p: any) => p.projectId === P1.id), "control: an active member still gets it in their own stats");
+
   console.log("\n[8] Reactivating restores access");
   await prisma.projectStaff.update({ where: { projectId_userId: { projectId: P1.id, userId: tlOut.id } }, data: { status: "active", deactivatedAt: null } });
   check((await M.listMeetings(ctxOf(tlOut))).length === 1, "meeting visible again");
