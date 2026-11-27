@@ -1,4 +1,5 @@
 import type { AuthContext } from "./auth.service";
+import { Prisma } from "@prisma/client";
 import { leadProjectScope, isLeadOfProject, isActiveMember } from "@/lib/lead-scope";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
@@ -176,7 +177,7 @@ export async function getAllTasksByFirm(ctx: AuthContext, firmId: string, option
   });
 }
 
-const LIST_VIEW_ROLES = ["admin", "super_admin", "accounts"];
+const LIST_VIEW_ROLES = ["admin", "super_admin", "accounts", "team_lead"];
 
 /** Raw row of the slim list query (see getTaskListView). */
 type TaskListRow = {
@@ -203,6 +204,15 @@ export async function getTaskListView(ctx: AuthContext, firmId: string, options?
   }
   const assignedOnly = options?.assignedOnly !== false;
   return withAuthTx(ctx, async (tx) => {
+    // Team Lead scope (stated rule): assigneeId = me OR project in leadProjectScope(me) (projects they LEAD or are an ACTIVE member of; an
+    // inactive membership never gives a project). Every status is included; archived and discontinued assignees are excluded like for Admin.
+    // The firm is always the caller's own (never a client-supplied id). Admin / Accounts are unscoped.
+    const isLeadRole = ctx.role === "team_lead";
+    if (isLeadRole) firmId = ctx.firmId;
+    const scopeProjectIds = isLeadRole
+      ? (await tx.project.findMany({ where: { firmId: ctx.firmId, ...leadProjectScope(ctx.userId) }, select: { id: true } })).map((p) => p.id)
+      : [];
+    const scopeSql = isLeadRole ? Prisma.sql`AND (t."assigneeId" = ${ctx.userId} OR t."projectId" = ANY(${scopeProjectIds}::text[]))` : Prisma.empty;
     const rows = assignedOnly
       ? await tx.$queryRaw<TaskListRow[]>`
           SELECT t.id, t."firmId", t."projectId", t."stageId", t."assigneeId", t."assignerId", t.title, t."order",
@@ -218,7 +228,7 @@ export async function getTaskListView(ctx: AuthContext, firmId: string, options?
           LEFT JOIN LATERAL (
             SELECT count(*) AS total, count(*) FILTER (WHERE s.completed) AS done FROM "Subtask" s WHERE s."taskId" = t.id
           ) st ON true
-          WHERE t."firmId" = ${firmId} AND NOT t."isArchived" AND a.status <> 'discontinued'
+          WHERE t."firmId" = ${firmId} AND NOT t."isArchived" AND a.status <> 'discontinued' ${scopeSql}
           ORDER BY t."createdAt" DESC`
       : await tx.$queryRaw<TaskListRow[]>`
           SELECT t.id, t."firmId", t."projectId", t."stageId", t."assigneeId", t."assignerId", t.title, t."order",
@@ -233,7 +243,7 @@ export async function getTaskListView(ctx: AuthContext, firmId: string, options?
           LEFT JOIN LATERAL (
             SELECT count(*) AS total, count(*) FILTER (WHERE s.completed) AS done FROM "Subtask" s WHERE s."taskId" = t.id
           ) st ON true
-          WHERE t."firmId" = ${firmId} AND NOT t."isArchived"
+          WHERE t."firmId" = ${firmId} AND NOT t."isArchived" ${scopeSql}
           ORDER BY t."createdAt" DESC`;
 
     return rows.map((row) => {
@@ -1014,29 +1024,6 @@ async function teamLeadActiveTasksTx(tx: AuthTx, teamLeadId: string) {
   })();
 }
 
-/**
- * Finished tasks of the projects a team lead leads (for the Tasks page "Done" filter). The active query above returns
- * only the current task per project, so completed work needs its own query. Newest first, capped for payload size.
- */
-async function teamLeadDoneTasksTx(tx: AuthTx, teamLeadId: string) {
-  return tx.task.findMany({
-    where: {
-      status: { in: ['completed', 'done', 'approved'] },
-      isArchived: false,
-      assigneeId: { not: null },
-      project: { teamLeadId },
-    },
-    include: {
-      project: { select: { id: true, name: true } },
-      stage: { select: { id: true, name: true } },
-      assignee: { select: { id: true, name: true, avatarInitials: true, avatarColor: true } },
-      subtasks: { orderBy: { createdAt: "asc" } },
-    },
-    orderBy: { updatedAt: 'desc' },
-    take: 300,
-  });
-}
-
 export async function getTeamLeadActiveTasks(ctx: AuthContext, teamLeadId: string) {
   return withAuthTx(ctx, (tx) => teamLeadActiveTasksTx(tx, teamLeadId));
 }
@@ -1089,24 +1076,11 @@ export async function getStaffAssignedTasks(ctx: AuthContext, staffId: string) {
 }
 
 /**
- * Everything a team lead's "all tasks" view needs, in ONE transaction (perf audit C4).
- * Previously the route ran three sequential transactions (each BEGIN + role setup + COMMIT).
- * Same three queries, same precedence (active, then review queue, then assigned - later entries win),
- * same RLS context; only the transaction boundary changes.
+ * @deprecated Kept only as an alias (a root-level test script still calls it). The old implementation returned ONE current task per led project; a
+ * Team Lead's task list is now the scoped list (assigneeId = me OR project in leadProjectScope(me)), see getTaskListView / getAllTasksByFirm.
  */
-export async function getTeamLeadTaskUnion(ctx: AuthContext, teamLeadId: string) {
-  return withAuthTx(ctx, async (tx) => {
-    const active = await teamLeadActiveTasksTx(tx, teamLeadId);
-    const review = await teamLeadReviewQueueTx(tx, teamLeadId);
-    const assigned = await staffAssignedTasksTx(tx, teamLeadId);
-    const done = await teamLeadDoneTasksTx(tx, teamLeadId);
-    const map = new Map<string, unknown>();
-    done.forEach((t) => map.set(t.id, t));
-    active.forEach((t) => map.set(t.id, t));
-    review.forEach((t) => map.set(t.id, t));
-    assigned.forEach((t) => map.set(t.id, t));
-    return Array.from(map.values());
-  });
+export async function getTeamLeadTaskUnion(ctx: AuthContext, _teamLeadId: string) {
+  return getAllTasksByFirm(ctx, ctx.firmId);
 }
 
 export async function assignActiveTask(ctx: AuthContext, taskId: string, dueDate: Date | null, assigneeId?: string, priority?: string) {

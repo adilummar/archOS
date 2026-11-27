@@ -33,7 +33,10 @@ export const GET = withAuth(async (ctx, req) => {
        ? await TaskService.getTaskListView(ctx, firmId || ctx.firmId, { assignedOnly })
        : await TaskService.getAllTasksByFirm(ctx, firmId || ctx.firmId, { assignedOnly });
   } else if (ctx.role === 'team_lead') {
-     tasks = await TaskService.getTeamLeadTaskUnion(ctx, ctx.userId);
+     // Scope: assigneeId = me OR project in leadProjectScope(me); every status; same slim shape as Admin with ?view=list.
+     tasks = url.searchParams.get("view") === "list"
+       ? await TaskService.getTaskListView(ctx, ctx.firmId, { assignedOnly })
+       : await TaskService.getAllTasksByFirm(ctx, ctx.firmId, { assignedOnly });
   } else {
      tasks = await TaskService.getStaffAssignedTasks(ctx, ctx.userId);
   }
