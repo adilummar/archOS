@@ -227,20 +227,13 @@ export default function TasksPage() {
 
     if (isInboxView || showMyTasksOnly || user.role === "staff") {
       result = result.filter((t) => t.assigneeId === user.id);
-    } else if (user.role === "team_lead") {
-      const leadProjectIds = new Set(
-        firmProjects
-          .filter((p) => p.teamLeadId === user.id || p.staffMembers?.some((sm) => sm.userId === user.id))
-          .map((p) => p.id)
-      );
-      result = result.filter((t) =>
-        t.assigneeId === user.id || leadProjectIds.has(t.projectId)
-      );
     }
-    // Admin / super_admin / accounts sees all assigned tasks across the firm
+    // Team Lead: the server already returns exactly their scope (assigneeId = me OR project in leadProjectScope(me), every status), so there is
+    // no client-side project filter any more (it used to drop tasks of non-active projects).
+    // Admin / super_admin / accounts see all assigned tasks across the firm
 
     return result;
-  }, [tasks, firmProjects, firm, user, isInboxView, showMyTasksOnly]);
+  }, [tasks, firm, user, isInboxView, showMyTasksOnly]);
 
   // 2. Live Counts for Pill Filters using firm-local timezone
 
