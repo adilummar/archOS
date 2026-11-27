@@ -36,6 +36,7 @@ import {
   Layers,
   X,
   Settings,
+  ClipboardList,
 } from "lucide-react";
 
 interface NavItem {
@@ -51,12 +52,15 @@ export function Sidebar({
   firmSlug,
   mobileOpen = false,
   onCloseMobile,
+  onOpenMyWork,
 }: {
   firmSlug: string;
   collapsed?: boolean;
   onToggle?: () => void;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
+  /** Staff only: opens the My Work slide-over (rendered by the app layout). */
+  onOpenMyWork?: () => void;
 }) {
   const pathname = usePathname();
   const user = useAuthStore((s) => s.user);
@@ -381,6 +385,20 @@ export function Sidebar({
             <line x1="12" y1="17" x2="12" y2="21" />
           </svg>
         </Link>
+      )}
+
+      {/* My Work — Staff only: slide-over with the person's own work (never rendered for Admin / Team Lead / Accounts) */}
+      {user?.role === "staff" && onOpenMyWork && (
+        <button
+          type="button"
+          aria-label="My Work"
+          title="My Work"
+          data-testid="mywork-open"
+          onClick={() => { onCloseMobile?.(); onOpenMyWork(); }}
+          style={{ width: 40, height: 40, border: 0, borderRadius: 10, display: "grid", placeItems: "center", background: "transparent", color: "#8C8C8C", cursor: "pointer", transition: "all 150ms ease" }}
+        >
+          <ClipboardList size={20} strokeWidth={1.8} />
+        </button>
       )}
 
       {/* 3. Projects */}

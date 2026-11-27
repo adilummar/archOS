@@ -7,12 +7,16 @@
  */
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Topbar } from "@/components/layout/Topbar";
 import { ToastProvider } from "@/components/shared/Toast";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { DBProvider } from "@/components/providers/DBProvider";
+
+// Staff-only slide-over: its code is only downloaded the first time it is opened, and it is mounted only while open.
+const MyWorkPanel = dynamic(() => import("@/components/my-work/MyWorkPanel").then((m) => m.MyWorkPanel), { ssr: false });
 
 /** Map pathname segment → human readable page title */
 function getPageTitle(pathname: string): string {
@@ -53,6 +57,7 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
   const firm = useAuthStore((s) => s.firm);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [myWorkOpen, setMyWorkOpen] = useState(false);
 
   // Intercept uncompleted onboarding and unauthorized feature access
   useEffect(() => {
@@ -138,6 +143,7 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
           onToggle={() => setSidebarCollapsed((v) => !v)}
           mobileOpen={mobileOpen}
           onCloseMobile={() => setMobileOpen(false)}
+          onOpenMyWork={user.role === "staff" ? () => setMyWorkOpen(true) : undefined}
         />
         <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden relative">
           <Topbar title={pageTitle} firmSlug={params.firmSlug} onToggleMobile={() => setMobileOpen(true)} />
@@ -152,6 +158,7 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
           </main>
         </div>
       </div>
+      {user.role === "staff" && myWorkOpen && <MyWorkPanel onClose={() => setMyWorkOpen(false)} />}
     </>
   );
 }
