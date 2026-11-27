@@ -152,8 +152,10 @@ export default function TasksPage() {
       return;
     }
     setTaskFilter(target);
-    setSection("tasks");
-    setTimeout(() => document.getElementById("tasks-list-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+    // Only touch the URL when the section really changes: a router.replace on the Tasks section resets the scroll position.
+    const switching = section !== "tasks";
+    if (switching) setSection("tasks");
+    setTimeout(() => document.getElementById("tasks-list-anchor")?.scrollIntoView({ block: "start" }), switching ? 350 : 60);
   };
   // Shares its query key with the panel inside the Approvals section, so this costs no extra request there.
   const { data: reviewQueue } = useReviewQueue(firm?.id || "", { enabled: canSeeApprovals });
@@ -241,20 +243,6 @@ export default function TasksPage() {
   }, [tasks, firmProjects, firm, user, isInboxView, showMyTasksOnly]);
 
   // 2. Live Counts for Pill Filters using firm-local timezone
-  const counts = useMemo(() => {
-    return {
-      // "All" is the working list: finished tasks have their own "Done" pill.
-      all: authorizedTasks.filter((t) => !isTaskCompleted(t.status)).length,
-      done: authorizedTasks.filter((t) => isTaskCompleted(t.status)).length,
-      in_progress: authorizedTasks.filter((t) => isOverviewInProgress(t)).length,
-      overdue: authorizedTasks.filter((t) => {
-        const isDone = ["completed", "done", "approved"].includes(t.status);
-        if (isDone || !t.dueDate) return false;
-        const dueStr = getDateInTimezone(t.dueDate, firmTimezone);
-        return dueStr ? dueStr < todayLocalStr : false;
-      }).length,
-    };
-  }, [authorizedTasks, firmTimezone, todayLocalStr]);
 
   // 2a. Team Member options. Source: already-fetched staff directory (role-scoped by the
   // API for team leads) plus assignees present in authorizedTasks. Never from client input.
@@ -280,6 +268,26 @@ export default function TasksPage() {
   // A selected id that is not in the validated option list (stale, forged, role change) is ignored.
   const effectiveStaff = staffFilter !== "all" && staffById.has(staffFilter) ? staffFilter : "all";
   const selectedStaff = effectiveStaff === "all" ? null : staffById.get(effectiveStaff) || null;
+
+  // The pill counts follow the same scope as the overview / strip (role scope + Project + Team Member), so a card and its pill
+  // always show the same number. They still ignore search and priority.
+  const counts = useMemo(() => {
+    const scoped = (projectFilter === "all" ? authorizedTasks : authorizedTasks.filter((t) => t.projectId === projectFilter)).filter(
+      (t) => effectiveStaff === "all" || t.assigneeId === effectiveStaff
+    );
+    return {
+      // "All" is the working list: finished tasks have their own "Done" pill.
+      all: scoped.filter((t) => !isTaskCompleted(t.status)).length,
+      done: scoped.filter((t) => isTaskCompleted(t.status)).length,
+      in_progress: scoped.filter((t) => isOverviewInProgress(t)).length,
+      overdue: scoped.filter((t) => {
+        const isDone = ["completed", "done", "approved"].includes(t.status);
+        if (isDone || !t.dueDate) return false;
+        const dueStr = getDateInTimezone(t.dueDate, firmTimezone);
+        return dueStr ? dueStr < todayLocalStr : false;
+      }).length,
+    };
+  }, [authorizedTasks, projectFilter, effectiveStaff, firmTimezone, todayLocalStr]);
 
   // Explicit Team Member selection wins over My Tasks Only (and vice versa), so they never conflict.
   const handleStaffChange = (id: string) => {

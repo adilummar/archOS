@@ -35,8 +35,8 @@ export function TasksStatsStrip({ metrics: m, scopeLabel, isStaff, canOpenApprov
       ? []
       : [{ id: "review", label: "In review", value: m.inReview, target: canOpenApprovals ? ("review" as const) : undefined, hint: canOpenApprovals ? "Open Approvals" : undefined }]),
     { id: "overdue", label: "Overdue", value: m.overdue, accent: m.overdue > 0 ? "warn" : undefined, target: "overdue", hint: "Show overdue tasks" },
-    { id: "today", label: "Due today", value: m.dueToday },
-    { id: "week", label: "Due this week", value: m.dueThisWeek },
+    { id: "today", label: "Due today", value: m.dueToday, hint: "Not completed, due today" },
+    { id: "week", label: "This week", value: m.dueThisWeek, hint: "Due from today to Sunday (today included)" },
     { id: "done", label: "Done", value: m.completed, sub: m.completionPct === null ? "—" : `${m.completionPct}%`, accent: "green", target: "done", hint: "Show completed tasks" },
   ];
   const chips: { label: string; value: number }[] = [
@@ -47,12 +47,12 @@ export function TasksStatsStrip({ metrics: m, scopeLabel, isStaff, canOpenApprov
 
   return (
     <section aria-label={isStaff ? "My task statistics" : "Task statistics"} data-testid="tasks-stats-strip" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fit, minmax(${isStaff ? 96 : 88}px, 1fr))`, gap: 8 }}>
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fit, minmax(72px, 1fr))`, gap: 8 }}>
         {cards.map((c) => {
           const inner = (
             <>
-              <div style={{ fontSize: 10.5, color: "#8C877D", lineHeight: 1.2, minHeight: 13 }}>{c.label}</div>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 3 }}>
+              <div style={{ fontSize: 10.5, color: "#8C877D", lineHeight: 1.2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.label}</div>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 6, marginTop: 3 }}>
                 <span
                   className="staff-mono"
                   data-testid={`stat-${c.id}`}
@@ -68,7 +68,7 @@ export function TasksStatsStrip({ metrics: m, scopeLabel, isStaff, canOpenApprov
               </div>
             </>
           );
-          const base = { background: "#111111", border: "1px solid #2B2B2B", borderRadius: 10, padding: "8px 10px", minWidth: 0, textAlign: "left" as const, font: "inherit", color: "inherit" };
+          const base = { background: "#111111", border: "1px solid #2B2B2B", borderRadius: 10, padding: "7px 9px", minWidth: 0, textAlign: "left" as const, font: "inherit", color: "inherit" };
           return c.target ? (
             <button
               key={c.id}
@@ -88,13 +88,12 @@ export function TasksStatsStrip({ metrics: m, scopeLabel, isStaff, canOpenApprov
         })}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 12px", fontSize: 11, color: "#8C877D" }}>
-        <span data-testid="stats-scope">{isStaff ? "My tasks" : scopeLabel}</span>
+        <span data-testid="stats-scope" title="Numbers follow Project and Team Member, not search, priority or the pills">{isStaff ? "My tasks" : scopeLabel}</span>
         {chips.map((c) => (
           <span key={c.label} style={{ color: "#CFCAC4" }}>
             {c.label} <span className="staff-mono" data-testid={`chip-${c.label.toLowerCase().replace(" ", "-")}`}>{c.value}</span>
           </span>
         ))}
-        {!isStaff && <span style={{ marginLeft: "auto", fontSize: 10.5 }}>follows Project and Team Member, not search, priority or the pills</span>}
       </div>
     </section>
   );
