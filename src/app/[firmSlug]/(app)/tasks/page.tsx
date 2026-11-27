@@ -28,6 +28,7 @@ import { useProjectStore } from "@/lib/store/project.store";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useFirmStore } from "@/lib/store/firm.store";
 import { TasksOverview } from "@/components/tasks/TasksOverview";
+import { TasksStatsStrip, type StripTarget } from "@/components/tasks/TasksStatsStrip";
 import { ReviewQueuePanel } from "@/components/tasks/ReviewQueuePanel";
 import { ClientRevisionQueuePanel } from "@/components/tasks/ClientRevisionQueuePanel";
 import { MyClientRevisions } from "@/components/tasks/MyClientRevisions";
@@ -144,6 +145,16 @@ export default function TasksPage() {
       if (next === "tasks") p.delete("section");
       else p.set("section", next);
     });
+  // Statistics strip card click: pill cards apply the matching pill on the Tasks section and scroll to the list; In review opens Approvals.
+  const handleStripSelect = (target: StripTarget) => {
+    if (target === "review") {
+      if (canSeeApprovals) setSection("approvals");
+      return;
+    }
+    setTaskFilter(target);
+    setSection("tasks");
+    setTimeout(() => document.getElementById("tasks-list-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  };
   // Shares its query key with the panel inside the Approvals section, so this costs no extra request there.
   const { data: reviewQueue } = useReviewQueue(firm?.id || "", { enabled: canSeeApprovals });
   const pendingApprovals = reviewQueue?.items?.length ?? 0;
@@ -548,6 +559,17 @@ export default function TasksPage() {
           </div>
         </div>
 
+        {/* Statistics strip: same numbers for every section (role scope + Project + Team Member; never search / priority / pills) */}
+        <TasksStatsStrip
+          metrics={overview}
+          isStaff={user?.role === "staff"}
+          canOpenApprovals={canSeeApprovals}
+          onSelect={handleStripSelect}
+          scopeLabel={`${
+            projectFilter === "all" ? "All projects" : firmProjects.find((p) => p.id === projectFilter)?.name || "Selected project"
+          }${selectedStaff ? ` · ${selectedStaff.name}` : " · All team"}${showMyTasksOnly ? " · My tasks only" : ""}`}
+        />
+
         {/* Section tabs: Team Workload · Tasks · Approvals (staff only have their own task list) */}
         {(canSeeWorkload || canSeeApprovals) && (
           <div role="tablist" aria-label="Tasks sections" style={{ display: "flex", gap: 8, flexWrap: "wrap", borderBottom: "1px solid #2B2B2B", paddingBottom: 12 }}>
@@ -687,7 +709,7 @@ export default function TasksPage() {
         )}
 
         {/* Filter Controls — Team Profile Pill Design + Secondary Filters */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div id="tasks-list-anchor" style={{ display: "flex", flexDirection: "column", gap: 14, scrollMarginTop: 12 }}>
           {/* 1. Primary Pill Filters */}
           <div className="staff-flex-row" style={{ gap: 10, flexWrap: "wrap" }}>
             <button
