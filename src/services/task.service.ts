@@ -880,8 +880,25 @@ async function getReleasedEarlyTx(tx: AuthTx, taskId: string): Promise<{ at: Dat
   return last && last.action === RELEASED_ACTION ? { at: last.createdAt, byName: last.user?.name ?? null } : null;
 }
 
+/**
+ * Add a subtask. SAME authorization as toggling / deleting one: Admin, the project's Team Lead (or a lead who is an ACTIVE member), the task's
+ * assignee, or an ACTIVE project member. A task of another firm or an unknown id is "not found"; anyone else (including a member who was removed
+ * from the project and is not the assignee) is refused.
+ */
 export async function addSubtask(ctx: AuthContext, data: any) {
-  return withAuthTx(ctx, async (tx) => tx.subtask.create({ data }));
+  return withAuthTx(ctx, async (tx) => {
+    const task = await tx.task.findFirst({
+      where: { id: String(data?.taskId ?? ""), firmId: ctx.firmId },
+      select: { id: true, assigneeId: true, project: { select: { teamLeadId: true, staffMembers: { select: { userId: true, status: true } } } } },
+    });
+    if (!task) throw Object.assign(new Error("Task not found"), { statusCode: 404 });
+    const isAdmin = ctx.role === "admin" || ctx.role === "super_admin";
+    const isLead = ctx.role === "team_lead" && isLeadOfProject(task.project, ctx.userId);
+    const isAssignee = task.assigneeId === ctx.userId;
+    const isProjectStaff = ctx.role !== "team_lead" && isActiveMember(task.project.staffMembers, ctx.userId);
+    if (!isAdmin && !isLead && !isAssignee && !isProjectStaff) throw Object.assign(new Error("Unauthorized"), { statusCode: 403 });
+    return tx.subtask.create({ data });
+  });
 }
 
 export async function toggleSubtask(ctx: AuthContext, subtaskId: string, completed?: boolean) {
