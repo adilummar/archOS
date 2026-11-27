@@ -217,14 +217,14 @@ export function MyWorkPanel({ onClose }: { onClose: () => void }) {
             <Section title="My projects" count={stats.projects.length} testId="mywork-projects">
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {stats.projects
-                  .map((p) => ({ p, name: projectById.get(p.projectId)?.name ?? myTasks.find((t) => t.projectId === p.projectId)?.projectName ?? null, member: projectById.has(p.projectId) }))
+                  .map((p) => ({ p, name: projectById.get(p.projectId)?.name ?? myTasks.find((t) => t.projectId === p.projectId)?.projectName ?? null }))
                   .filter((x) => x.name)
                   .sort((a, b) => (b.p.myTasks - b.p.myDoneTasks) - (a.p.myTasks - a.p.myDoneTasks) || String(a.name).localeCompare(String(b.name)))
-                  .map(({ p, name, member }) => (
+                  .map(({ p, name }) => (
                     <div key={p.projectId} data-testid="mywork-project" style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: "8px 11px" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
                         <span style={{ fontSize: 13 }}><FolderKanban size={12} style={{ verticalAlign: "-1px", marginRight: 5, color: C.muted }} />{projectLink(p.projectId, name)}</span>
-                        <span style={{ fontSize: 10.5, color: C.muted }}>{member ? "Member" : "Tasks only"}</span>
+                        <span style={{ fontSize: 10.5, color: C.muted }}>Member</span>
                       </div>
                       <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px", fontSize: 11.5, color: C.sub, marginTop: 3 }}>
                         <span data-testid="mywork-project-tasks">{p.myTasks - p.myDoneTasks} open of {p.projectTasks - p.projectDoneTasks} · {p.myDoneTasks} done</span>

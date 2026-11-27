@@ -114,7 +114,9 @@ async function main() {
   ids = arr(r.body).map((t: any) => t.id);
   check(ids.length === 1 && ids[0] === tGone.id, "their task list holds only the task still assigned to them");
   r = await call(statsGet, gone.id, "http://x/api", { id: gone.id });
-  check(r.status === 200 && r.body.projects.some((p: any) => p.projectId === P1.id), "their own stats still list the project (the panel shows it without a link)");
+  // CHANGED DELIBERATELY (was: "their own stats still list the project"): a project the person was removed from yields no stats row at all,
+  // so no project-wide task counts, meeting counts or time are returned for it.
+  check(r.status === 200 && !r.body.projects.some((p: any) => p.projectId === P1.id) && !r.text.includes(P1.id), "their own stats do NOT list the project they left (no project-wide numbers)");
   r = await call(meetingsGet, gone.id);
   check(!arr(r.body).map((m: any) => m.title).includes("My review"), "no meetings of the project they left");
   r = await call(visitsGet, gone.id);

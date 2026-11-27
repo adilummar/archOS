@@ -197,7 +197,14 @@ export async function getStaffProjectStats(ctx: AuthContext, userId: string) {
       });
       if (shared === 0) throw httpError("Staff member not found", 404);
     }
-    const projectScope = scoped ? LEAD_SCOPE(ctx.userId) : {};
+    // Whose projects count. A person looking at THEMSELVES only gets projects they currently belong to: Staff through an ACTIVE membership,
+    // a Team Lead through leading or an active membership. A project they were removed from yields no row at all (no project-wide numbers);
+    // the open tasks still assigned to them are served by their own task list, not by project stats.
+    const projectScope = scoped || (isSelf && isLead)
+      ? LEAD_SCOPE(ctx.userId)
+      : isSelf && !isFull
+        ? { staffMembers: { some: { userId: ctx.userId, status: "active" } } }
+        : {};
 
     const [memberships, sessions] = await Promise.all([
       tx.projectStaff.findMany({ where: { userId, project: { firmId: ctx.firmId, ...projectScope } }, select: { projectId: true } }),
