@@ -11,9 +11,10 @@ interface Props {
   scopeLabel?: string;
 }
 
-const SEGMENTS: { key: "todo" | "inProgress" | "inReview" | "rework" | "completed"; label: string; color: string }[] = [
+const SEGMENTS: { key: "todo" | "inProgress" | "blocked" | "inReview" | "rework" | "completed"; label: string; color: string }[] = [
   { key: "todo", label: "Not Started", color: "#4A4743" },
   { key: "inProgress", label: "In Progress", color: "#6B6762" },
+  { key: "blocked", label: "Blocked", color: "#C97B7B" },
   { key: "inReview", label: "In Review", color: "#9A958D" },
   { key: "rework", label: "Rework Required", color: "#D9A15B" },
   { key: "completed", label: "Completed", color: "#6FDC95" },
@@ -24,6 +25,7 @@ export function TasksOverview({ metrics, scopeLabel }: Props) {
     { label: "Total Tasks", value: metrics.total },
     { label: "Not Started", value: metrics.todo },
     { label: "In Progress", value: metrics.inProgress },
+    { label: "Blocked", value: metrics.blocked, accent: metrics.blocked > 0 ? "warn" : undefined },
     { label: "In Review (reviewer)", value: metrics.inReview },
     { label: "Rework (staff)", value: metrics.rework },
     { label: "Completed", value: metrics.completed, accent: "green" },

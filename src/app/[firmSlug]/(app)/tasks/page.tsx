@@ -33,8 +33,8 @@ import { ClientRevisionQueuePanel } from "@/components/tasks/ClientRevisionQueue
 import { MyClientRevisions } from "@/components/tasks/MyClientRevisions";
 import { WorkSessionReviewPanel } from "@/components/workspace/WorkSessionReviewPanel";
 import { useClientRevisionOverlay } from "@/hooks/useClientRevisions";
-import { computeTasksOverview, computeStaffWorkload } from "@/lib/task-overview";
-import { isTaskInProgress, isTaskCompleted } from "@/lib/task-utils";
+import { computeTasksOverview, computeStaffWorkload, isOverviewInProgress } from "@/lib/task-overview";
+import { isTaskCompleted } from "@/lib/task-utils";
 import { groupTasksByAssignee, groupTasksByProject, UNASSIGNED_GROUP_KEY, NO_PROJECT_GROUP_KEY } from "@/lib/task-grouping";
 import { StaffWorkloadSummary } from "@/components/tasks/StaffWorkloadSummary";
 import { TaskGroupHeader } from "@/components/tasks/TaskGroupHeader";
@@ -235,7 +235,7 @@ export default function TasksPage() {
       // "All" is the working list: finished tasks have their own "Done" pill.
       all: authorizedTasks.filter((t) => !isTaskCompleted(t.status)).length,
       done: authorizedTasks.filter((t) => isTaskCompleted(t.status)).length,
-      in_progress: authorizedTasks.filter((t) => isTaskInProgress(t.status)).length,
+      in_progress: authorizedTasks.filter((t) => isOverviewInProgress(t)).length,
       overdue: authorizedTasks.filter((t) => {
         const isDone = ["completed", "done", "approved"].includes(t.status);
         if (isDone || !t.dueDate) return false;
@@ -328,7 +328,7 @@ export default function TasksPage() {
     } else if (taskFilter === "done") {
       result = result.filter((t) => isTaskCompleted(t.status));
     } else if (taskFilter === "in_progress") {
-      result = result.filter((t) => isTaskInProgress(t.status));
+      result = result.filter((t) => isOverviewInProgress(t));
     } else if (taskFilter === "overdue") {
       result = result.filter((t) => {
         const isDone = ["completed", "done", "approved"].includes(t.status);
