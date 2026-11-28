@@ -19,6 +19,7 @@ import { DeleteTaskDialog } from "@/components/tasks/DeleteTaskDialog";
 import { ArchiveTaskDialog } from "@/components/tasks/ArchiveTaskDialog";
 import { ClientRevisionTaskBadge } from "@/components/tasks/TaskActionIndicator";
 import { isTaskCompleted } from "@/lib/task-utils";
+import { isOverviewInProgress } from "@/lib/task-overview";
 import type { Project, Task } from "@/lib/store/types";
 
 type FilterType = "all" | "mine" | "priority" | "overdue" | "done";
@@ -250,7 +251,8 @@ export function TasksTab({ project, tasks: propTasks, onNewTask, onNewStage }: T
 
   // Status donut chart distribution
   const todoCount = openTasks.filter((t) => t.status === "todo" || (t as any).status === "backlog").length;
-  const inProgressCount = openTasks.filter((t) => t.status === "in_progress").length;
+  // shared definition (task-overview.ts): in progress and NOT blocked, same as the Tasks page strip and Team Workload
+  const inProgressCount = openTasks.filter((t) => isOverviewInProgress(t)).length;
   const inReviewCount = openTasks.filter((t) => t.status === "review" || t.status === "submitted_for_review").length;
   const totalOpenCount = openTasks.length;
 

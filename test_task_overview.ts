@@ -166,5 +166,10 @@ const rows = computeStaffWorkload(firm, TZ, TODAY);
 const rA = rows.find((r) => r.assigneeId === "staffA")!, rB = rows.find((r) => r.assigneeId === "staffB")!;
 assert(rA.inProgress === 1 && rB.inProgress === 0, "workload rows use the same In progress definition (staffB's blocked task is not In progress)");
 
+// wiring guard: the live project Task tab (components/project/TasksTab.tsx) counts In progress with the shared definition
+const tabSrc = require("fs").readFileSync("src/components/project/TasksTab.tsx", "utf8") as string;
+assert(/inProgressCount = openTasks\.filter\(\(t\) => isOverviewInProgress\(t\)\)/.test(tabSrc), "project Task tab: In progress count uses isOverviewInProgress");
+assert(!/status === "in_progress"\)\.length/.test(tabSrc), "project Task tab: no status-only In progress count left");
+
 console.log(`\nPassed: ${passed}  Failed: ${failed}`);
 process.exit(failed ? 1 : 0);
