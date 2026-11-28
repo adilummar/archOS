@@ -5,6 +5,7 @@ import { format, isPast, parseISO } from "date-fns";
 import { CheckSquare, Search } from "lucide-react";
 import { Task, Project, User } from "@/lib/store/types";
 import { getSubtaskProgress, isTaskInProgress, getTaskActionState } from "@/lib/task-utils";
+import { isOverviewInProgress } from "@/lib/task-overview";
 import { RevisionChip } from "@/components/tasks/TaskActionIndicator";
 
 export default function StaffTasksView({
@@ -25,7 +26,7 @@ export default function StaffTasksView({
     const now = new Date();
     return {
       all: tasks.length,
-      in_progress: tasks.filter((t) => isTaskInProgress(t.status)).length,
+      in_progress: tasks.filter((t) => isOverviewInProgress(t)).length,
       overdue: tasks.filter((t) => !["completed", "done", "approved"].includes(t.status) && t.dueDate && parseISO(t.dueDate) < now).length,
       done: tasks.filter((t) => ["completed", "done", "approved"].includes(t.status)).length,
     };
@@ -36,7 +37,7 @@ export default function StaffTasksView({
     const now = new Date();
 
     if (taskFilter === "in_progress") {
-      result = result.filter((t) => isTaskInProgress(t.status));
+      result = result.filter((t) => isOverviewInProgress(t));
     } else if (taskFilter === "overdue") {
       result = result.filter((t) => !["completed", "done", "approved"].includes(t.status) && t.dueDate && parseISO(t.dueDate) < now);
     } else if (taskFilter === "done") {

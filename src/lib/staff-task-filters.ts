@@ -1,5 +1,6 @@
 import { parseISO } from "date-fns";
-import { isTaskCompleted, isTaskInProgress } from "./task-utils";
+import { isTaskCompleted } from "./task-utils";
+import { isOverviewInProgress } from "./task-overview";
 
 /**
  * Task filters of the Staff profile "Tasks" tab (pure). Same convention as the firm Tasks page:
@@ -12,6 +13,8 @@ export type ProfileTaskFilter = "all" | "in_progress" | "overdue" | "done";
 
 interface ProfileTaskLike {
   status: string;
+  /** Task.isBlocked flag: a flagged task is Blocked, not In progress (one definition, see task-overview.ts). */
+  isBlocked?: boolean | null;
   dueDate?: string | Date | null;
 }
 
@@ -32,7 +35,7 @@ export function isProfileTaskOverdue(t: ProfileTaskLike, now: Date): boolean {
 export function matchesProfileTaskFilter(t: ProfileTaskLike, filter: ProfileTaskFilter, now: Date): boolean {
   if (filter === "done") return isTaskCompleted(t.status);
   if (filter === "overdue") return isProfileTaskOverdue(t, now);
-  if (filter === "in_progress") return isTaskInProgress(t.status);
+  if (filter === "in_progress") return isOverviewInProgress(t);
   return isProfileTaskWorking(t); // "all"
 }
 

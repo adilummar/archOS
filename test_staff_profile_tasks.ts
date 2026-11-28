@@ -27,6 +27,11 @@ assert(!matchesProfileTaskFilter(t("cancelled"), "done", NOW), "cancelled: not i
 assert(!matchesProfileTaskFilter(t("cancelled", PAST), "overdue", NOW), "cancelled with a past due date: not overdue");
 assert(!matchesProfileTaskFilter(t("cancelled"), "in_progress", NOW), "cancelled: not in progress");
 
+console.log("=== one definition: a flagged-blocked task is Blocked, not In progress (task-overview.ts) ===");
+assert(!matchesProfileTaskFilter({ ...t("in_progress"), isBlocked: true }, "in_progress", NOW), "in_progress + isBlocked flag: not In progress");
+assert(!matchesProfileTaskFilter(t("blocked"), "in_progress", NOW), "status blocked: not In progress");
+assert(matchesProfileTaskFilter({ ...t("in_progress"), isBlocked: false }, "in_progress", NOW), "unflagged in_progress: In progress");
+
 console.log("=== in progress / overdue ===");
 assert(matchesProfileTaskFilter(t("in_progress"), "in_progress", NOW) && !matchesProfileTaskFilter(t("todo"), "in_progress", NOW), "in progress filter = in_progress only");
 assert(isProfileTaskOverdue(t("todo", PAST), NOW) === true, "working task past due is overdue");

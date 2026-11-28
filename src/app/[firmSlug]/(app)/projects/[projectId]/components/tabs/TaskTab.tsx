@@ -6,6 +6,7 @@ import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { TaskDrawer } from "@/components/drawers/TaskDrawer";
 import type { Project, Task, ProjectStage } from "@/lib/store/types";
 import { isTaskInProgress, isTaskCompleted } from "@/lib/task-utils";
+import { isOverviewInProgress } from "@/lib/task-overview";
 import { ClientRevisionTaskBadge } from "@/components/tasks/TaskActionIndicator";
 
 interface TaskTabProps {
@@ -61,9 +62,8 @@ export function TaskTab({ project }: TaskTabProps) {
   const completedTasks = tasks.filter(
     (t) => isTaskCompleted(t.status)
   ).length;
-  const inProgressTasks = tasks.filter(
-    (t) => isTaskInProgress(t.status)
-  ).length;
+  // the count uses the shared definition (in progress and NOT blocked); the per-row badge below stays a status presentation
+  const inProgressTasks = tasks.filter((t) => isOverviewInProgress(t)).length;
   const inReviewTasks = tasks.filter(
     (t) => t.status === "submitted_for_review" || t.status === "review"
   ).length;
