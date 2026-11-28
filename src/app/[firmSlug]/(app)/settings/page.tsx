@@ -7,6 +7,7 @@
 import { useEffect, useState, Suspense } from "react";
 import { useRouter, usePathname, useSearchParams, useParams } from "next/navigation";
 import Link from "next/link";
+import { getVisibleSettingsNav, resolveActiveSection, type SettingsSection, type SettingsGroupIcon } from "@/lib/settings-nav";
 import {
   ArrowLeft,
   Building2,
@@ -33,6 +34,8 @@ import {
   Copy,
   Star,
   Layers,
+  Workflow,
+  Wallet,
 } from "lucide-react";
 import { ProjectCategoriesSection } from "@/components/settings/ProjectCategoriesSection";
 import { WorkingDaysHolidaysSection } from "@/components/settings/WorkingDaysHolidaysSection";
@@ -69,26 +72,8 @@ import type { User, Role, ProjectTemplate, TemplateStage, TemplateTask } from "@
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type Section =
-  | "general-profile"
-  | "attendance-hours"
-  | "working-days-holidays"
-  | "project-templates"
-  | "project-categories"
-  | "staff-roles"
-  | "leave-policies"
-  | "project-config"
-  | "finance-defaults"
-  | "notifications"
-  | "firm-profile"
-  | "portal-settings"
-  | "leave-settings";
+type Section = SettingsSection;
 
-interface NavItem {
-  id: Section;
-  label: string;
-  icon: React.ReactNode;
-}
 
 // ─── Skeleton ─────────────────────────────────────────────────────────────────
 
@@ -135,7 +120,7 @@ function SettingsSkeleton() {
       {/* Sidebar skeleton */}
       <div
         style={{
-          width: 220,
+          width: 240,
           borderRight: "1px solid var(--color-border)",
           padding: "28px 16px",
           display: "flex",
@@ -146,8 +131,13 @@ function SettingsSkeleton() {
       >
         <SkeletonBlock height={16} width={80} />
         <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-          {[0, 1, 2, 3, 4].map((i) => (
-            <SkeletonBlock key={i} height={36} />
+          {[3, 4, 1, 1, 1].map((n, gi) => (
+            <div key={gi} style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: gi === 0 ? 0 : 10 }}>
+              <SkeletonBlock height={14} width={110} />
+              {Array.from({ length: n }).map((_, i) => (
+                <SkeletonBlock key={i} height={32} />
+              ))}
+            </div>
           ))}
         </div>
       </div>
@@ -2605,58 +2595,13 @@ function AccessDenied() {
 
 // ─── Settings Page ────────────────────────────────────────────────────────────
 
-const NAV_ITEMS: NavItem[] = [
-  {
-    id: "general-profile",
-    label: "General Profile",
-    icon: <Building2 size={15} strokeWidth={1.5} />,
-  },
-  {
-    id: "attendance-hours",
-    label: "Attendance & Hours",
-    icon: <Clock size={15} strokeWidth={1.5} />,
-  },
-  {
-    id: "working-days-holidays",
-    label: "Working Days & Holidays",
-    icon: <CalendarDays size={15} strokeWidth={1.5} />,
-  },
-  {
-    id: "project-templates",
-    label: "Templates & Workflows",
-    icon: <LayoutTemplate size={15} strokeWidth={1.5} />,
-  },
-  {
-    id: "project-categories",
-    label: "Project Categories",
-    icon: <Layers size={15} strokeWidth={1.5} />,
-  },
-  {
-    id: "staff-roles",
-    label: "Team & Roles",
-    icon: <Users size={15} strokeWidth={1.5} />,
-  },
-  {
-    id: "leave-policies",
-    label: "Leave & Policies",
-    icon: <CalendarDays size={15} strokeWidth={1.5} />,
-  },
-  {
-    id: "project-config",
-    label: "Project Configuration",
-    icon: <Sliders size={15} strokeWidth={1.5} />,
-  },
-  {
-    id: "finance-defaults",
-    label: "Finance & Billing",
-    icon: <Receipt size={15} strokeWidth={1.5} />,
-  },
-  {
-    id: "notifications",
-    label: "Notifications",
-    icon: <Bell size={15} strokeWidth={1.5} />,
-  },
-];
+const GROUP_ICONS: Record<SettingsGroupIcon, React.ReactNode> = {
+  workspace: <Building2 size={14} strokeWidth={1.5} />,
+  people: <Users size={14} strokeWidth={1.5} />,
+  workflow: <Workflow size={14} strokeWidth={1.5} />,
+  finance: <Wallet size={14} strokeWidth={1.5} />,
+  preferences: <Sliders size={14} strokeWidth={1.5} />,
+};
 
 function SettingsContent() {
   const user = useAuthStore((s) => s.user);
@@ -2669,24 +2614,9 @@ function SettingsContent() {
   const firmSlug = params?.firmSlug ?? "";
   
   const isAuthorized = user?.role === "admin" || user?.role === "team_lead";
-  const availableNavItems = user?.role === "team_lead"
-    ? NAV_ITEMS.filter((item) => item.id === "project-templates" || item.id === "notifications")
-    : NAV_ITEMS;
-
-  const rawSectionParam = searchParams.get("section");
-  const normalizedParam: Section | null =
-    rawSectionParam === "firm-profile"
-      ? "general-profile"
-      : rawSectionParam === "portal-settings"
-      ? "project-config"
-      : rawSectionParam === "leave-settings"
-      ? "leave-policies"
-      : (rawSectionParam as Section | null);
-
-  const defaultSection: Section = user?.role === "team_lead" ? "project-templates" : "general-profile";
-  const activeSection: Section = (normalizedParam && availableNavItems.some((i) => i.id === normalizedParam))
-    ? normalizedParam
-    : defaultSection;
+  const navGroups = getVisibleSettingsNav(user?.role);
+  // legacy ?section= values are normalised; a target the role cannot see lands on the role's default (never access-denied)
+  const activeSection: Section = resolveActiveSection(searchParams.get("section"), user?.role);
 
   const handleSectionChange = (id: Section) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -2707,6 +2637,8 @@ function SettingsContent() {
   return (
     <>
       <style>{`
+        .settings-nav-link:hover:not([aria-current="page"]) { background: rgba(255, 255, 255, 0.05) !important; color: var(--color-text-primary) !important; }
+        .settings-nav-link:focus-visible { outline: 2px solid var(--color-status-good); outline-offset: 2px; }
         @keyframes shimmer {
           0% { transform: translateX(-100%); }
           100% { transform: translateX(100%); }
@@ -2723,7 +2655,7 @@ function SettingsContent() {
         />
 
         {/* ── Left sidebar nav ── */}
-        <nav aria-label="Settings navigation" className="w-full md:w-[240px] shrink-0 border-b md:border-b-0 md:border-r border-[#2B2B2B] p-4 md:py-6 md:px-3 flex flex-row md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto whitespace-nowrap sticky top-0 md:h-[calc(100vh-52px)] z-10 bg-[#0B0B0B]">
+        <nav aria-label="Settings navigation" className="w-full md:w-[240px] shrink-0 border-b md:border-b-0 md:border-r border-[#2B2B2B] p-4 md:py-6 md:px-3 flex flex-row md:flex-col items-center md:items-stretch gap-1.5 overflow-x-auto md:overflow-y-auto whitespace-nowrap sticky top-0 md:h-[calc(100vh-52px)] z-10 bg-[#0B0B0B]">
           <Link
             href={`/${firmSlug}/dashboard`}
             style={{
@@ -2760,7 +2692,7 @@ function SettingsContent() {
             style={{
               fontSize: "11px",
               fontWeight: 700,
-              color: "#8C877D",
+              color: "var(--color-text-muted)",
               letterSpacing: "0.08em",
               textTransform: "uppercase",
               padding: "0 12px 6px",
@@ -2770,59 +2702,72 @@ function SettingsContent() {
             Settings
           </p>
 
-          {availableNavItems.map((item) => {
-            const isActive = activeSection === item.id;
+          {navGroups.map((group, gi) => {
+            const groupActive = group.items.some((i) => i.id === activeSection);
+            const headingId = `settings-nav-${group.id}`;
             return (
-              <button
-                key={item.id}
-                onClick={() => handleSectionChange(item.id)}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 10,
-                  padding: "10px 14px",
-                  borderRadius: "99px",
-                  border: isActive ? "1px solid rgba(111, 220, 149, 0.25)" : "1px solid transparent",
-                  background: isActive ? "rgba(111, 220, 149, 0.12)" : "transparent",
-                  color: isActive ? "#6FDC95" : "#CFCAC4",
-                  fontSize: "13px",
-                  fontWeight: isActive ? 600 : 400,
-                  cursor: "pointer",
-                  textAlign: "left",
-                  width: "100%",
-                  minHeight: "42px",
-                  transition: "all var(--duration-fast)",
-                }}
-                onMouseEnter={(e) => {
-                  if (!isActive) {
-                    e.currentTarget.style.background = "rgba(255, 255, 255, 0.05)";
-                    e.currentTarget.style.color = "#F5F2EB";
-                  }
-                }}
-                onMouseLeave={(e) => {
-                  if (!isActive) {
-                    e.currentTarget.style.background = "transparent";
-                    e.currentTarget.style.color = "#CFCAC4";
-                  }
-                }}
+              <section
+                key={group.id}
+                aria-labelledby={headingId}
+                className={`flex shrink-0 flex-row items-center gap-1.5 md:flex-col md:items-stretch md:gap-0 ${gi === 0 ? "" : "ml-1 border-l border-[var(--color-border-subtle)] pl-3 md:ml-0 md:mt-[10px] md:border-l-0 md:border-t md:pl-0 md:pt-3"}`}
               >
-                <span
+                <h2
+                  id={headingId}
+                  className="px-0 pb-0 md:px-3 md:pb-1.5"
                   style={{
-                    color: isActive ? "#6FDC95" : "#8C877D",
                     display: "flex",
                     alignItems: "center",
-                    flexShrink: 0,
+                    gap: 8,
+                    margin: 0,
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    letterSpacing: "0.02em",
+                    color: groupActive ? "var(--color-text-primary)" : "var(--color-text-muted)",
                   }}
                 >
-                  {item.icon}
-                </span>
-                {item.label}
-                {isActive && (
-                  <span style={{ marginLeft: "auto" }}>
-                    <ChevronRight size={12} strokeWidth={2} style={{ color: "#6FDC95" }} />
+                  <span style={{ display: "flex", color: groupActive ? "var(--color-status-good)" : "var(--color-text-muted)" }}>
+                    {GROUP_ICONS[group.icon]}
                   </span>
-                )}
-              </button>
+                  {group.label}
+                </h2>
+                <ul className="flex flex-row gap-1.5 md:flex-col md:gap-0.5" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                  {group.items.map((item) => {
+                    const isActive = activeSection === item.id;
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          onClick={() => handleSectionChange(item.id)}
+                          aria-current={isActive ? "page" : undefined}
+                          className="settings-nav-link py-[7px] pl-3.5 pr-3.5 md:pl-[34px]"
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            width: "100%",
+                            minHeight: "36px",
+                            borderRadius: "99px",
+                            border: isActive ? "1px solid rgba(111, 220, 149, 0.25)" : "1px solid transparent",
+                            background: isActive ? "var(--color-status-good-muted)" : "transparent",
+                            color: isActive ? "var(--color-status-good)" : "var(--color-text-secondary)",
+                            fontSize: "13px",
+                            fontWeight: isActive ? 600 : 400,
+                            cursor: "pointer",
+                            textAlign: "left",
+                            transition: "all var(--duration-fast)",
+                          }}
+                        >
+                          {item.label}
+                          {isActive && (
+                            <span style={{ marginLeft: "auto" }}>
+                              <ChevronRight size={12} strokeWidth={2} style={{ color: "var(--color-status-good)" }} />
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
             );
           })}
         </nav>
