@@ -1,0 +1,33 @@
+/**
+ * Source guard: surfaces that were connected to real data must not regain mock / hardcoded / fallback numbers or read from the Zustand
+ * mock stores. Pure (reads source files). Run: .\scripts\predeploy-check.ps1 -Tests test_no_mock_stats.ts
+ * Add a surface here in the same commit that connects it.
+ */
+import { readFileSync } from "fs";
+
+let passed = 0, failed = 0;
+function assert(c: boolean, m: string) { if (c) { passed++; console.log(`  ✓ ${m}`); } else { failed++; console.error(`  ✗ ${m}`); } }
+const src = (p: string) => readFileSync(p, "utf8");
+const FORBIDDEN: Array<[RegExp, string]> = [
+  [/\|\|\s*(14|10|3|4|1)\b(?!\d)/, "numeric fallback after || (14 / 10 / 3 / 4 / 1)"],
+  [/Harbour Tower|Riverside Villas/, "hardcoded filler project titles"],
+  [/\b78%|Billable|\+4% vs|71%|86%/, "hardcoded utilization / billable / on-time / delta figures"],
+  [/Wi-?Fi \$\{|"Wi-?Fi |Geofence \d|Site visit · /, "invented attendance method text"],
+  [/baseline\s*=\s*\[/, "hardcoded chart baseline"],
+  [/useProjectStore|useFirmStore|useTimeStore|useNotificationStore/, "Zustand mock store read"],
+];
+function guard(label: string, path: string, allow: string[] = []) {
+  const text = src(path);
+  for (const [re, why] of FORBIDDEN) {
+    if (allow.includes(why)) continue;
+    assert(!re.test(text), `${label}: no ${why}`);
+  }
+}
+
+console.log("=== dashboard ===");
+guard("dashboard page", "src/app/[firmSlug]/(app)/dashboard/page.tsx");
+assert(/useDashboardSummary\(/.test(src("src/app/[firmSlug]/(app)/dashboard/page.tsx")), "dashboard reads GET /api/v1/dashboard/summary");
+assert(!/useTasks\(|useStaff\(/.test(src("src/app/[firmSlug]/(app)/dashboard/page.tsx")), "dashboard no longer recomputes from the raw task / staff lists");
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed === 0 ? 0 : 1);
