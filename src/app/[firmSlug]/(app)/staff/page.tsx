@@ -63,7 +63,7 @@ export default function StaffPage() {
   const todayDisplay = useMemo(() => format(parseISO(todayStr), "EEE d MMM"), [todayStr]);
   const firmOfficeStartTime = firmPolicy?.officeStartTime || (firm as any)?.officeStartTime || "09:15";
 
-  // Derive status, workload, and task info for each team member
+  // Derive status and task info for each team member
   const processedStaff = useMemo(() => {
     return staffList.map((s: any) => {
       const session = s.attendanceSessions?.[0];
@@ -336,7 +336,7 @@ export default function StaffPage() {
           </div>
         </div>
 
-        {/* Search, Filter Pills, and Workload Legend */}
+        {/* Search, Filter Pills, and Open-tasks Legend */}
         <div className="staff-flex-row" style={{ gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
           {/* Search Box */}
           <div
