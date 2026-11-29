@@ -719,8 +719,9 @@ export default function AttendancePage() {
         {/* ========================================================================= */}
         {/* TAB 1: DAILY ATTENDANCE (Firm Wide + Personal Clock-in)                   */}
         {/* ========================================================================= */}
-        {/* Own corrections (same panel the Team Workspace uses). A Team Lead's own request is reviewed by an Admin; an Admin's own is a flagged self-review. */}
-        {isPrivileged && user && firmId && <AttendanceCorrectionRequestPanel firmId={firmId} userId={user.id} />}
+        {/* Own corrections for every role that checks in (Staff used to find this panel only on the Team Workspace page, which is gone).
+            A Team Lead's own request is reviewed by an Admin; an Admin's own is a flagged self-review. */}
+        {(isPrivileged || user?.role === "staff") && user && firmId && <AttendanceCorrectionRequestPanel firmId={firmId} userId={user.id} />}
         {isPrivileged && <AttendanceCorrectionReviewPanel />}
 
       {activeTab === "daily" && isPrivileged && (

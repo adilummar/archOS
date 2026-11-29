@@ -44,5 +44,11 @@ const uses = ["src/components/dashboard/StaffHeroTimers.tsx", "src/components/wo
 assert(uses.includes("src/components/dashboard/StaffHeroTimers.tsx"), "StaffHeroTimers renders the workday timer");
 assert(!/useStaffWorkspaceMutations/.test(MYDAY) || !/accumulatedWorkSeconds/.test(MYDAY), "the new dashboard blocks do not re-implement a timer");
 
+console.log("=== correction requests: Staff keep them, on the Attendance page ===");
+const ATT = src("src/app/[firmSlug]/(app)/attendance/page.tsx");
+assert(/\(isPrivileged \|\| user\?\.role === "staff"\) && user && firmId && <AttendanceCorrectionRequestPanel/.test(ATT), "Attendance page renders the own-corrections panel for Staff (and Admin / Team Lead, as before)");
+assert(!/\{isPrivileged && user && firmId && <AttendanceCorrectionRequestPanel/.test(ATT), "it is no longer privileged-only");
+assert(/\{isPrivileged && <AttendanceCorrectionReviewPanel/.test(ATT), "the REVIEW panel stays for Admin / Team Lead only");
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);
