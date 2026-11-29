@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { projectProgressFromCounts } from "@/lib/dashboard-stats";
 import { leadProjectScope } from "@/lib/lead-scope";
 import { cancelScheduledEventsForProjectTx, projectHasEventRecordsTx } from "./event.service";
 import { withAuthTx } from "@/lib/db-tx";
@@ -63,7 +64,7 @@ export async function getProjects(ctx: AuthContext, firmId: string) {
     } else if (ctx.role === "staff") {
       where.staffMembers = { some: { userId: ctx.userId, status: "active" } };
     }
-    return tx.project.findMany({
+    const projects = await tx.project.findMany({
       where,
       include: {
         client: {
@@ -116,6 +117,19 @@ export async function getProjects(ctx: AuthContext, firmId: string) {
         createdAt: "desc"
       }
     });
+    // ONE progress definition (dashboard-stats.projectProgressFromCounts): completed / counted tasks of the project, unassigned counted,
+    // cancelled + archived not. Counted in SQL for exactly the projects this caller may see (the list is already role-scoped above).
+    const ids = projects.map((p) => p.id);
+    const grouped = ids.length
+      ? await tx.task.groupBy({ by: ["projectId", "status"], where: { firmId, isArchived: false, projectId: { in: ids } }, _count: { _all: true } })
+      : [];
+    const byProject = new Map<string, Record<string, number>>();
+    for (const g of grouped) {
+      const m = byProject.get(g.projectId) ?? {};
+      m[g.status] = g._count._all;
+      byProject.set(g.projectId, m);
+    }
+    return projects.map((p) => ({ ...p, taskStats: projectProgressFromCounts(byProject.get(p.id) ?? {}) }));
   });
 }
 

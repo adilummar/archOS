@@ -3,7 +3,10 @@
  * Everything here reuses the shared definitions in task-overview.ts (open / overdue / in review / completed / blocked); nothing new is
  * invented. All dates are firm-local calendar days (YYYY-MM-DD) in the firm timezone.
  */
-import { computeTasksOverview, OVERVIEW_COMPLETED_STATUSES, weekEndSunday, type OverviewTaskInput } from "./task-overview";
+import {
+  computeTasksOverview, OVERVIEW_COMPLETED_STATUSES, OVERVIEW_TODO_STATUSES, OVERVIEW_IN_PROGRESS_STATUSES, OVERVIEW_BLOCKED_STATUSES,
+  OVERVIEW_IN_REVIEW_STATUSES, OVERVIEW_REWORK_STATUSES, weekEndSunday, type OverviewTaskInput,
+} from "./task-overview";
 import { weekStartMonday } from "./my-work";
 import { getDateInTimezone } from "./timezone";
 import { isWorkingDay, type FirmCalendar } from "./working-days";
@@ -22,6 +25,18 @@ const CLOSED = new Set<string>([...OVERVIEW_COMPLETED_STATUSES, "cancelled"]);
 export function projectProgress(tasks: readonly OverviewTaskInput[]): { done: number; total: number; pct: number | null } {
   const m = computeTasksOverview(tasks, "UTC", "1970-01-01");
   return { done: m.completed, total: m.total, pct: m.completionPct };
+}
+
+/** The same definition from per-status counts (used by the projects payload, which counts in SQL instead of shipping every task). */
+export function projectProgressFromCounts(byStatus: Readonly<Record<string, number>>): { done: number; total: number; pct: number | null } {
+  const KNOWN = new Set<string>([...OVERVIEW_TODO_STATUSES, ...OVERVIEW_IN_PROGRESS_STATUSES, ...OVERVIEW_BLOCKED_STATUSES, ...OVERVIEW_IN_REVIEW_STATUSES, ...OVERVIEW_REWORK_STATUSES, ...OVERVIEW_COMPLETED_STATUSES]);
+  let total = 0, done = 0;
+  for (const [status, n] of Object.entries(byStatus)) {
+    if (!KNOWN.has(status)) continue; // cancelled and unknown statuses are not counted
+    total += n;
+    if ((OVERVIEW_COMPLETED_STATUSES as readonly string[]).includes(status)) done += n;
+  }
+  return { done, total, pct: total > 0 ? Math.round((done / total) * 100) : null };
 }
 
 /** A project is at risk when it has at least one overdue open task (the same rule the project Overview "Schedule" card uses). */

@@ -2,7 +2,7 @@
  * Pure dashboard / project statistic formulas (src/lib/dashboard-stats.ts). Run: .\scripts\predeploy-check.ps1 -Tests test_dashboard_stats.ts
  */
 import {
-  projectProgress, isProjectAtRisk, projectHealth, countOpenPriorityTasks, weekChart, officeDayMinutes, workingDaysBetween,
+  projectProgress, projectProgressFromCounts, isProjectAtRisk, projectHealth, countOpenPriorityTasks, weekChart, officeDayMinutes, workingDaysBetween,
   expectedMinutesPerPerson, utilizationPct, onTimePct, deltaPoints,
 } from "./src/lib/dashboard-stats";
 
@@ -18,6 +18,14 @@ assert(p1.done === 2 && p1.total === 4 && p1.pct === 50, "2 of 4 counted tasks (
 assert(projectProgress([t("cancelled"), t("cancelled")]).pct === null, "only cancelled tasks: null");
 assert(projectProgress([t("approved"), t("blocked", { isBlocked: true })]).pct === 50, "blocked counts as open");
 assert(projectProgress([t("completed"), t("weird_status")]).total === 1, "unknown status ignored (same as the Tasks strip)");
+
+console.log("=== projectProgressFromCounts: the SQL-count form of the SAME definition ===");
+const cases: Array<Array<[string, number]>> = [[], [["completed", 2], ["todo", 2], ["cancelled", 5]], [["approved", 1], ["blocked", 1], ["weird", 9]], [["cancelled", 3]]];
+for (const c of cases) {
+  const tasks = c.flatMap(([st, n]) => Array.from({ length: n }, () => t(st)));
+  const a1 = projectProgress(tasks), b1 = projectProgressFromCounts(Object.fromEntries(c));
+  assert(a1.done === b1.done && a1.total === b1.total && a1.pct === b1.pct, `counts form equals the list form for ${JSON.stringify(c)} (${b1.done}/${b1.total} ${b1.pct})`);
+}
 
 console.log("=== at risk / project health ===");
 const TODAY = "2026-11-27";

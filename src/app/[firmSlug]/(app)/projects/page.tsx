@@ -15,9 +15,7 @@ import {
   Trash2,
   AlertTriangle,
 } from "lucide-react";
-import { useProjectStore } from "@/lib/store/project.store";
 import { useProjects, useDeleteProject } from "@/hooks/useProjects";
-import { useTasks } from "@/hooks/useTasks";
 import { useTaskStore } from "@/lib/store/task.store";
 import { useFirmStore } from "@/lib/store/firm.store";
 import { useAuthStore } from "@/lib/store/auth.store";
@@ -69,8 +67,6 @@ export default function ProjectsPage() {
 
   const user = useAuthStore((s) => s.user);
   const firm = useAuthStore((s) => s.firm);
-  const { data: tasks = [] } = useTasks(firm?.id || "");
-  const uiProjects = useProjectStore((s) => s.projects);
   const { data: projects = [], isLoading, error } = useProjects(firm?.id || "");
   const { data: categories = [] } = useCategories(firm?.id || "", { includeInactive: true, hasProjects: true });
   const { data: staffList = [] } = useStaff(firm?.id || "");
@@ -158,24 +154,8 @@ export default function ProjectsPage() {
     }
   }, [categoryFilter, availableCategories]);
 
-  // One O(tasks) pass instead of per-card (and per-sort-comparison) task.filter() calls. Same maths as projectCompletion().
-  const taskStatsByProject = useMemo(() => {
-    const stats = new Map<string, { total: number; closed: number; progress: number }>();
-    for (const t of tasks) {
-      let st = stats.get(t.projectId);
-      if (!st) {
-        st = { total: 0, closed: 0, progress: 0 };
-        stats.set(t.projectId, st);
-      }
-      st.total++;
-      if (isTaskCompleted(t.status)) st.closed++;
-    }
-    stats.forEach((st) => {
-      st.progress = st.total === 0 ? 0 : Math.round((st.closed / st.total) * 100);
-    });
-    return stats;
-  }, [tasks]);
-  const getProgress = (projectId: string) => taskStatsByProject.get(projectId)?.progress ?? 0;
+  // Progress comes from the server (GET /api/v1/projects -> taskStats): ONE definition shared with the project Overview and the staff profile.
+  const statsOf = (p: { taskStats?: { done: number; total: number; pct: number | null } }) => p.taskStats ?? { done: 0, total: 0, pct: null };
 
   // 1. Filter eligible projects by non-status filters (Category / Project Type, Search Query)
   const baseFilteredProjects = useMemo(() => {
@@ -260,8 +240,8 @@ export default function ProjectsPage() {
         case "value_desc":
           return (b.feeAgreed || 0) - (a.feeAgreed || 0);
         case "progress": {
-          const progA = taskStatsByProject.get(a.id)?.progress ?? 0;
-          const progB = taskStatsByProject.get(b.id)?.progress ?? 0;
+          const progA = statsOf(a).pct ?? -1;
+          const progB = statsOf(b).pct ?? -1;
           return progB - progA;
         }
         default:
@@ -270,7 +250,7 @@ export default function ProjectsPage() {
     });
 
     return sorted;
-  }, [baseFilteredProjects, statusFilter, sortOption, taskStatsByProject, firm, user]);
+  }, [baseFilteredProjects, statusFilter, sortOption, firm, user]);
 
   // O(1) lookups for the per-card helpers below (previously a linear staff/user scan per card, per member).
   const staffById = useMemo(() => new Map<string, any>(staffList.map((x: any) => [x.id, x])), [staffList]);
@@ -631,9 +611,8 @@ export default function ProjectsPage() {
         ) : view === "grid" ? (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "20px" }}>
             {visibleProjects.map((p) => {
-              const progress = getProgress(p.id);
-              const projectTasks = { length: taskStatsByProject.get(p.id)?.total ?? 0 };
-              const closedTasks = taskStatsByProject.get(p.id)?.closed ?? 0;
+              const { pct: progressPct, total: totalTasks, done: closedTasks } = statsOf(p);
+              const progress = progressPct ?? 0;
               const stage = p.stages.find((s) => s.id === p.currentStageId);
               const daysLeft = p.expectedEndDate ? differenceInDays(parseISO(p.expectedEndDate), new Date()) : null;
               const isPast = daysLeft !== null && daysLeft < 0;
@@ -743,7 +722,7 @@ export default function ProjectsPage() {
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between" }}>
                       <span style={{ fontSize: 11, color: "#8A8580" }}>Progress</span>
-                      <span style={{ fontSize: 11, color: "#CFCAC4", fontWeight: 500 }}>{closedTasks}/{projectTasks.length} tasks ({progress}%)</span>
+                      <span style={{ fontSize: 11, color: "#CFCAC4", fontWeight: 500 }}>{totalTasks === 0 ? "No tasks yet" : `${closedTasks}/${totalTasks} tasks (${progress}%)`}</span>
                     </div>
                   </div>
 
@@ -796,7 +775,8 @@ export default function ProjectsPage() {
               </thead>
               <tbody>
                 {visibleProjects.map((p) => {
-                  const progress = getProgress(p.id);
+                  const progressPct = statsOf(p).pct;
+                  const progress = progressPct ?? 0;
                   const stage = p.stages.find((s) => s.id === p.currentStageId);
                   const daysLeft = p.expectedEndDate ? differenceInDays(parseISO(p.expectedEndDate), new Date()) : null;
                   const isPast = daysLeft !== null && daysLeft < 0;
@@ -846,7 +826,7 @@ export default function ProjectsPage() {
                           <div style={{ width: "54px", height: "5px", background: "rgba(0, 0, 0, 0.35)", borderRadius: 99, overflow: "hidden" }}>
                             <div style={{ height: "100%", background: "#6FDC95", width: `${progress}%` }} />
                           </div>
-                          <span style={{ fontSize: 11, color: "#8A8580", fontFamily: "var(--font-mono)" }}>{progress}%</span>
+                          <span style={{ fontSize: 11, color: "#8A8580", fontFamily: "var(--font-mono)" }}>{progressPct === null ? "—" : `${progress}%`}</span>
                         </div>
                       </td>
                       <td style={{ padding: "14px 16px" }}>

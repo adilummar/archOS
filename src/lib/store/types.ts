@@ -143,6 +143,8 @@ export interface Project {
   projectArea?: string
   keyConstraints?: string
   tasks?: Task[]
+  /** Server-computed progress (dashboard-stats.projectProgressFromCounts): done / total counted tasks, pct null when none. Present on GET /api/v1/projects. */
+  taskStats?: { done: number; total: number; pct: number | null }
   teamLead?: {
     id: string;
     name: string;

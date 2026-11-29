@@ -29,5 +29,10 @@ guard("dashboard page", "src/app/[firmSlug]/(app)/dashboard/page.tsx");
 assert(/useDashboardSummary\(/.test(src("src/app/[firmSlug]/(app)/dashboard/page.tsx")), "dashboard reads GET /api/v1/dashboard/summary");
 assert(!/useTasks\(|useStaff\(/.test(src("src/app/[firmSlug]/(app)/dashboard/page.tsx")), "dashboard no longer recomputes from the raw task / staff lists");
 
+console.log("=== projects list ===");
+const pl = src("src/app/[firmSlug]/(app)/projects/page.tsx");
+assert(!/useProjectStore|useTasks\(|taskStatsByProject/.test(pl), "projects list: no store projects, no client-side task counting");
+assert(/taskStats/.test(pl), "projects list reads the server taskStats");
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);
