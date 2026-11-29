@@ -27,6 +27,12 @@ export function projectProgress(tasks: readonly OverviewTaskInput[]): { done: nu
   return { done: m.completed, total: m.total, pct: m.completionPct };
 }
 
+/** A person's open and overdue task counts (the Staff list and profile): shared definitions, firm timezone, no percentage (there is no capacity model). */
+export function openAndOverdue(tasks: readonly OverviewTaskInput[], timezone: string, todayStr: string): { open: number; overdue: number } {
+  const m = computeTasksOverview(tasks, timezone, todayStr);
+  return { open: m.active, overdue: m.overdue };
+}
+
 /** The same definition from per-status counts (used by the projects payload, which counts in SQL instead of shipping every task). */
 export function projectProgressFromCounts(byStatus: Readonly<Record<string, number>>): { done: number; total: number; pct: number | null } {
   const KNOWN = new Set<string>([...OVERVIEW_TODO_STATUSES, ...OVERVIEW_IN_PROGRESS_STATUSES, ...OVERVIEW_BLOCKED_STATUSES, ...OVERVIEW_IN_REVIEW_STATUSES, ...OVERVIEW_REWORK_STATUSES, ...OVERVIEW_COMPLETED_STATUSES]);

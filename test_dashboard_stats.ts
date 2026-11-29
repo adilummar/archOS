@@ -3,7 +3,7 @@
  */
 import {
   projectProgress, projectProgressFromCounts, isProjectAtRisk, projectHealth, countOpenPriorityTasks, weekChart, officeDayMinutes, workingDaysBetween,
-  expectedMinutesPerPerson, utilizationPct, onTimePct, deltaPoints,
+  expectedMinutesPerPerson, utilizationPct, onTimePct, deltaPoints, openAndOverdue,
 } from "./src/lib/dashboard-stats";
 
 let passed = 0, failed = 0;
@@ -80,6 +80,15 @@ assert(onTimePct([null, "not_applicable"]) === null && onTimePct([]) === null, "
 assert(onTimePct(["late", "late"]) === 0 && onTimePct(["on_time"]) === 100, "0% and 100% are real values");
 assert(deltaPoints(80, 76) === 4 && deltaPoints(70, 76) === -6, "delta in points");
 assert(deltaPoints(null, 70) === null && deltaPoints(70, null) === null, "no delta unless both weeks have a value");
+
+console.log("=== open / overdue per person ===");
+const oo = openAndOverdue([
+  t("todo", { dueDate: "2026-11-26T06:30:00Z" }), t("in_progress"), t("completed", { dueDate: "2026-11-01T00:00:00Z" }),
+  t("cancelled", { dueDate: "2026-11-01T00:00:00Z" }), t("todo", { dueDate: "2026-11-01T00:00:00Z", isArchived: true }),
+  t("blocked", { isBlocked: true, dueDate: "2026-11-26T18:00:00Z" }),
+], TZ, TODAY);
+assert(oo.open === 3 && oo.overdue === 2, "open = todo + in_progress + blocked (3); overdue = the two past-due open ones; completed, cancelled and archived ignored");
+assert(openAndOverdue([], TZ, TODAY).open === 0 && openAndOverdue([], TZ, TODAY).overdue === 0, "no tasks: 0 open, 0 overdue");
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

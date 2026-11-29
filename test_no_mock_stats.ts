@@ -41,5 +41,11 @@ assert(/projectProgress\(tasks\)/.test(ov), "overview: progress uses the shared 
 assert(!/stageRatio|taskRatio/.test(ov), "overview: no second progress formula (stage + task average)");
 assert(/m\.status \? m\.status === "active" : true/.test(ov), "overview: team workload lists ACTIVE members only");
 
+console.log("=== staff list ===");
+const sl = src("src/app/[firmSlug]/(app)/staff/page.tsx");
+assert(!/openTasksCount \* 22|Math\.min\(95|workload/.test(sl), "staff list: no invented workload percentage");
+assert(/openAndOverdue\(/.test(sl) && /getTodayInTimezone\(firmTimezone\)/.test(sl), "staff list: shared open/overdue helper and the firm-timezone date");
+assert(!/format\(new Date\(\), "yyyy-MM-dd"\)/.test(sl), "staff list: no browser-local 'today'");
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

@@ -6,10 +6,10 @@ import { useAuthStore } from "@/lib/store/auth.store";
 import { useStaff, useAddStaff, useUpdateStaff } from "@/hooks/useStaff";
 import { useProjects, useStaffWorkTime, formatWorkSeconds } from "@/hooks/useProjects";
 import { useTasks } from "@/hooks/useTasks";
-import { format } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { toast } from "@/lib/store/toast.store";
-import { getTimeInTimezone } from "@/lib/timezone";
-import { isTaskCompleted } from "@/lib/task-utils";
+import { getTimeInTimezone, getTodayInTimezone } from "@/lib/timezone";
+import { openAndOverdue } from "@/lib/dashboard-stats";
 import { X, Eye, EyeOff, Search, Download, UserPlus, RotateCcw } from "lucide-react";
 
 export default function StaffPage() {
@@ -57,11 +57,10 @@ export default function StaffPage() {
   const isTeamLead = user?.role === "team_lead";
 
   // Date and Timezone
-  const todayStr = useMemo(() => format(new Date(), "yyyy-MM-dd"), []);
-  const todayDisplay = useMemo(() => format(new Date(), "EEE d MMM"), []);
-
   const firmPolicy = staffList[0]?.firmPolicy || (firm as any);
   const firmTimezone = firmPolicy?.timezone || (firm as any)?.timezone || "Asia/Kolkata";
+  const todayStr = useMemo(() => getTodayInTimezone(firmTimezone), [firmTimezone]);
+  const todayDisplay = useMemo(() => format(parseISO(todayStr), "EEE d MMM"), [todayStr]);
   const firmOfficeStartTime = firmPolicy?.officeStartTime || (firm as any)?.officeStartTime || "09:15";
 
   // Derive status, workload, and task info for each team member
@@ -131,19 +130,13 @@ export default function StaffPage() {
         currentProjectName = "Not checked in";
       }
 
-      // Workload this week
-      const openTasksCount = s.assignedTasks?.filter((t: any) => !isTaskCompleted(t.status) && t.status !== "cancelled")?.length ?? 0;
-      let workload = 0;
-      if (status !== "absent" && status !== "inactive") {
-        workload = Math.min(95, Math.max(35, openTasksCount * 22 || 50));
-      }
-
-      let workloadColor = "#9FE8B5"; // < 70% Obsidian Good
-      if (workload >= 90) {
-        workloadColor = "#FF9A8F"; // >= 90% Obsidian Danger
-      } else if (workload >= 70) {
-        workloadColor = "#FFC38A"; // 70-89% Obsidian Warning
-      }
+      // Open tasks: the shared definition (not completed, not cancelled, not archived) in the firm timezone. There is no capacity model, so
+      // no percentage is shown: just the real counts.
+      const { open: openTasks, overdue: overdueTasks } = openAndOverdue(
+        (s.assignedTasks ?? []).map((t: any) => ({ status: t.status, dueDate: t.dueDate, isBlocked: t.isBlocked, isArchived: t.isArchived })),
+        firmTimezone,
+        todayStr
+      );
 
       return {
         ...s,
@@ -153,8 +146,8 @@ export default function StaffPage() {
         checkInTimeFormatted,
         currentTaskTitle,
         currentProjectName,
-        workload,
-        workloadColor,
+        openTasks,
+        overdueTasks,
       };
     });
   }, [staffList, tasks, projects, todayStr, firmTimezone, firmOfficeStartTime]);
@@ -166,6 +159,9 @@ export default function StaffPage() {
   const absentCount = processedStaff.filter((s) => s.derivedStatus === "absent").length;
   const onLeaveCount = processedStaff.filter((s) => s.statusLabel.includes("Leave")).length;
   const inactiveCount = processedStaff.filter((s) => s.derivedStatus === "inactive").length;
+  // "Active team" = members who can be present / late / absent (inactive people are listed under their own filter, not in this total).
+  const activeCount = totalCount - inactiveCount;
+  const maxOpenTasks = Math.max(1, ...processedStaff.map((s: any) => s.openTasks as number));
 
   // Filtered rows
   const filteredStaff = useMemo(() => {
@@ -227,7 +223,7 @@ export default function StaffPage() {
       toast("No team records to export", "warning");
       return;
     }
-    const headers = ["Name", "Email", "Role", "Designation", "Status", "Working On", "Workload", "Check-in"];
+    const headers = ["Name", "Email", "Role", "Designation", "Status", "Working On", "Open tasks", "Overdue", "Check-in"];
     const rows = filteredStaff.map((s) => [
       `"${s.name}"`,
       `"${s.email}"`,
@@ -235,7 +231,8 @@ export default function StaffPage() {
       `"${s.designation || ""}"`,
       `"${s.statusLabel}"`,
       `"${s.currentTaskTitle} (${s.currentProjectName})"`,
-      `"${s.workload}%"`,
+      `"${s.openTasks}"`,
+      `"${s.overdueTasks}"`,
       `"${s.checkInTimeFormatted}"`,
     ]);
     const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
@@ -288,10 +285,10 @@ export default function StaffPage() {
         <div className="staff-grid" style={{ gridTemplateColumns: "repeat(4, 1fr)", gap: 16, marginBottom: 24 }}>
           {/* Total Staff Tile */}
           <div className="staff-tile">
-            <div className="staff-label-caps" style={{ color: "#CFCAC4" }}>Total team</div>
+            <div className="staff-label-caps" style={{ color: "#CFCAC4" }}>Active team</div>
             <div className="staff-flex-row" style={{ gap: 10, marginTop: 8, alignItems: "baseline" }}>
               <span className="staff-mono" style={{ fontSize: 32, fontWeight: 700, color: "#FFFFFF", lineHeight: 1 }}>
-                {totalCount}
+                {activeCount}
               </span>
               <span style={{ fontSize: 12, color: "#CFCAC4" }}>
                 {todayDisplay}
@@ -441,12 +438,9 @@ export default function StaffPage() {
 
           <span style={{ flex: 1 }} />
 
-          {/* Workload Legend */}
+          {/* Open tasks legend: real counts, no percentage */}
           <div className="staff-flex-row" style={{ gap: 8, fontSize: 12, color: "#8C877D" }}>
-            <span>Workload:</span>
-            <span style={{ color: "#9FE8B5" }}>● &lt;70%</span>
-            <span style={{ color: "#FFC38A" }}>● 70–89%</span>
-            <span style={{ color: "#FF9A8F" }}>● 90%+</span>
+            <span>Open tasks: not completed or cancelled · late = past due</span>
           </div>
         </div>
 
@@ -466,7 +460,7 @@ export default function StaffPage() {
             <div>Team Member</div>
             <div>Status</div>
             <div>Working on now</div>
-            <div>Workload this week</div>
+            <div>Open tasks</div>
             <div style={{ textAlign: "right" }}>Check-in</div>
           </div>
 
@@ -574,13 +568,13 @@ export default function StaffPage() {
                       )}
                     </div>
 
-                    {/* Workload this week */}
+                    {/* Open tasks (real counts) */}
                     <div className="staff-flex-row" style={{ gap: 10 }}>
                       <div className="staff-bar-track" style={{ background: "#242424" }}>
-                        <i style={{ width: `${s.workload}%`, background: s.workloadColor }} />
+                        <i style={{ width: `${s.openTasks === 0 ? 0 : Math.max(6, Math.round((s.openTasks / maxOpenTasks) * 100))}%`, background: s.overdueTasks > 0 ? "#FFC38A" : "#9FE8B5" }} />
                       </div>
-                      <span className="staff-mono" style={{ fontSize: 12, width: 36, textAlign: "right", color: s.workloadColor }}>
-                        {s.workload}%
+                      <span className="staff-mono" style={{ fontSize: 12, minWidth: 64, textAlign: "right", color: s.overdueTasks > 0 ? "#FFC38A" : "#9FE8B5" }}>
+                        {s.openTasks}{s.overdueTasks > 0 ? ` · ${s.overdueTasks} late` : ""}
                       </span>
                     </div>
 
