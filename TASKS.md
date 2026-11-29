@@ -90,6 +90,12 @@ Staging rollout plan (written, not executed): [docs/STAGING_ROLLOUT_CHECKLIST.md
 | 49 | fix(staff-profile): real Overdue tile instead of invented workload (page and service), shared project progress, the in-progress stage instead of stages[0] + a fabricated 'Concept & Planning', this person's own next task, no 'Milestone Review' placeholder, firm-timezone date | e29a9a6 | tsc 0; test_staff_profile_self_scope 13/13; test_no_mock_stats | no |
 | 50 | fix(stats): class C: Finance / CRM / RFI / Variation Orders / Change Requests stay flag-gated and get a permanent 'Sample data' banner (app layout); bell has no mock unread dot; Time Tracker removed from the sidebar and /time redirects to Attendance; old /super page redirects to /super-admin | 68b0394 | tsc 0; test_sample_data_pages 24/24 | no |
 | 51 | docs: batch list rows 43-51 and CLAUDE.md module table (meetings / site visits / site reports are database since the staging release; dashboard summary) | (this commit) | | no |
+| 52 | feat(dashboard): Staff dashboard now has everything the Team Workspace page had. StaffHeroTimers (the ONLY timer UI) renders the full workday + active-task cards for Staff: break elapsed, Interim Departure, Pause Task / Pause Revision, Submit for Review, Switch-to picker; new StaffMyDay blocks on the same /api/v1/staff-workspace query: stale-session banner and the assigned-task queue with client revisions (existing StaffTaskQueue). Staff only; other roles' dashboards unchanged | 10096cf | tsc 0; test_workspace_removal parity matrix; test_staff_dashboard_hero 46/46; browser | no |
+| 53 | feat(attendance): Staff see their own attendance-correction requests on the Attendance page (it was privileged-only there; Staff had it only on the Workspace page) | 2c478bb | tsc 0; test_workspace_removal; browser | no |
+| 54 | fix(nav): Workspace (monitor) sidebar entry removed for every role; Quick Actions tile loses its Staff branch; no source file builds a /workspace link | ffbe1b2 | tsc 0; test_workspace_removal (source scan) | no |
+| 55 | feat(workspace): /workspace is a server-side redirect to the dashboard for every role (page body gone). Rollout checklist text updated; verify_staging_live_suite.js (untracked, holds logins, NOT committed) expects the redirect | 7ea1d25 | tsc 0; test_workspace_removal; browser: 5 roles land on /dashboard | no |
+| 56 | fix(dashboard): the stale-session banner offers Declare End Time only in firms WITHOUT attendance tracking (the server refuses declarations otherwise; the old page offered a button that failed there); attendance firms are told an Admin / Team Lead resolves it | ba1dfce | tsc 0; test_workspace_removal 37/37; browser both ways (flag toggled locally and restored) | no |
+| 57 | docs: batch list rows 52-57 and open items for the Workspace removal | (this commit) | | no |
 
 
 ### Open items from the staff-profile / project-time work (rows 7-11)
@@ -111,6 +117,12 @@ Staging rollout plan (written, not executed): [docs/STAGING_ROLLOUT_CHECKLIST.md
 - [ ] Utilization uses stored attendance minutes (totalWorkMinutes + approved correction minutes) over working days x office hours; leave days are NOT subtracted from expected hours
 - [ ] 'Present days' on the staff profile still counts only days with a check-out (existing definition)
 - [ ] Local QA residue: archos_cr_test now holds only the earlier retired work-session fixtures; TL7 fixtures are removed
+
+### Open items from the Workspace removal (rows 52-57)
+- [ ] STEP 5 (needs owner OK): delete the now-unused WorkdayTimerWidget.tsx and ActiveTaskTimerWidget.tsx, and StaffHeroTimers' unused `compact` variant. Nothing else became unused: GET /api/v1/staff-workspace, its service and every hook mutation are still used
+- [ ] verify_staging_live_suite.js is untracked (it holds staging logins) and was edited locally only; do not commit it
+- [ ] Not verifiable locally today (Sunday): late vs on-time on a WORKING day through the new dashboard; covered by test_late_check_in / test_attendance_late_checkin. The browser check saw the non-working-day case (not counted, weekly off)
+- [ ] Local QA residue in archos_cr_test (work-session and declaration rows are permanent): closed sessions of qa.ontime / qa.stale / qa.double, two declarations for qa.stale / qa.double, one client revision on 'QA Other Done Task' (assigned to qa.ontime); qa.ontime's attendance rows and QA task statuses were reset; the two stale sessions were resolved by an Admin through the app
 
 ### Open items from the check-in lateness / task feature (rows 3-6)
 - [ ] NOT verified in a browser: workspace-page check-in picker (WorkdayTimerWidget; only its render + late line), "Return to Studio" (same-day return) picker, mobile layout, a firm WITHOUT the Attendance feature (DB-tested only), the Attendance page's own admin check-in form, a holiday / weekend / approved-leave check-in (DB-tested only), DST firm (unit-tested only)
