@@ -33,6 +33,12 @@ const parity: Array<[string, RegExp, string]> = [
 for (const [name, re, text] of parity) assert(re.test(text), `dashboard: ${name}`);
 assert(!/firmSlug\}\/workspace/.test(HERO), "the timers no longer link to /workspace");
 
+console.log("=== stale-session banner: the action exists only where the server allows it ===");
+assert(/declarationsAllowed = !\(firm\?\.enabledFeatures \?\? \[\]\)\.includes\("ATTENDANCE"\)/.test(MYDAY), "declarations are offered only in firms WITHOUT attendance tracking (the server refuses them otherwise)");
+assert(/declarationsAllowed && stale\.map/.test(MYDAY) && /declarationsAllowed && selected && <DeclarationDialog/.test(MYDAY), "button and dialog are both gated by it");
+assert(/Admin or Team Lead will resolve it/.test(MYDAY), "in an attendance firm the banner tells the person who resolves it instead");
+assert(/End-time declarations are only available for firms without attendance tracking/.test(src("src/services/work-session-resolution.service.ts")), "the server rule the banner follows is still in place");
+
 console.log("=== the dashboard wires them for Staff only ===");
 assert(/user\.role === "staff" && <StaleSessionBanner \/>/.test(DASH), "stale banner: Staff only");
 assert(/user\.role === "staff" && <StaffWorkQueue \/>/.test(DASH), "work queue: Staff only");
