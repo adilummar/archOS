@@ -64,5 +64,13 @@ function walk(dir: string, out: string[] = []): string[] {
 const offenders = walk("src").filter((f) => !f.includes("(app)/workspace/") && /\/\$\{[A-Za-z.]*[sS]lug\}\/workspace|`\/\$\{firmSlug\}\/workspace|\/\$\{params\.firmSlug\}\/workspace/.test(src(f)));
 assert(offenders.length === 0, `no source file builds a /workspace link (${offenders.join(", ") || "none"})`);
 
+console.log("=== /workspace redirects everyone to the dashboard ===");
+const WS = src("src/app/[firmSlug]/(app)/workspace/page.tsx");
+assert(/redirect\(`\/\$\{firmSlug\}\/dashboard`\)/.test(WS), "the page redirects to /{firm}/dashboard");
+assert(!/useAuthStore|user\.role|role ===|useStaffWorkspace|"use client"/.test(WS), "no role branching: the same redirect for Admin, Team Lead, Staff and Accounts, done on the server");
+assert(WS.split("\n").length < 20, "the old page body is gone (redirect only)");
+const checklist = src("docs/STAGING_ROLLOUT_CHECKLIST.md");
+assert(!/workspace-page check-in picker/.test(checklist) && /\/workspace redirects to the dashboard/.test(checklist), "rollout checklist text updated");
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

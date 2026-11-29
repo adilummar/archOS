@@ -259,7 +259,7 @@ By design in this batch:
 - `site_visit` / `scheduled` legacy entries and legacy meeting modes are not recoverable (see (c)).
 
 Not browser-verified (from `TASKS.md` and the batch):
-- workspace-page check-in picker and "Return to Studio" picker, mobile layouts (including the 2-column project card on the staff profile), a firm **without** the Attendance feature, the Attendance page's admin check-in form, holiday / weekend / approved-leave check-ins and DST firms (DB- or unit-tested only);
+- the Staff-dashboard check-in picker and "Return to Studio" picker (the separate Team Workspace page has been retired: /workspace redirects to the dashboard), mobile layouts (including the 2-column project card on the staff profile), a firm **without** the Attendance feature, the Attendance page's admin check-in form, holiday / weekend / approved-leave check-ins and DST firms (DB- or unit-tested only);
 - the flag-off path for the staff-profile and project-page counts (covered by a DB test, not re-checked in a browser);
 - a profile with 200+ tasks (profile API `take: 200`); the very large legacy ActivityLog case for the backfill.
 
