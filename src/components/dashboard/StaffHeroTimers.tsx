@@ -14,8 +14,7 @@
  */
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { LogOut, Coffee, Play, Pause, AlertTriangle } from "lucide-react";
+import { LogOut, Coffee, Play, Pause, AlertTriangle, Send, Repeat, Footprints } from "lucide-react";
 import { useStaffWorkspace, useStaffWorkspaceMutations, describeLate } from "@/hooks/useStaffWorkspace";
 import { CheckInControl } from "@/components/workspace/CheckInControl";
 
@@ -86,6 +85,8 @@ export function StaffHeroTimers({ firmSlug, compact = false }: { firmSlug: strin
   const dayTicking = workday?.status === "working";
   const taskTicking = !!active && !active.isStale;
   const dayDrift = useSinceFetch(dayTicking, dataUpdatedAt);
+  const breakDrift = useSinceFetch(workday?.status === "on_break", dataUpdatedAt);
+  const [switchTo, setSwitchTo] = useState("");
   const taskDrift = useSinceFetch(taskTicking, dataUpdatedAt);
 
   if (isError) {
@@ -129,7 +130,7 @@ export function StaffHeroTimers({ firmSlug, compact = false }: { firmSlug: strin
           <>
             <div style={timerStyle}>{fmt(workday.accumulatedWorkSeconds + dayDrift)}</div>
             <div style={{ fontSize: 12, color: "rgba(255,255,255,0.75)" }}>
-              Checked in at {fmtClock(workday.checkInTime)}{status === "on_break" ? " · timer paused during break" : ""}
+              Checked in at {fmtClock(workday.checkInTime)}{status === "on_break" ? ` · timer paused during break${workday.activeBreak ? ` (break ${fmt(workday.activeBreak.elapsedSeconds + breakDrift)})` : ""}` : ""}
               {lateText && (
                 <span style={{ marginLeft: 8, padding: "1px 8px", borderRadius: 999, fontSize: 11, fontWeight: 600, background: "rgba(0,0,0,0.3)", color: workday.late?.status === "late" ? "#FFC38A" : workday.late?.status === "on_time" ? "#9FE8B5" : "rgba(255,255,255,0.75)" }}>
                   {lateText}
@@ -146,6 +147,7 @@ export function StaffHeroTimers({ firmSlug, compact = false }: { firmSlug: strin
               {status === "working" && (
                 <>
                   <button type="button" style={btn(true)} disabled={!sessionId || m.isStartingBreak} onClick={() => sessionId && m.startBreak(sessionId)}><Coffee size={15} /> Start Break</button>
+                  <button type="button" style={btn(false)} disabled={!sessionId || m.isInterimDeparting} onClick={() => sessionId && m.interimDeparture({ sessionId })}><Footprints size={15} /> Interim Departure</button>
                   <button
                     type="button" style={btn(false)} disabled={!sessionId || m.isCheckingOut}
                     onClick={() => {
@@ -172,7 +174,7 @@ export function StaffHeroTimers({ firmSlug, compact = false }: { firmSlug: strin
           <>
             <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, fontWeight: 500, color: "#FFA64D" }}><AlertTriangle size={16} /> Open session needs review</div>
             <div style={{ fontSize: 12, color: "rgba(255,255,255,0.75)" }}>A session from an earlier day was left open. It is not a running timer.</div>
-            <div><Link href={`/${firmSlug}/workspace`} style={{ ...btn(true), textDecoration: "none" }}>Open workspace</Link></div>
+            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.9)" }}>Use "Declare End Time" in the banner at the top of this page.</div>
           </>
         ) : active ? (
           <>
@@ -182,11 +184,28 @@ export function StaffHeroTimers({ firmSlug, compact = false }: { firmSlug: strin
             </div>
             <div style={{ fontSize: 12, color: "rgba(255,255,255,0.75)" }}>{active.projectName}</div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {!active.isClientRevision && (
-                <button type="button" style={btn(true)} disabled={m.isPausingTask} onClick={() => m.pauseTask(active.taskId)}><Pause size={15} /> Pause Task</button>
+              {active.isClientRevision && active.clientRevisionId ? (
+                <button type="button" style={btn(true)} disabled={m.isPausingRevision} onClick={() => m.pauseRevision(active.clientRevisionId!)}><Pause size={15} /> Pause Revision</button>
+              ) : (
+                <>
+                  <button type="button" style={btn(true)} disabled={m.isPausingTask} onClick={() => m.pauseTask(active.taskId)}><Pause size={15} /> Pause Task</button>
+                  <button type="button" style={btn(false)} disabled={m.isSubmittingTask} onClick={() => m.submitTask(active.taskId)}><Send size={15} /> Submit for Review</button>
+                </>
               )}
-              <Link href={`/${firmSlug}/workspace`} style={{ ...btn(false), textDecoration: "none" }}>Switch / submit in workspace</Link>
             </div>
+            {/* Switch: start another eligible task (the server closes the running session and starts the new one in one step). Never during a break. */}
+            {eligible.length > 0 && !startBlocked && (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <select
+                  aria-label="Switch to another task" value={switchTo} onChange={(e) => setSwitchTo(e.target.value)}
+                  style={{ flex: "1 1 160px", minWidth: 0, minHeight: 40, borderRadius: 8, padding: "0 10px", background: "rgba(0,0,0,0.35)", color: "#FFFFFF", border: "1px solid rgba(255,255,255,0.25)" }}
+                >
+                  <option value="">Switch to...</option>
+                  {eligible.map((t) => (<option key={t.id} value={t.id}>{t.title}</option>))}
+                </select>
+                <button type="button" style={{ ...btn(false), opacity: switchTo ? 1 : 0.5 }} disabled={!switchTo || m.isStartingTask} onClick={() => { m.startTask(switchTo); setSwitchTo(""); }}><Repeat size={15} /> Switch</button>
+              </div>
+            )}
           </>
         ) : (
           <>

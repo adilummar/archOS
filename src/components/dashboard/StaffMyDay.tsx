@@ -1,0 +1,86 @@
+"use client";
+
+/**
+ * Staff dashboard blocks that used to live only on the separate Team Workspace page:
+ *  - StaleSessionBanner: open work sessions from an earlier day that need an end-time declaration (opens the existing DeclarationDialog);
+ *  - StaffWorkQueue: the assigned-task queue and the client revisions (the existing StaffTaskQueue, unchanged).
+ * Both read the SAME query as the timers (GET /api/v1/staff-workspace), so there is no extra request and no second source of truth.
+ * The timers themselves stay in StaffHeroTimers (the only timer implementation).
+ */
+import { useState } from "react";
+import { AlertTriangle, Clock } from "lucide-react";
+import { useStaffWorkspace, useStaffWorkspaceMutations, type StaleSessionNotice } from "@/hooks/useStaffWorkspace";
+import { StaffTaskQueue } from "@/components/workspace/StaffTaskQueue";
+import { DeclarationDialog } from "@/components/attendance/DeclarationDialog";
+
+export function StaleSessionBanner() {
+  const { data, refetch } = useStaffWorkspace();
+  const [selected, setSelected] = useState<StaleSessionNotice | null>(null);
+  const stale = data?.staleSessions ?? [];
+  if (stale.length === 0) return null;
+  return (
+    <>
+      <div
+        role="alert"
+        data-testid="stale-session-banner"
+        id="stale-session-banner"
+        style={{
+          background: "rgba(255, 166, 77, 0.08)", border: "1px solid rgba(255, 166, 77, 0.25)", borderRadius: 12, padding: "14px 18px",
+          display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap", margin: "12px 0 0",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <AlertTriangle size={18} color="#FFA64D" style={{ flexShrink: 0 }} />
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: "#FFA64D" }}>Open work session requiring end-time declaration</div>
+            <div style={{ fontSize: 12, color: "#CFCAC4", marginTop: 2 }}>
+              You have {stale.length} session{stale.length === 1 ? "" : "s"} from a previous day left open without a recorded stop time. It is not a running timer.
+            </div>
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          {stale.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setSelected(s)}
+              style={{
+                display: "inline-flex", alignItems: "center", gap: 6, padding: "9px 14px", borderRadius: 6, background: "#FFA64D", color: "#0B0B0B",
+                border: 0, fontSize: 12, fontWeight: 600, cursor: "pointer", minHeight: 40,
+              }}
+            >
+              <Clock size={12} />
+              {s.pendingDeclaration ? "Declaration Pending Review" : "Declare End Time"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {selected && <DeclarationDialog session={selected} isOpen onClose={() => setSelected(null)} onSuccess={() => refetch()} />}
+    </>
+  );
+}
+
+export function StaffWorkQueue() {
+  const { data } = useStaffWorkspace();
+  const m = useStaffWorkspaceMutations();
+  if (!data) return null;
+  return (
+    <section aria-label="My assigned work" data-testid="staff-work-queue" style={{ marginTop: 14 }}>
+      <StaffTaskQueue
+        assignedTasks={data.assignedTasks}
+        clientRevisions={data.clientRevisions}
+        activeSession={data.activeTaskSession}
+        onStartTask={(taskId) => m.startTask(taskId)}
+        isStartingTask={m.isStartingTask}
+        onPauseTask={(taskId) => m.pauseTask(taskId)}
+        isPausingTask={m.isPausingTask}
+        onSubmitTask={(taskId) => m.submitTask(taskId)}
+        isSubmittingTask={m.isSubmittingTask}
+        onStartRevision={(revId) => m.startRevision(revId)}
+        isStartingRevision={m.isStartingRevision}
+        onPauseRevision={(revId) => m.pauseRevision(revId)}
+        isPausingRevision={m.isPausingRevision}
+      />
+    </section>
+  );
+}

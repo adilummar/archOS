@@ -10,6 +10,8 @@ import { format } from "date-fns";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useDashboardSummary } from "@/hooks/useDashboard";
 import { AttendanceTimerTile } from "@/components/dashboard/AttendanceTimerTile";
+import { StaffHeroTimers } from "@/components/dashboard/StaffHeroTimers";
+import { StaleSessionBanner, StaffWorkQueue } from "@/components/dashboard/StaffMyDay";
 
 /**
  * Ticking leaf components (perf audit F-06): the 1 Hz clock used to live in DashboardPage state,
@@ -189,6 +191,9 @@ export default function DashboardPage() {
           </div>
 
         </section>
+
+        {/* Staff only: open work sessions from an earlier day that need an end-time declaration (was on the Team Workspace page) */}
+        {user.role === "staff" && <StaleSessionBanner />}
 
         {/* Flexible Vertical Spacer */}
         <div style={{ flex: 1, minHeight: 24 }} />
@@ -494,12 +499,22 @@ export default function DashboardPage() {
 {/* =========================================================================
               ROW 2, COL 1: ATTENDANCE LIVE TIMER TILE (Universal)
              ========================================================================= */}
+          {user.role === "staff" ? (
+            <article
+              className="t-accent col-span-1 md:col-span-2 lg:col-span-2"
+              data-testid="staff-my-day"
+              style={{ padding: "14px", minHeight: 236, boxSizing: "border-box" }}
+            >
+              <StaffHeroTimers firmSlug={params.firmSlug} />
+            </article>
+          ) : (
           <AttendanceTimerTile
-            firmSlug={params.firmSlug}
-            firmId={firmId}
-            userId={user?.id || ""}
-            role={user?.role}
-          />
+              firmSlug={params.firmSlug}
+              firmId={firmId}
+              userId={user?.id || ""}
+              role={user?.role}
+            />
+          )}
 
           {/* =========================================================================
               ROW 2, COL 2: PROJECT TILE (active projects in the caller's scope; at risk = an overdue open task)
@@ -583,6 +598,9 @@ export default function DashboardPage() {
           </article>
           )}
         </section>
+
+        {/* Staff only: the assigned-work queue and client revisions (was on the Team Workspace page) */}
+        {user.role === "staff" && <StaffWorkQueue />}
       </div>
     </div>
   );
