@@ -34,5 +34,12 @@ const pl = src("src/app/[firmSlug]/(app)/projects/page.tsx");
 assert(!/useProjectStore|useTasks\(|taskStatsByProject/.test(pl), "projects list: no store projects, no client-side task counting");
 assert(/taskStats/.test(pl), "projects list reads the server taskStats");
 
+console.log("=== project Overview tab ===");
+const ov = src("src/components/project/OverviewTab.tsx");
+assert(!/useFirmStore|useTasks\(|fetchedTasks/.test(ov), "overview: no firm store users, no firm-wide task fallback");
+assert(/projectProgress\(tasks\)/.test(ov), "overview: progress uses the shared projectProgress definition");
+assert(!/stageRatio|taskRatio/.test(ov), "overview: no second progress formula (stage + task average)");
+assert(/m\.status \? m\.status === "active" : true/.test(ov), "overview: team workload lists ACTIVE members only");
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);
