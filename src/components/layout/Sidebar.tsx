@@ -163,7 +163,6 @@ export function Sidebar({
 
   // Active state determinations matching authoritative design
   const isHomeActive = pathname === `/${firmSlug}/dashboard` || pathname === `/${firmSlug}`;
-  const isWorkspaceActive = pathname.startsWith(`/${firmSlug}/workspace`);
   const isProjectsActive = pathname.startsWith(`/${firmSlug}/projects`);
   const isTasksActive = pathname.startsWith(`/${firmSlug}/tasks`) && !pathname.includes("view=inbox");
   const isStaffActive =
@@ -346,35 +345,6 @@ export function Sidebar({
         >
           <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
-          </svg>
-        </Link>
-      )}
-
-      {/* Workspace — Dedicated Staff & Personal Workstation */}
-      {isRoleAllowed(["admin", "team_lead", "staff"]) && (
-        <Link
-          href={`/${firmSlug}/workspace`}
-          aria-label="Workspace"
-          title="Team Workspace"
-          className={isWorkspaceActive ? "on" : ""}
-          onClick={onCloseMobile}
-          style={{
-            width: 40,
-            height: 40,
-            border: 0,
-            borderRadius: 10,
-            display: "grid",
-            placeItems: "center",
-            textDecoration: "none",
-            background: isWorkspaceActive ? "#16241C" : "transparent",
-            color: isWorkspaceActive ? "#6FC08F" : "#8C8C8C",
-            transition: "all 150ms ease",
-          }}
-        >
-          <svg className="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <rect x="2" y="3" width="20" height="14" rx="2" />
-            <line x1="8" y1="21" x2="16" y2="21" />
-            <line x1="12" y1="17" x2="12" y2="21" />
           </svg>
         </Link>
       )}

@@ -50,5 +50,19 @@ assert(/\(isPrivileged \|\| user\?\.role === "staff"\) && user && firmId && <Att
 assert(!/\{isPrivileged && user && firmId && <AttendanceCorrectionRequestPanel/.test(ATT), "it is no longer privileged-only");
 assert(/\{isPrivileged && <AttendanceCorrectionReviewPanel/.test(ATT), "the REVIEW panel stays for Admin / Team Lead only");
 
+console.log("=== nothing links to /workspace any more ===");
+const SIDEBAR = src("src/components/layout/Sidebar.tsx");
+assert(!/\/workspace/.test(SIDEBAR) && !/isWorkspaceActive/.test(SIDEBAR) && !/Team Workspace/.test(SIDEBAR), "sidebar: no Workspace (monitor) entry for any role");
+assert(/id="mywork-open"|data-testid="mywork-open"/.test(SIDEBAR), "sidebar: the Staff My Work button is still there");
+const TILE = src("src/components/dashboard/AttendanceTimerTile.tsx");
+assert(!/\/workspace|isStaff|StaffHeroTimers/.test(TILE), "Quick Actions tile: no Staff branch and no workspace link");
+function walk(dir: string, out: string[] = []): string[] {
+  const { readdirSync, statSync } = require("fs");
+  for (const f of readdirSync(dir)) { const p = `${dir}/${f}`; if (statSync(p).isDirectory()) walk(p, out); else if (/\.(ts|tsx)$/.test(p)) out.push(p); }
+  return out;
+}
+const offenders = walk("src").filter((f) => !f.includes("(app)/workspace/") && /\/\$\{[A-Za-z.]*[sS]lug\}\/workspace|`\/\$\{firmSlug\}\/workspace|\/\$\{params\.firmSlug\}\/workspace/.test(src(f)));
+assert(offenders.length === 0, `no source file builds a /workspace link (${offenders.join(", ") || "none"})`);
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

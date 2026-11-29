@@ -2,7 +2,6 @@
 
 import { useRouter } from "next/navigation";
 import { FolderPlus, CheckSquare, ChevronRight } from "lucide-react";
-import { StaffHeroTimers } from "./StaffHeroTimers";
 
 interface AttendanceTimerTileProps {
   firmSlug: string;
@@ -16,17 +15,8 @@ export function AttendanceTimerTile({
   role,
 }: AttendanceTimerTileProps) {
   const router = useRouter();
-  // Staff cannot create projects or tasks (enforced server-side too): they get navigation shortcuts instead.
-  const isStaff = role === "staff";
-
-  // Staff: the workday + active-task timers replace the quick-action shortcuts in this tile.
-  if (isStaff) {
-    return (
-      <article className="t-accent col-span-1" style={{ padding: "14px", minHeight: 236, boxSizing: "border-box" }}>
-        <StaffHeroTimers firmSlug={firmSlug} compact />
-      </article>
-    );
-  }
+  // Quick Actions for Admin / Team Lead / Accounts. Staff never render this tile: their dashboard shows the timers and the work queue instead.
+  void role;
 
   return (
     <article
@@ -59,7 +49,7 @@ export function AttendanceTimerTile({
             lineHeight: 1.3,
           }}
         >
-          {isStaff ? "Jump to your work." : "Create or access key areas quickly."}
+          Create or access key areas quickly.
         </div>
       </div>
 
@@ -68,7 +58,7 @@ export function AttendanceTimerTile({
         {/* Action 1: Create Project (Admin / Team Lead) or My Workspace (Staff) */}
         <button
           type="button"
-          onClick={() => router.push(isStaff ? `/${firmSlug}/workspace` : `/${firmSlug}/projects?new=1`)}
+          onClick={() => router.push(`/${firmSlug}/projects?new=1`)}
           style={{
             width: "100%",
             display: "flex",
@@ -112,7 +102,7 @@ export function AttendanceTimerTile({
               flexShrink: 0,
             }}
           >
-            {isStaff ? <CheckSquare size={18} color="#9FE8B5" strokeWidth={2} /> : <FolderPlus size={18} color="#9FE8B5" strokeWidth={2} />}
+            <FolderPlus size={18} color="#9FE8B5" strokeWidth={2} />
           </div>
           <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
             <div
@@ -124,7 +114,7 @@ export function AttendanceTimerTile({
                 lineHeight: 1.2,
               }}
             >
-              {isStaff ? "My Workspace" : "Create Project"}
+              Create Project
             </div>
             <div
               style={{
@@ -136,7 +126,7 @@ export function AttendanceTimerTile({
                 textOverflow: "ellipsis",
               }}
             >
-              {isStaff ? "Timers, task queue and revisions." : "Start a new architecture project."}
+              Start a new architecture project.
             </div>
           </div>
           <ChevronRight
@@ -150,7 +140,7 @@ export function AttendanceTimerTile({
         {/* Action 2: Create Task */}
         <button
           type="button"
-          onClick={() => router.push(isStaff ? `/${firmSlug}/tasks` : `/${firmSlug}/tasks?new=1`)}
+          onClick={() => router.push(`/${firmSlug}/tasks?new=1`)}
           style={{
             width: "100%",
             display: "flex",
@@ -206,7 +196,7 @@ export function AttendanceTimerTile({
                 lineHeight: 1.2,
               }}
             >
-              {isStaff ? "My Tasks" : "Create Task"}
+              Create Task
             </div>
             <div
               style={{
@@ -218,7 +208,7 @@ export function AttendanceTimerTile({
                 textOverflow: "ellipsis",
               }}
             >
-              {isStaff ? "See everything assigned to you." : "Add work to an existing project."}
+              Add work to an existing project.
             </div>
           </div>
           <ChevronRight
