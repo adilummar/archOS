@@ -100,14 +100,6 @@ export function Sidebar({
       allowedRoles: ["admin", "team_lead", "staff"],
     },
     {
-      id: "time",
-      label: "Time Tracker",
-      href: `/${firmSlug}/time`,
-      icon: <Clock size={18} strokeWidth={1.8} />,
-      requiredFeature: "TIME",
-      allowedRoles: ["admin", "team_lead", "staff"],
-    },
-    {
       id: "meetings",
       label: "Meetings",
       href: `/${firmSlug}/meetings`,

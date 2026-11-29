@@ -8,7 +8,6 @@ import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { Bell, Search, LogOut, ChevronDown, User, Settings, ArrowLeft } from "lucide-react";
 import { useAuthStore } from "../../lib/store/auth.store";
-import { useNotificationStore } from "../../lib/store/notification.store";
 import { clearTenantPersistedState } from "../../lib/reset-tenant-state";
 import { Avatar } from "../shared/Avatar";
 import { useState } from "react";
@@ -23,14 +22,11 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
   const pathname = usePathname();
   const user = useAuthStore((s) => s.user);
   const firm = useAuthStore((s) => s.firm);
-  const notifications = useNotificationStore((s) => s.notifications);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   const isDashboard = pathname === `/${firmSlug}/dashboard` || pathname === `/${firmSlug}`;
 
-  const unreadCount = notifications.filter(
-    (n) => !n.read && n.firmId === firm?.id && n.userId === user?.id
-  ).length;
+  // Notifications have no database model yet, so there is nothing real to count: no badge (the old one counted browser-local mock entries).
 
   const handleLogout = async () => {
     try {
@@ -160,7 +156,9 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
         {/* Notification bell */}
         <button
           id="topbar-notifications"
-          title="Notifications"
+          title="Notifications are not available yet"
+          aria-label="Notifications (not available yet)"
+          aria-disabled="true"
           style={{
             position: "relative",
             display: "flex",
@@ -185,20 +183,6 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
           }}
         >
           <Bell size={17} strokeWidth={1.5} />
-          {unreadCount > 0 && (
-            <span
-              style={{
-                position: "absolute",
-                top: 6,
-                right: 6,
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
-                background: "var(--color-notification-dot, #E5483A)",
-                border: "1.5px solid var(--color-bg-canvas)",
-              }}
-            />
-          )}
         </button>
 
         {/* User dropdown */}

@@ -14,6 +14,8 @@ import { Topbar } from "@/components/layout/Topbar";
 import { ToastProvider } from "@/components/shared/Toast";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { DBProvider } from "@/components/providers/DBProvider";
+import { SampleDataBanner } from "@/components/shared/SampleDataBanner";
+import { isSampleDataPage } from "@/lib/sample-data-pages";
 
 // Staff-only slide-over: its code is only downloaded the first time it is opened, and it is mounted only while open.
 const MyWorkPanel = dynamic(() => import("@/components/my-work/MyWorkPanel").then((m) => m.MyWorkPanel), { ssr: false });
@@ -154,6 +156,7 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
               background: "var(--color-bg-canvas)",
             }}
           >
+            {isSampleDataPage(pathname) && <SampleDataBanner />}
             {children}
           </main>
         </div>
