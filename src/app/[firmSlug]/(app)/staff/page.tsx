@@ -9,7 +9,6 @@ import { useTasks } from "@/hooks/useTasks";
 import { format, parseISO } from "date-fns";
 import { toast } from "@/lib/store/toast.store";
 import { getTimeInTimezone, getTodayInTimezone } from "@/lib/timezone";
-import { openAndOverdue } from "@/lib/dashboard-stats";
 import { X, Eye, EyeOff, Search, Download, UserPlus, RotateCcw } from "lucide-react";
 
 export default function StaffPage() {
@@ -132,11 +131,9 @@ export default function StaffPage() {
 
       // Open tasks: the shared definition (not completed, not cancelled, not archived) in the firm timezone. There is no capacity model, so
       // no percentage is shown: just the real counts.
-      const { open: openTasks, overdue: overdueTasks } = openAndOverdue(
-        (s.assignedTasks ?? []).map((t: any) => ({ status: t.status, dueDate: t.dueDate, isBlocked: t.isBlocked, isArchived: t.isArchived })),
-        firmTimezone,
-        todayStr
-      );
+      // server counts (ALL of the person's open tasks, role-scoped); null = this role may not see them (shown as a dash)
+      const openTasks: number | null = s.taskCounts ? s.taskCounts.open : null;
+      const overdueTasks: number = s.taskCounts ? s.taskCounts.overdue : 0;
 
       return {
         ...s,
@@ -161,7 +158,7 @@ export default function StaffPage() {
   const inactiveCount = processedStaff.filter((s) => s.derivedStatus === "inactive").length;
   // "Active team" = members who can be present / late / absent (inactive people are listed under their own filter, not in this total).
   const activeCount = totalCount - inactiveCount;
-  const maxOpenTasks = Math.max(1, ...processedStaff.map((s: any) => s.openTasks as number));
+  const maxOpenTasks = Math.max(1, ...processedStaff.map((s: any) => (s.openTasks ?? 0) as number));
 
   // Filtered rows
   const filteredStaff = useMemo(() => {
@@ -231,7 +228,7 @@ export default function StaffPage() {
       `"${s.designation || ""}"`,
       `"${s.statusLabel}"`,
       `"${s.currentTaskTitle} (${s.currentProjectName})"`,
-      `"${s.openTasks}"`,
+      `"${s.openTasks ?? ""}"`,
       `"${s.overdueTasks}"`,
       `"${s.checkInTimeFormatted}"`,
     ]);
@@ -571,10 +568,10 @@ export default function StaffPage() {
                     {/* Open tasks (real counts) */}
                     <div className="staff-flex-row" style={{ gap: 10 }}>
                       <div className="staff-bar-track" style={{ background: "#242424" }}>
-                        <i style={{ width: `${s.openTasks === 0 ? 0 : Math.max(6, Math.round((s.openTasks / maxOpenTasks) * 100))}%`, background: s.overdueTasks > 0 ? "#FFC38A" : "#9FE8B5" }} />
+                        <i style={{ width: `${!s.openTasks ? 0 : Math.max(6, Math.round((s.openTasks / maxOpenTasks) * 100))}%`, background: s.overdueTasks > 0 ? "#FFC38A" : "#9FE8B5" }} />
                       </div>
                       <span className="staff-mono" style={{ fontSize: 12, minWidth: 64, textAlign: "right", color: s.overdueTasks > 0 ? "#FFC38A" : "#9FE8B5" }}>
-                        {s.openTasks}{s.overdueTasks > 0 ? ` · ${s.overdueTasks} late` : ""}
+                        {s.openTasks === null ? "—" : s.openTasks}{s.overdueTasks > 0 ? ` · ${s.overdueTasks} late` : ""}
                       </span>
                     </div>
 

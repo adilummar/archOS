@@ -3,6 +3,8 @@ import { leadProjectScope, activeMembership } from "@/lib/lead-scope";
 import { AuthContext } from "./auth.service";
 import { prisma } from "@/lib/db";
 import { withEffectiveMinutesTx } from "./attendance-correction.service";
+import { getTodayInTimezone } from "@/lib/timezone";
+import { openAndOverdue } from "@/lib/dashboard-stats";
 
 import { platformPrisma } from "@/lib/platform-db";
 
@@ -57,6 +59,32 @@ async function resolveFirmId(firmId: string, userEmail?: string): Promise<string
 }
 
 /**
+ * Open and overdue task counts per person for the directory rows: ALL their open tasks (not the few carried on the row), shared task-overview
+ * definitions, firm timezone. `projectIds` limits the count to those projects (a Team Lead only counts what is inside their own scope).
+ */
+async function taskCountsByUser(tx: any, firmId: string, userIds: string[], tz: string, projectIds: string[] | null) {
+  const out = new Map<string, { open: number; overdue: number }>();
+  if (userIds.length === 0) return out;
+  const today = getTodayInTimezone(tz);
+  const rows = await tx.task.findMany({
+    where: {
+      firmId, isArchived: false, assigneeId: { in: userIds },
+      status: { notIn: ["completed", "done", "approved", "cancelled"] },
+      ...(projectIds ? { projectId: { in: projectIds } } : {}),
+    },
+    select: { assigneeId: true, status: true, dueDate: true, isBlocked: true },
+  });
+  const by = new Map<string, any[]>();
+  for (const r of rows) {
+    const arr = by.get(r.assigneeId) ?? [];
+    arr.push({ status: r.status, dueDate: r.dueDate ? r.dueDate.toISOString() : null, isBlocked: r.isBlocked, isArchived: false });
+    by.set(r.assigneeId, arr);
+  }
+  for (const id of userIds) out.set(id, openAndOverdue(by.get(id) ?? [], tz, today));
+  return out;
+}
+
+/**
  * D6 / D7 redaction of one directory row. Admin and Team Lead rows are unchanged (Team Lead rows are already scoped to
  * their lead/member projects); the user's own row is always complete. passwordHash is never returned.
  *  - accounts: colleague attendance SUMMARY only (no task segments, breaks or current task, no assigned task list);
@@ -71,6 +99,7 @@ export function redactDirectoryRow(ctx: AuthContext, s: any) {
       ...row,
       attendanceSessions: (row.attendanceSessions || []).map((a: any) => ({ ...a, taskSegments: [], breakRecords: [], currentTaskId: null, currentProjectId: null, flaggedReason: null, resolutionNote: null })),
       assignedTasks: [],
+      taskCounts: null,
     };
   }
   // D2 (final): staff see NOTHING about a colleague's availability, attendance, leave or task activity.
@@ -93,11 +122,14 @@ export async function getStaffWithAttendance(
   options?: { includeInactive?: boolean }
 ) {
   return withAuthTx(ctx, async tx => {
-    const today = new Date().toISOString().slice(0, 10);
     // ctx.firmId was resolved from the database by getAuthContext, so when it is passed in no lookup
     // is needed (perf audit F-13). Slug/email fallbacks still apply to any other caller input.
     const realFirmId = firmId === ctx.firmId ? firmId : await resolveFirmId(firmId, userEmail);
     if (!realFirmId) return [];
+    // "today" is the FIRM's calendar day (attendance sessions are keyed by firm-local date), not the UTC day
+    const tzRow = await tx.firm.findUnique({ where: { id: realFirmId }, select: { timezone: true } });
+    const firmTz = tzRow?.timezone || "Asia/Kolkata";
+    const today = getTodayInTimezone(firmTz);
     const currentYear = new Date().getFullYear();
 
     const userWhere: any = { firmId: realFirmId };
@@ -166,6 +198,7 @@ export async function getStaffWithAttendance(
     ]);
 
     const annualQuota = firm?.annualLeaveQuota ?? 21;
+    const counts = await taskCountsByUser(tx, realFirmId, (staff as any[]).map((u: any) => u.id), firmTz, null);
     return (staff as any[]).map((s: any) => {
       const todayApprovedLeave = s.leaveRequests?.find((l: any) => l.startDate <= today && l.endDate >= today) ?? null;
       const totalLeaveDaysThisYear = (s.leaveRequests || []).reduce((sum: number, l: any) => sum + (l.days || 0), 0);
@@ -173,6 +206,7 @@ export async function getStaffWithAttendance(
 
       return redactDirectoryRow(ctx, {
         ...s,
+        taskCounts: counts.get(s.id) ?? { open: 0, overdue: 0 },
         todayApprovedLeave,
         totalLeaveDaysThisYear,
         leaveBalance,
@@ -189,7 +223,9 @@ export async function getStaffWithAttendance(
  */
 export async function getTeamLeadStaffWithAttendance(ctx: AuthContext, leadId: string, userEmail?: string) {
   return withAuthTx(ctx, async tx => {
-    const today = new Date().toISOString().slice(0, 10);
+    const tzRow = await tx.firm.findUnique({ where: { id: ctx.firmId }, select: { timezone: true } });
+    const firmTz = tzRow?.timezone || "Asia/Kolkata";
+    const today = getTodayInTimezone(firmTz);
 
         // Resolve real DB user ID
         let realLeadId = leadId;
@@ -292,6 +328,8 @@ export async function getTeamLeadStaffWithAttendance(ctx: AuthContext, leadId: s
           select: { timezone: true, officeStartTime: true, annualLeaveQuota: true, workweekDays: true }
         });
         const annualQuota = firm?.annualLeaveQuota ?? 21;
+        // counts only inside the lead's own scope (their projects), never a colleague's work for another team
+        const counts = await taskCountsByUser(tx, ctx.firmId, (staff as any[]).map((u: any) => u.id), firmTz, ledProjects.map((pr) => pr.id));
 
         const staffWithProjects = (staff as any[]).map((s: any) => {
           const memberOfProjects = ledProjects.filter(p => p.staffMembers.some(m => m.userId === s.id)).map(p => ({
@@ -304,6 +342,7 @@ export async function getTeamLeadStaffWithAttendance(ctx: AuthContext, leadId: s
 
           return {
             ...s,
+            taskCounts: counts.get(s.id) ?? { open: 0, overdue: 0 },
             memberOfProjects,
             todayApprovedLeave,
             totalLeaveDaysThisYear,
