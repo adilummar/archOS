@@ -3,14 +3,13 @@
 import React, { useMemo, useState } from "react";
 import { format, parseISO, isBefore, formatDistanceToNow } from "date-fns";
 import { AlertCircle, RefreshCw, Clock, Calendar, CheckCircle2 } from "lucide-react";
-import { useFirmStore } from "@/lib/store/firm.store";
 import { useAuthStore } from "@/lib/store/auth.store";
-import { useTasks } from "@/hooks/useTasks";
 import { useProjectLogs, useProjectWorkTime, formatWorkSeconds } from "@/hooks/useProjects";
 import { formatTimeShare } from "@/lib/project-time-share";
 import { calculateProjectDuration } from "@/lib/project-duration";
 import { getDateInTimezone } from "@/lib/timezone";
 import { isTaskCompleted } from "@/lib/task-utils";
+import { projectProgress } from "@/lib/dashboard-stats";
 import type { Project, Task, ActivityLog } from "@/lib/store/types";
 
 interface OverviewTabProps {
@@ -19,13 +18,13 @@ interface OverviewTabProps {
 }
 
 export function OverviewTab({ project, tasks: propTasks }: OverviewTabProps) {
-  const users = useFirmStore((s) => s.users);
   const user = useAuthStore((s) => s.user);
   const firm = useAuthStore((s) => s.firm);
   const timeZone = firm?.timezone || "Asia/Kolkata";
 
-  const { data: fetchedTasks = [] } = useTasks(project.firmId);
-  const tasks = propTasks && propTasks.length > 0 ? propTasks : fetchedTasks;
+  // THIS project's tasks only (the page passes them). There is deliberately no fallback to the firm-wide task list: an empty project
+  // used to show other projects' progress and overdue tasks.
+  const tasks = propTasks ?? [];
 
   // Real database activity logs query
   const {
@@ -51,24 +50,11 @@ export function OverviewTab({ project, tasks: propTasks }: OverviewTabProps) {
 
   // 1. Overall progress calculation
   const totalStages = stages.length;
-  const completedStages = stages.filter((s) => s.status === "completed").length;
-  const totalTasks = tasks.length;
-  const completedTasks = tasks.filter((t) => isTaskCompleted(t.status)).length;
-
-  const progressPercent = useMemo(() => {
-    if (totalStages > 0 && totalTasks > 0) {
-      const stageRatio = completedStages / totalStages;
-      const taskRatio = completedTasks / totalTasks;
-      return Math.round(((stageRatio + taskRatio) / 2) * 100);
-    }
-    if (totalStages > 0) {
-      return Math.round((completedStages / totalStages) * 100);
-    }
-    if (totalTasks > 0) {
-      return Math.round((completedTasks / totalTasks) * 100);
-    }
-    return 0;
-  }, [totalStages, completedStages, totalTasks, completedTasks]);
+  const progress = useMemo(() => projectProgress(tasks), [tasks]);
+  const progressPercent = progress.pct ?? 0;
+  // counted tasks for the workload share below: not cancelled, not archived (same set the progress uses)
+  const countedTasks = useMemo(() => tasks.filter((t) => !t.isArchived && t.status !== "cancelled"), [tasks]);
+  const totalTasks = countedTasks.length;
 
   // 2. Schedule health & overdue count
   const overdueTasks = useMemo(() => {
@@ -146,11 +132,12 @@ export function OverviewTab({ project, tasks: propTasks }: OverviewTabProps) {
 
   // 5. Team workload (derived from staff assigned to this project)
   const teamWorkload = useMemo(() => {
-    const projectStaffIds = project.staffIds || [];
-    const assignedUsers = users.filter((u) => projectStaffIds.includes(u.id));
+    const assignedUsers = (project.staffMembers ?? [])
+      .filter((m) => (m.status ? m.status === "active" : true) && m.user)
+      .map((m) => ({ id: m.userId, name: m.user!.name }));
 
     return assignedUsers.map((member) => {
-      const userTasksCount = tasks.filter((t) => t.assigneeId === member.id).length;
+      const userTasksCount = countedTasks.filter((t) => t.assigneeId === member.id).length;
       const pct = totalTasks > 0 ? Math.round((userTasksCount / totalTasks) * 100) : 0;
       return {
         member,
@@ -158,7 +145,7 @@ export function OverviewTab({ project, tasks: propTasks }: OverviewTabProps) {
         percentage: pct,
       };
     });
-  }, [project.staffIds, users, tasks, totalTasks]);
+  }, [project.staffMembers, countedTasks, totalTasks]);
 
   // Time per person (Admin / Accounts / Team Lead only; Staff never see anyone's time, the API answers 403 so the query is off).
   const canSeeTime = user?.role === "admin" || user?.role === "accounts" || user?.role === "team_lead";
@@ -185,7 +172,10 @@ export function OverviewTab({ project, tasks: propTasks }: OverviewTabProps) {
         <div className="pw-card">
           <div className="pw-lbl">Overall progress</div>
           <div className="pw-big" style={{ marginTop: 8 }}>
-            {progressPercent}%
+            {progress.pct === null ? "—" : `${progressPercent}%`}
+          </div>
+          <div className="pw-sub" style={{ marginTop: 6, fontSize: 11 }}>
+            {progress.total === 0 ? "No tasks yet" : `${progress.done} of ${progress.total} tasks done`}
           </div>
           <div className="pw-bar" style={{ marginTop: 12 }}>
             <i style={{ width: `${progressPercent}%` }} />
