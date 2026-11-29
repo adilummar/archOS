@@ -51,6 +51,13 @@ async function main() {
   p = await getStaffProfile(ctxOf(admin), me.id);
   check(projectsOf(p).length === 2, "admin sees an active member's projects");
 
+  console.log("\n[5] No invented numbers in the payload; project cards get the real stage status");
+  p = await getStaffProfile(ctxOf(me), me.id);
+  check(!("workload" in p.stats), "profile stats carry no invented workload percentage");
+  check(["totalDone", "totalPending", "presentDays"].every((k) => typeof p.stats[k] === "number"), "the real counts are still there");
+  const stageRows = (p.user.projectStaff as any[]).flatMap((x) => x.project.stages);
+  check(stageRows.length === 0 || stageRows.every((st: any) => typeof st.status === "string"), "every stage carries its status, so the card can show the real current stage");
+
   summary("staff profile self scope");
   await prisma.$disconnect();
 }

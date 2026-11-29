@@ -22,8 +22,9 @@ import {
   subMonths,
   addMonths,
 } from "date-fns";
-import { getTimeInTimezone, getDateInTimezone } from "@/lib/timezone";
+import { getTimeInTimezone, getDateInTimezone, getTodayInTimezone } from "@/lib/timezone";
 import { isTaskCompleted } from "@/lib/task-utils";
+import { projectProgress, openAndOverdue } from "@/lib/dashboard-stats";
 import { matchesProfileTaskFilter, profileTaskCounts } from "@/lib/staff-task-filters";
 import {
   ChevronLeft,
@@ -135,12 +136,12 @@ export default function StaffDetailPage() {
     totalLeaveDaysThisYear: 0,
     annualQuota: 21,
     leaveBalance: 21,
-    workload: 0,
   };
 
-  const todayStr = useMemo(() => format(new Date(), "yyyy-MM-dd"), []);
   const firmPolicy = profile?.firmPolicy || (firm as any);
   const firmTimezone = firmPolicy?.timezone || (firm as any)?.timezone || "Asia/Kolkata";
+  // "today" is the FIRM's date, not the browser's
+  const todayStr = useMemo(() => getTodayInTimezone(firmTimezone), [firmTimezone]);
   const firmOfficeStartTime = firmPolicy?.officeStartTime || (firm as any)?.officeStartTime || "09:15";
 
   const isInactive = staffUser?.status !== "active";
@@ -273,12 +274,13 @@ export default function StaffDetailPage() {
     return staffUser.projectStaff.map((ps: any) => {
       const p = ps.project;
       const pTasks = p.tasks || [];
-      const doneCount = pTasks.filter((t: any) => isTaskCompleted(t.status)).length;
-      const totalCount = pTasks.length || 1;
-      const progress = Math.round((doneCount / totalCount) * 100);
+      const prog = projectProgress(pTasks.map((t: any) => ({ status: t.status })));
+      const progress = prog.pct;
       const stages = p.stages || [];
-      const currentStage = stages[0]?.name || "Concept & Planning";
-      const nextTask = pTasks.find((t: any) => !isTaskCompleted(t.status) && t.status !== "cancelled" && t.dueDate);
+      // current stage = the one in progress (same rule as the projects API), else the first; null when the project has no stages
+      const currentStage = (stages.find((st: any) => st.status === "in_progress") ?? stages[0])?.name ?? null;
+      // the next deadline of THIS person (not of a colleague): their open tasks, earliest due date first (the query orders by due date)
+      const nextTask = pTasks.find((t: any) => t.assigneeId === staffUser.id && !isTaskCompleted(t.status) && t.status !== "cancelled" && t.dueDate);
 
       return {
         id: p.id,
@@ -287,9 +289,9 @@ export default function StaffDetailPage() {
         role: staffUser.designation || staffUser.role.replace("_", " "),
         progress,
         currentStage,
-        totalTasks: pTasks.length,
+        totalTasks: prog.total,
         nextDeadline: nextTask?.dueDate ? format(parseISO(nextTask.dueDate), "MMM d") : null,
-        nextTaskTitle: nextTask?.title || "Milestone Review",
+        nextTaskTitle: nextTask?.title ?? null,
       };
     });
   }, [staffUser]);
@@ -453,7 +455,7 @@ export default function StaffDetailPage() {
     );
   }
 
-  const workloadVal = stats.workload || (stats.totalPending > 0 ? Math.min(95, stats.totalPending * 20) : 0);
+  const overdueCount = openAndOverdue(profileTasks.map((t: any) => ({ status: t.status, dueDate: t.dueDate, isBlocked: t.isBlocked, isArchived: t.isArchived })), firmTimezone, todayStr).overdue;
 
   return (
     <div className="staff-root relative min-h-screen bg-[#080808]">
@@ -672,8 +674,8 @@ export default function StaffDetailPage() {
           {/* 4 Stats Grid */}
           <div className="staff-grid" style={{ gridTemplateColumns: "repeat(5, 110px)", gap: 14, textAlign: "right" }}>
             <div>
-              <div className="staff-mono" style={{ fontSize: 22, fontWeight: 700, color: "#6FDC95" }}>{workloadVal}%</div>
-              <div className="staff-label-caps" style={{ color: "#8C877D" }}>Workload</div>
+              <div className="staff-mono" style={{ fontSize: 22, fontWeight: 700, color: overdueCount > 0 ? "#FFC38A" : "#6FDC95" }}>{overdueCount}</div>
+              <div className="staff-label-caps" style={{ color: "#8C877D" }}>Overdue</div>
             </div>
             <div>
               <div className="staff-mono" style={{ fontSize: 22, fontWeight: 700, color: "#F5F2EB" }}>{stats.totalPending}</div>
@@ -1353,13 +1355,13 @@ export default function StaffDetailPage() {
                     {/* Progress */}
                     <div className="staff-flex-row" style={{ gap: 10, marginBottom: 6 }}>
                       <div className="staff-bar-track" style={{ background: "#242424" }}>
-                        <i style={{ width: `${p.progress}%`, background: "#6FDC95" }} />
+                        <i style={{ width: `${p.progress ?? 0}%`, background: "#6FDC95" }} />
                       </div>
-                      <span className="staff-mono" style={{ fontSize: 12, color: "#6FDC95" }}>{p.progress}%</span>
+                      <span className="staff-mono" style={{ fontSize: 12, color: "#6FDC95" }}>{p.progress === null ? "—" : `${p.progress}%`}</span>
                     </div>
 
                     <div style={{ fontSize: 12, color: "#8C877D", marginBottom: 16 }}>
-                      Stage: <span style={{ color: "#CFCAC4" }}>{p.currentStage}</span>
+                      Stage: <span style={{ color: "#CFCAC4" }}>{p.currentStage ?? "—"}</span>
                     </div>
 
                     {/* Stats: tasks, time, and the meetings / site visits this person attended (held) or is invited to (scheduled). A kind whose

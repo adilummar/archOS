@@ -338,7 +338,7 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
                 teamLeadId: true,
                 stages: {
                   where: { isArchived: false },
-                  select: { id: true, name: true, order: true },
+                  select: { id: true, name: true, order: true, status: true },
                   orderBy: { order: "asc" },
                 },
                 tasks: {
@@ -531,8 +531,6 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
     const annualQuota = firm?.annualLeaveQuota ?? 21;
     const leaveBalance = Math.max(0, annualQuota - totalLeaveDaysThisYear);
 
-    // Derived workload percentage: weighted by open tasks and current activity
-    const workload = totalPending === 0 ? 0 : Math.min(95, Math.max(35, Math.round((totalPending / Math.max(5, totalPending + totalDone)) * 100)));
 
     // D6: Accounts see a colleague's attendance SUMMARY only (never task segments, breaks or the current task).
     const redactAttendance = (a: any) =>
@@ -568,8 +566,7 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
         totalPending,
         totalLeaveDaysThisYear,
         annualQuota,
-        leaveBalance,
-        workload
+        leaveBalance
       }
     };
   });

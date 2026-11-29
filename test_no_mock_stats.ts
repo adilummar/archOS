@@ -47,5 +47,11 @@ assert(!/openTasksCount \* 22|Math\.min\(95|workload/.test(sl), "staff list: no 
 assert(/openAndOverdue\(/.test(sl) && /getTodayInTimezone\(firmTimezone\)/.test(sl), "staff list: shared open/overdue helper and the firm-timezone date");
 assert(!/format\(new Date\(\), "yyyy-MM-dd"\)/.test(sl), "staff list: no browser-local 'today'");
 
+console.log("=== staff profile ===");
+const sp = src("src/app/[firmSlug]/(app)/staff/[staffId]/page.tsx");
+assert(!/Concept & Planning|Milestone Review|workloadVal|stats\.workload|pTasks\.length \|\| 1/.test(sp), "profile: no fabricated stage / task text, no invented workload, no || 1 progress");
+assert(/projectProgress\(/.test(sp) && /getTodayInTimezone\(firmTimezone\)/.test(sp), "profile: shared project progress and the firm-timezone date");
+assert(!/workload/.test(src("src/services/staff.service.ts")), "staff service: no workload formula");
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);
