@@ -48,7 +48,10 @@ See docs/handoff/DECISIONS_LOG.md.
 | Attendance, breaks, leave, holidays | Database |
 | Activity log | Database |
 | Super-admin firms/features | Database |
-| Finance, CRM, RFI, meetings, site reports, change requests, VOs, files, chat, punch list | Zustand mock (placeholder) |
+| Meetings, site visits, site reports | Database (since the 2026-11-25 staging release; flag-gated MEETINGS / SITE_REPORTS) |
+| Dashboard statistics (all roles) | Database: GET /api/v1/dashboard/summary (role-scoped, shared formulas in src/lib/dashboard-stats.ts + task-overview.ts) |
+| Finance, CRM, RFI, change requests, VOs, files, chat, punch list | Zustand mock (placeholder; flag-gated, permanent 'Sample data' banner) |
+| Notifications | No model yet (bell shows no count); the old Time Tracker is retired |
 | Client portal, contractor portal | Zustand mock, simulated auth |
 
 Update this table whenever a module changes data source.
