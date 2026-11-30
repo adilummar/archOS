@@ -272,8 +272,19 @@ export async function getTasksByUser(ctx: AuthContext, userId: string, firmId: s
       const dbUser = await tx.user.findUnique({ where: { email: userEmail }, select: { id: true, firmId: true } });
       if (dbUser) realUserId = dbUser.id;
     }
+    // Who may read whose tasks: Staff only their own (RLS only separates firms, so this check is the only guard); a Team Lead only the part of
+    // that person's work inside their own scope (their own tasks or projects they lead / are an ACTIVE member of); Admin / Accounts any person.
+    const isStaffRole = ctx.role === "staff";
+    if (isStaffRole && realUserId !== ctx.userId) {
+      throw Object.assign(new Error("You can only view your own tasks"), { statusCode: 403 });
+    }
+    const leadScope =
+      ctx.role === "team_lead" && realUserId !== ctx.userId
+        ? { project: { OR: leadProjectScope(ctx.userId).OR } }
+        : {};
     return tx.task.findMany({
-      where: { assigneeId: realUserId, firmId, isArchived: false },
+      // The firm is always the caller's own for the scoped roles (never a client-supplied id).
+      where: { assigneeId: realUserId, firmId: isStaffRole || ctx.role === "team_lead" ? ctx.firmId : firmId, isArchived: false, ...leadScope },
       include: {
         project: { select: { name: true } },
         subtasks: { orderBy: { createdAt: "asc" } },
