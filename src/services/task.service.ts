@@ -1441,7 +1441,37 @@ export type { WorkSessionEvent } from "@/lib/work-session-coordinator";
  */
 export async function startTaskTx(tx: any, ctx: AuthContext, taskId: string) {
   const coordResult = await beginTaskWorkSessionTx(tx, ctx, taskId, { autoSwitch: true });
+  // A new session was opened (a start, a resume after a pause, or a SWITCH that closed the previous task's session): keep the attendance side in
+  // step, exactly like check-in and the attendance-page switch do. Without it the per-day task breakdown and "currently working on" (Team page,
+  // attendance page) would keep naming the task the person just left. An idempotent no-op (same task already running) changes nothing.
+  if (coordResult.created && coordResult.task) await syncAttendanceToTaskTx(tx, ctx, coordResult.task);
   return coordResult.task;
+}
+
+/**
+ * Attendance-side bookkeeping for a task start/switch: closes the open TaskTimeSegment(s) of today's WORKING attendance session, opens one on
+ * `task`, and points the session's current project/task at it. No-op when the person has no working attendance session (attendance not
+ * tracked, not checked in, on a break: a start is refused earlier in those cases anyway) or no active work interval.
+ */
+async function syncAttendanceToTaskTx(tx: AuthTx, ctx: AuthContext, task: { id: string; projectId: string }) {
+  const session = await tx.attendanceSession.findFirst({
+    where: { firmId: ctx.firmId, userId: ctx.userId, status: "working" },
+    include: { workIntervals: { where: { status: "active" }, take: 1 } },
+  });
+  const interval = session?.workIntervals?.[0];
+  if (!session || !interval) return;
+  const now = new Date();
+  const open = await tx.taskTimeSegment.findMany({ where: { sessionId: session.id, status: "active" } });
+  for (const seg of open) {
+    await tx.taskTimeSegment.update({
+      where: { id: seg.id },
+      data: { endTime: now, durationMinutes: Math.max(0, Math.floor((now.getTime() - new Date(seg.startTime).getTime()) / 60000)), status: "completed" },
+    });
+  }
+  await tx.taskTimeSegment.create({
+    data: { sessionId: session.id, workIntervalId: interval.id, projectId: task.projectId, taskId: task.id, startTime: now, status: "active" },
+  });
+  await tx.attendanceSession.update({ where: { id: session.id }, data: { currentProjectId: task.projectId, currentTaskId: task.id } });
 }
 
 /** Public endpoint wrapper: starts a task in its own transaction. */

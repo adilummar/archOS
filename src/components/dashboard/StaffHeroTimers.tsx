@@ -87,6 +87,7 @@ export function StaffHeroTimers({ firmSlug: _firmSlug }: { firmSlug: string }) {
   const dayDrift = useSinceFetch(dayTicking, dataUpdatedAt);
   const breakDrift = useSinceFetch(workday?.status === "on_break", dataUpdatedAt);
   const [switchTo, setSwitchTo] = useState("");
+  const [switched, setSwitched] = useState<{ fromTitle: string; toId: string } | null>(null);
   const taskDrift = useSinceFetch(taskTicking, dataUpdatedAt);
 
   if (isError) {
@@ -188,8 +189,12 @@ export function StaffHeroTimers({ firmSlug: _firmSlug }: { firmSlug: string }) {
               )}
             </div>
             {/* Switch: start another eligible task (the server closes the running session and starts the new one in one step). Never during a break. */}
+            {switched && switched.toId === active.taskId && (
+              <div data-testid="switch-note" style={{ fontSize: 12, color: "#9FE8B5" }}>Switched from {switched.fromTitle}. That task stays in progress; its timer is stopped.</div>
+            )}
             {eligible.length > 0 && !startBlocked && (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <span style={{ ...label, flex: "1 1 100%" }}>Switch task</span>
                 <select
                   aria-label="Switch to another task" value={switchTo} onChange={(e) => setSwitchTo(e.target.value)}
                   style={{ flex: "1 1 160px", minWidth: 0, minHeight: 40, borderRadius: 8, padding: "0 10px", background: "rgba(0,0,0,0.35)", color: "#FFFFFF", border: "1px solid rgba(255,255,255,0.25)" }}
@@ -197,7 +202,7 @@ export function StaffHeroTimers({ firmSlug: _firmSlug }: { firmSlug: string }) {
                   <option value="">Switch to...</option>
                   {eligible.map((t) => (<option key={t.id} value={t.id}>{t.title}</option>))}
                 </select>
-                <button type="button" style={{ ...btn(false), opacity: switchTo ? 1 : 0.5 }} disabled={!switchTo || m.isStartingTask} onClick={() => { m.startTask(switchTo); setSwitchTo(""); }}><Repeat size={15} /> Switch</button>
+                <button type="button" style={{ ...btn(false), opacity: switchTo ? 1 : 0.5 }} disabled={!switchTo || m.isStartingTask} onClick={() => { setSwitched({ fromTitle: active.taskTitle, toId: switchTo }); m.startTask(switchTo); setSwitchTo(""); }}><Repeat size={15} /> Switch</button>
               </div>
             )}
           </>
