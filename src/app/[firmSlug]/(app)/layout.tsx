@@ -36,6 +36,7 @@ function getPageTitle(pathname: string): string {
     return routeSegments.length > 1 ? "Project Workspace" : "Projects";
   }
   if (primary === "tasks") return "Tasks & Approvals";
+  if (primary === "my-desk") return "My Desk";
   if (primary === "attendance") return "Attendance";
   if (primary === "settings") return "Settings";
   if (primary === "time") return "Time Tracker";

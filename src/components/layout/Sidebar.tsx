@@ -363,6 +363,32 @@ export function Sidebar({
         </button>
       )}
 
+      {/* My Desk — Team Lead only: what is waiting on me, my own tasks, my projects (page: /my-desk) */}
+      {user?.role === "team_lead" && (
+        <Link
+          href={`/${firmSlug}/my-desk`}
+          aria-label="My Desk"
+          title="My Desk"
+          data-testid="mydesk-open"
+          className={pathname.startsWith(`/${firmSlug}/my-desk`) ? "on" : ""}
+          onClick={onCloseMobile}
+          style={{
+            width: 40,
+            height: 40,
+            border: 0,
+            borderRadius: 10,
+            display: "grid",
+            placeItems: "center",
+            textDecoration: "none",
+            background: pathname.startsWith(`/${firmSlug}/my-desk`) ? "#16241C" : "transparent",
+            color: pathname.startsWith(`/${firmSlug}/my-desk`) ? "#6FC08F" : "#8C8C8C",
+            transition: "all 150ms ease",
+          }}
+        >
+          <ClipboardList size={20} strokeWidth={1.8} />
+        </Link>
+      )}
+
       {/* 3. Projects */}
       {isFeatureAllowed("PROJECTS") && isRoleAllowed(["admin", "team_lead", "staff"]) && (
         <Link
