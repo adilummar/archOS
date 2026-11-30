@@ -39,10 +39,10 @@ assert(/declarationsAllowed && stale\.map/.test(MYDAY) && /declarationsAllowed &
 assert(/Admin or Team Lead will resolve it/.test(MYDAY), "in an attendance firm the banner tells the person who resolves it instead");
 assert(/End-time declarations are only available for firms without attendance tracking/.test(src("src/services/work-session-resolution.service.ts")), "the server rule the banner follows is still in place");
 
-console.log("=== the dashboard wires them for Staff only ===");
-assert(/user\.role === "staff" && <StaleSessionBanner \/>/.test(DASH), "stale banner: Staff only");
+console.log("=== the dashboard wires them for Staff (and the Team Lead's own timers) ===");
+assert(/\(user\.role === "staff" \|\| user\.role === "team_lead"\) && <StaleSessionBanner \/>/.test(DASH), "stale banner: Staff and Team Lead (the two roles that run their own timers), nobody else");
 assert(/user\.role === "staff" && <StaffWorkQueue \/>/.test(DASH), "work queue: Staff only");
-assert(/user\.role === "staff" \? \([\s\S]*<StaffHeroTimers firmSlug=\{params\.firmSlug\} \/>[\s\S]*\) : \(\s*<AttendanceTimerTile/.test(DASH), "Staff get the timers, everyone else keeps the Quick Actions tile");
+assert(/user\.role === "staff" \? \([\s\S]*<StaffHeroTimers firmSlug=\{params\.firmSlug\} \/>[\s\S]*\) : \(\s*<>[\s\S]*user\.role === "team_lead" && \([\s\S]*<StaffHeroTimers firmSlug=\{params\.firmSlug\} \/>[\s\S]*<AttendanceTimerTile/.test(DASH), "Staff get the timers; a Team Lead gets the timers AND the Quick Actions tile; Admin / Accounts keep only Quick Actions");
 assert(/data-testid="staff-my-day"/.test(DASH), "the 'my day' tile is marked for the browser check");
 
 console.log("=== one timer implementation ===");
