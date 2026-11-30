@@ -58,7 +58,7 @@ for Google Fonts), check the build output, then `pm2 restart archos-staging`.
 **Step 5 — verify the deployment (raw output, not a summary).**
 1. `RELEASE_COMMIT` equals the pinned commit; `.next/BUILD_ID` changed; every file under `src/` is byte-identical to the commit.
 2. `/api/health` → 200; `pm2` shows `archos-staging` online with a fresh restart count; `archos-prod` untouched.
-3. Unauthenticated `GET /api/v1/lead/overview` → 401.
+3. `GET /api/v1/lead/overview` as a logged-in Team Lead → 200. (An UNauthenticated call is **not** a test: staging answered 401 for it on 2026-11-30, before this route is expected to exist there, because the middleware answers first.)
 4. DB row counts of all tables unchanged.
 
 **Step 6 — smoke test on staging (firm `archdemo` or `demo`; logins from the seed notes — passwords are not recorded here).**
