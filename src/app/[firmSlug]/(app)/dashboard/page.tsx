@@ -192,8 +192,8 @@ export default function DashboardPage() {
 
         </section>
 
-        {/* Staff only: open work sessions from an earlier day that need an end-time declaration (was on the Team Workspace page) */}
-        {user.role === "staff" && <StaleSessionBanner />}
+        {/* Staff and Team Leads (people who run their own timers): open work sessions from an earlier day that need resolving */}
+        {(user.role === "staff" || user.role === "team_lead") && <StaleSessionBanner />}
 
         {/* Flexible Vertical Spacer */}
         <div style={{ flex: 1, minHeight: 24 }} />
@@ -508,12 +508,24 @@ export default function DashboardPage() {
               <StaffHeroTimers firmSlug={params.firmSlug} />
             </article>
           ) : (
-          <AttendanceTimerTile
-              firmSlug={params.firmSlug}
-              firmId={firmId}
-              userId={user?.id || ""}
-              role={user?.role}
-            />
+            <>
+              {/* Team Lead: their own workday + task timers (the same component Staff use) next to the Quick Actions */}
+              {user.role === "team_lead" && (
+                <article
+                  className="t-accent col-span-1 md:col-span-2 lg:col-span-2"
+                  data-testid="lead-my-day"
+                  style={{ padding: "14px", minHeight: 236, boxSizing: "border-box" }}
+                >
+                  <StaffHeroTimers firmSlug={params.firmSlug} />
+                </article>
+              )}
+              <AttendanceTimerTile
+                firmSlug={params.firmSlug}
+                firmId={firmId}
+                userId={user?.id || ""}
+                role={user?.role}
+              />
+            </>
           )}
 
           {/* =========================================================================
@@ -558,7 +570,7 @@ export default function DashboardPage() {
              ========================================================================= */}
           {showStaffTile && (
           <article
-            className="t cursor-pointer col-span-1 md:col-span-2 lg:col-span-2 flex flex-col justify-between"
+            className={`t cursor-pointer col-span-1 md:col-span-2 ${user.role === "team_lead" ? "lg:col-span-4" : "lg:col-span-2"} flex flex-col justify-between`}
             onClick={() => router.push(`/${params.firmSlug}/staff`)}
             style={{ padding: "16px 18px", gap: 8, minHeight: 236 }}
           >

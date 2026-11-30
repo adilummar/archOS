@@ -18,6 +18,7 @@ export function StaleSessionBanner() {
   const { data, refetch } = useStaffWorkspace();
   const [selected, setSelected] = useState<StaleSessionNotice | null>(null);
   const firm = useAuthStore((s) => s.firm);
+  const isLead = useAuthStore((s) => s.user?.role) === "team_lead";
   // End-time declarations exist ONLY for firms without attendance tracking (the server refuses them otherwise). In an attendance firm an Admin /
   // Team Lead resolves the session, so the person is told that instead of being offered a button that fails.
   const declarationsAllowed = !(firm?.enabledFeatures ?? []).includes("ATTENDANCE");
@@ -39,7 +40,7 @@ export function StaleSessionBanner() {
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, color: "#FFA64D" }}>{declarationsAllowed ? "Open work session requiring end-time declaration" : "Open work session from an earlier day"}</div>
             <div style={{ fontSize: 12, color: "#CFCAC4", marginTop: 2 }}>
-              You have {stale.length} session{stale.length === 1 ? "" : "s"} from a previous day left open without a recorded stop time. It is not a running timer.{declarationsAllowed ? "" : " Your Admin or Team Lead will resolve it (Tasks → Approvals); tell them when you really stopped."}
+              You have {stale.length} session{stale.length === 1 ? "" : "s"} from a previous day left open without a recorded stop time. It is not a running timer.{declarationsAllowed ? "" : isLead ? " An Admin will resolve it (Tasks → Approvals); tell them when you really stopped." : " Your Admin or Team Lead will resolve it (Tasks → Approvals); tell them when you really stopped."}
             </div>
           </div>
         </div>

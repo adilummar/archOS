@@ -168,7 +168,7 @@ export function StaffHeroTimers({ firmSlug: _firmSlug }: { firmSlug: string }) {
           <>
             <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, fontWeight: 500, color: "#FFA64D" }}><AlertTriangle size={16} /> Open session needs review</div>
             <div style={{ fontSize: 12, color: "rgba(255,255,255,0.75)" }}>A session from an earlier day was left open. It is not a running timer.</div>
-            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.9)" }}>Use "Declare End Time" in the banner at the top of this page.</div>
+            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.9)" }}>See the notice at the top of this page for how to resolve it.</div>
           </>
         ) : active ? (
           <>
