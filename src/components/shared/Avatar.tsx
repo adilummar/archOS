@@ -145,7 +145,7 @@ export function AvatarGroup({ names, colors = [], items, size = "sm", max = 4 }:
   }
 
   return (
-    <span style={{ display: "inline-flex", alignItems: "center" }}>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
       {visible.map((item, i) => (
         <Avatar
           key={(item.id || item.name) + i}
@@ -154,7 +154,6 @@ export function AvatarGroup({ names, colors = [], items, size = "sm", max = 4 }:
           initials={item.initials}
           size={size}
           tooltip={true}
-          style={{ marginLeft: i > 0 ? -6 : 0, zIndex: visible.length - i }}
         />
       ))}
       {overflow > 0 && (
@@ -173,8 +172,6 @@ export function AvatarGroup({ names, colors = [], items, size = "sm", max = 4 }:
             color: "var(--color-text-muted)",
             fontSize: FONT_SIZE[size] ?? "9px",
             fontWeight: 500,
-            marginLeft: -6,
-            zIndex: 0,
             flexShrink: 0,
             userSelect: "none",
           }}
