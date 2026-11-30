@@ -24,6 +24,8 @@ import {
 } from "date-fns";
 import { getTimeInTimezone, getDateInTimezone, getTodayInTimezone } from "@/lib/timezone";
 import { isTaskCompleted } from "@/lib/task-utils";
+import { StaffProfileDetails } from "@/components/staff/StaffProfileDetails";
+import { useEvents, type EventRecord } from "@/hooks/useEvents";
 import { projectProgress, openAndOverdue } from "@/lib/dashboard-stats";
 import { matchesProfileTaskFilter, profileTaskCounts } from "@/lib/staff-task-filters";
 import {
@@ -44,7 +46,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 
-type ProfileTab = "overview" | "tasks" | "projects" | "attendance" | "credentials";
+type ProfileTab = "overview" | "calendar" | "tasks" | "projects" | "attendance" | "credentials";
 
 function formatMinutes(mins: number) {
   const h = Math.floor(mins / 60);
@@ -64,7 +66,7 @@ export default function StaffDetailPage() {
   // Active Tab synchronized with ?tab= query param
   const rawTab = searchParams.get("tab") as ProfileTab | null;
   const initialTab: ProfileTab =
-    rawTab === "tasks" || rawTab === "projects" || rawTab === "attendance" || rawTab === "credentials"
+    rawTab === "calendar" || rawTab === "tasks" || rawTab === "projects" || rawTab === "attendance" || rawTab === "credentials"
       ? rawTab
       : "overview";
 
@@ -86,6 +88,14 @@ export default function StaffDetailPage() {
   const { data: projectStatsData } = useStaffProjectStats(firmId, staffId);
   const projectStatsById = useMemo(() => new Map((projectStatsData?.projects ?? []).map((ps) => [ps.projectId, ps])), [projectStatsData]);
   const leaveMutations = useLeaveMutations(firmId);
+  // Meetings and site visits this person is invited to (cancelled ones are not shown); the server already limits what the viewer may see.
+  const firmFlags: string[] = firm?.enabledFeatures ?? [];
+  const { data: meetingsAll } = useEvents("meeting", firmId, undefined, firmFlags.includes("MEETINGS"));
+  const { data: visitsAll } = useEvents("siteVisit", firmId, undefined, firmFlags.includes("SITE_REPORTS"));
+  const forPerson = (list: EventRecord[] | undefined) =>
+    (list ?? []).filter((e) => e.status !== "cancelled" && e.attendees.some((a) => a.userId === staffId)).sort((a, b) => b.startsAt.localeCompare(a.startsAt));
+  const meetingLog = forPerson(meetingsAll);
+  const siteVisitLog = forPerson(visitsAll);
   const updateStaffMutation = useUpdateStaff(firmId);
   const isAdmin = currentUser?.role === "admin";
 
@@ -480,14 +490,21 @@ export default function StaffDetailPage() {
             color: "#8C877D",
             transition: "color 0.15s ease",
           }}
-          onClick={() => router.push(`/${params.firmSlug}/staff`)}
-          onMouseEnter={(e) => (e.currentTarget.style.color = "#F5F2EB")}
+          onClick={() => { if (currentUser?.role !== "staff") router.push(`/${params.firmSlug}/staff`); }}
+          onMouseEnter={(e) => { if (currentUser?.role !== "staff") e.currentTarget.style.color = "#F5F2EB"; }}
           onMouseLeave={(e) => (e.currentTarget.style.color = "#8C877D")}
         >
-          <ChevronLeft size={14} />
-          <span>Team Directory</span>
-          <span>/</span>
-          <span style={{ color: "#F5F2EB", fontWeight: 500 }}>{staffUser.name}</span>
+          {/* Staff only ever see their own profile: no "Team Directory" (they have no access to it) */}
+          {currentUser?.role === "staff" ? (
+            <span style={{ color: "#F5F2EB", fontWeight: 500 }} data-testid="staff-own-crumb">My profile</span>
+          ) : (
+            <>
+              <ChevronLeft size={14} />
+              <span>Team Directory</span>
+              <span>/</span>
+              <span style={{ color: "#F5F2EB", fontWeight: 500 }}>{staffUser.name}</span>
+            </>
+          )}
         </div>
 
         {/* Inactive Account Alert Banner */}
@@ -559,7 +576,12 @@ export default function StaffDetailPage() {
               border: "1px solid #333333",
             }}
           >
-            {staffUser.avatarInitials || staffUser.name.slice(0, 2).toUpperCase()}
+            {profile?.profile?.photo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={profile.profile.photo} alt="" style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }} />
+            ) : (
+              staffUser.avatarInitials || staffUser.name.slice(0, 2).toUpperCase()
+            )}
           </div>
 
           {/* Name and Current Task */}
@@ -713,7 +735,15 @@ export default function StaffDetailPage() {
             onClick={() => switchTab("overview")}
             style={{ background: "transparent", border: "none" }}
           >
-            Overview
+            Profile
+          </button>
+          <button
+            type="button"
+            className={`staff-tab-item ${activeTab === "calendar" ? "staff-tab-active" : ""}`}
+            onClick={() => switchTab("calendar")}
+            style={{ background: "transparent", border: "none" }}
+          >
+            Calendar &amp; Log
           </button>
           <button
             type="button"
@@ -753,9 +783,21 @@ export default function StaffDetailPage() {
         </div>
 
         {/* ========================================================================= */}
-        {/* SCREEN 2 · TAB: OVERVIEW                                                  */}
+        {/* SCREEN 2 · TAB: PROFILE (details) and CALENDAR & LOG (the old Overview)  */}
         {/* ========================================================================= */}
-        {activeTab === "overview" && (
+        {activeTab === "overview" && profile && (
+          <StaffProfileDetails
+            firmId={firmId}
+            firmSlug={params.firmSlug}
+            staffId={staffId}
+            user={staffUser}
+            profile={profile.profile}
+            isAdmin={isAdmin}
+            isSelf={currentUser?.id === staffId}
+          />
+        )}
+
+        {activeTab === "calendar" && (
           <div className="staff-grid" style={{ gridTemplateColumns: "1fr 1fr", gap: 20, alignItems: "start" }}>
             {/* Left Column: Logs */}
             <div className="staff-grid" style={{ gap: 20, alignContent: "start" }}>
@@ -843,21 +885,32 @@ export default function StaffDetailPage() {
                 </div>
               </div>
 
-              {/* Site Visit Log */}
-              <div className="staff-card" style={{ padding: "20px 22px" }}>
-                <div className="staff-label-caps" style={{ marginBottom: 10, color: "#8C877D" }}>Site visit log</div>
-                <div style={{ padding: "14px 0", fontSize: 13, color: "#8C877D" }}>
-                  No site visits recorded for this team member.
+              {/* Site visit log and Meetings log: the real records this person is invited to (scoped by the server to what the viewer may see) */}
+              {([["Site visit log", siteVisitLog, firmFlags.includes("SITE_REPORTS"), "No site visits recorded for this team member."], ["Meetings log", meetingLog, firmFlags.includes("MEETINGS"), "No meetings recorded for this team member."]] as const).map(([title, rows, on, empty]) => (
+                <div key={title} className="staff-card" style={{ padding: "20px 22px" }} data-testid={title === "Meetings log" ? "profile-meetings-log" : "profile-visits-log"}>
+                  <div className="staff-label-caps" style={{ marginBottom: 10, color: "#8C877D" }}>{title}{on ? ` (${rows.length})` : ""}</div>
+                  {!on ? (
+                    <div style={{ padding: "14px 0", fontSize: 13, color: "#8C877D" }}>Not enabled for this firm.</div>
+                  ) : rows.length === 0 ? (
+                    <div style={{ padding: "14px 0", fontSize: 13, color: "#8C877D" }}>{empty}</div>
+                  ) : (
+                    <div style={{ maxHeight: 260, overflowY: "auto" }}>
+                      {rows.map((e) => (
+                        <div key={e.id} style={{ display: "flex", gap: 12, padding: "9px 0", borderTop: "1px solid #242424" }}>
+                          <div style={{ flex: "none", minWidth: 88 }}>
+                            <div style={{ fontSize: 11, fontWeight: 600, color: "#7DD3FC" }}>{format(parseISO(e.date), "dd MMM yyyy")}</div>
+                            <div className="staff-mono" style={{ fontSize: 11, color: "#8C877D" }}>{e.time}</div>
+                          </div>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <b style={{ color: "#F5F2EB", fontSize: 13 }}>{(e.title ?? e.purpose ?? "").toString() || (title === "Meetings log" ? "Meeting" : "Site visit")}</b>
+                            <div style={{ fontSize: 12, color: "#8C877D", marginTop: 2 }}>{e.projectName ?? "Project"} · <span style={{ textTransform: "capitalize" }}>{e.status === "scheduled" && e.overdue ? "needs closing out" : e.status}</span></div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              </div>
-
-              {/* Meetings Log */}
-              <div className="staff-card" style={{ padding: "20px 22px" }}>
-                <div className="staff-label-caps" style={{ marginBottom: 10, color: "#8C877D" }}>Meetings log</div>
-                <div style={{ padding: "14px 0", fontSize: 13, color: "#8C877D" }}>
-                  No meetings scheduled.
-                </div>
-              </div>
+              ))}
             </div>
 
             {/* Right Column: Monthly Work Calendar */}

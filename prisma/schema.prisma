@@ -88,8 +88,34 @@ model User {
   createdSiteVisits             SiteVisit[]                   @relation("SiteVisitCreator")
   siteVisitAttendances          SiteVisitAttendee[]           @relation("SiteVisitAttendeeUser")
   siteReports                   SiteReport[]                  @relation("SiteReportAuthor")
+  profile                       UserProfile?                  @relation("ProfileOwner")
+  managedProfiles               UserProfile[]                 @relation("ProfileManager")
 
   @@index([firmId])
+}
+
+/// Personal and employment details of a team member (one row per person, created on first save). Kept out of "User" so the hot auth /
+/// directory queries never carry the photo or the personal data. Date of birth and emergency contact are visible to Admin and the person only.
+model UserProfile {
+  userId                String    @id
+  user                  User      @relation("ProfileOwner", fields: [userId], references: [id], onDelete: Cascade)
+  firmId                String
+  employeeId            String? // unique per firm
+  department            String?
+  employmentType        String? // full_time | part_time | intern | contract
+  reportingManagerId    String?
+  reportingManager      User?     @relation("ProfileManager", fields: [reportingManagerId], references: [id], onDelete: SetNull)
+  onNotice              Boolean   @default(false) // Employment status: Active (default) / On notice; "Inactive" is User.status = discontinued
+  dateOfBirth           String? // YYYY-MM-DD
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  photo                 String? // small data URL (resized in the browser), only returned by the profile endpoint
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([firmId, employeeId])
+  @@index([firmId])
+  @@index([reportingManagerId])
 }
 
 // ─── CLIENTS ───────────────────────────────────────────────────────────────

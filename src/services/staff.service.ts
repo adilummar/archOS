@@ -3,6 +3,7 @@ import { leadProjectScope, activeMembership } from "@/lib/lead-scope";
 import { AuthContext } from "./auth.service";
 import { prisma } from "@/lib/db";
 import { withEffectiveMinutesTx } from "./attendance-correction.service";
+import { getProfileTx } from "./staff-profile.service";
 import { getTodayInTimezone } from "@/lib/timezone";
 import { openAndOverdue } from "@/lib/dashboard-stats";
 
@@ -595,6 +596,8 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
 
     return {
       user: safeUser,
+      // Personal and employment details; date of birth and emergency contact only for Admin and the person themselves.
+      profile: await getProfileTx(tx, ctx, userId),
       attendance: visibleAttendance,
       todaySession: visibleAttendance.find((a: any) => a.date === today) ?? null,
       tasks,

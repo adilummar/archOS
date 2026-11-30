@@ -10,6 +10,7 @@ import { format, parseISO } from "date-fns";
 import { toast } from "@/lib/store/toast.store";
 import { getTimeInTimezone, getTodayInTimezone } from "@/lib/timezone";
 import { X, Eye, EyeOff, Search, Download, UserPlus, RotateCcw } from "lucide-react";
+import { StaffDetailFields, EMPTY_DETAILS } from "@/components/staff/StaffDetailFields";
 
 export default function StaffPage() {
   const params = useParams<{ firmSlug: string }>();
@@ -48,6 +49,15 @@ export default function StaffPage() {
     role: "staff",
     designation: "",
     phone: "",
+    // optional personal / employment details (collected here, completed later by the Admin or the person)
+    employeeId: "",
+    department: "",
+    employmentType: "",
+    reportingManagerId: "",
+    joinedAt: "",
+    dateOfBirth: "",
+    emergencyContactName: "",
+    emergencyContactPhone: "",
   });
   const [showAddPwd, setShowAddPwd] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
@@ -198,7 +208,7 @@ export default function StaffPage() {
       await addStaffMut.mutateAsync(addForm);
       toast(`${addForm.name} added successfully`, "success");
       setShowAddModal(false);
-      setAddForm({ name: "", email: "", password: "", role: "staff", designation: "", phone: "" });
+      setAddForm({ name: "", email: "", password: "", role: "staff", designation: "", phone: "", employeeId: "", department: "", employmentType: "", reportingManagerId: "", joinedAt: "", dateOfBirth: "", emergencyContactName: "", emergencyContactPhone: "" });
     } catch (err: any) {
       toast(err.message || "Failed to add team member", "error");
     } finally {
@@ -638,7 +648,10 @@ export default function StaffPage() {
             className="staff-card"
             style={{
               position: "relative",
-              width: 460,
+              width: 520,
+              maxWidth: "100%",
+              maxHeight: "92vh",
+              overflowY: "auto",
               padding: 28,
               zIndex: 1,
               background: "#161616",
@@ -759,6 +772,19 @@ export default function StaffPage() {
                   </button>
                 </div>
               </div>
+
+              <details style={{ marginTop: 14 }} data-testid="add-staff-more-details">
+                <summary style={{ cursor: "pointer", fontSize: 13, color: "#6FDC95" }}>More details (optional): employee ID, department, manager, date of birth, emergency contact</summary>
+                <div style={{ marginTop: 12 }}>
+                  <StaffDetailFields
+                    idPrefix="add"
+                    values={{ ...EMPTY_DETAILS, ...addForm, onNotice: false }}
+                    onChange={(patch) => setAddForm((f) => ({ ...f, ...patch } as typeof f))}
+                    show={["employeeId", "department", "employmentType", "joinedAt", "reportingManagerId", "dateOfBirth", "emergencyContactName", "emergencyContactPhone"]}
+                    managers={(staffList as Array<{ id: string; name: string; status?: string }>).filter((m) => (m.status ?? "active") === "active").map((m) => ({ id: m.id, name: m.name }))}
+                  />
+                </div>
+              </details>
 
               <div className="staff-flex-row" style={{ gap: 12, marginTop: 24 }}>
                 <button
