@@ -403,7 +403,7 @@ export default function DashboardPage() {
              ========================================================================= */}
           {summary && !summary.canApprove ? (
             <article
-              className="t cursor-pointer col-span-1 flex flex-col justify-between"
+              className={`t cursor-pointer col-span-1 ${user.role === "staff" ? "md:col-span-2 lg:col-span-2" : ""} flex flex-col justify-between`}
               onClick={() => router.push(`/${params.firmSlug}/tasks`)}
               style={{ padding: "18px 20px", minHeight: 236 }}
             >
@@ -460,8 +460,10 @@ export default function DashboardPage() {
 {/* =========================================================================
               ROW 1, COL 4: OVERVIEW TILE (this week: utilization and on-time check-ins from attendance records)
              ========================================================================= */}
+          {user.role !== "staff" && (
           <article
             className="t col-span-1 flex flex-col"
+            data-testid="overview-tile"
             style={{ padding: "18px 20px", minHeight: 236 }}
             title={week ? `Tracked work time ÷ expected office hours so far this week (${week.people} ${week.people === 1 ? "person" : "people"})` : undefined}
           >
@@ -512,6 +514,7 @@ export default function DashboardPage() {
               </div>
             )}
           </article>
+          )}
 
 {/* =========================================================================
               ROW 2, COL 1: ATTENDANCE LIVE TIMER TILE (Universal)
@@ -551,7 +554,7 @@ export default function DashboardPage() {
           {user.role === "staff" ? (
             /* Staff: THEIR meetings and site visits (no project health). If both features are off, just the number of projects they are on. */
             <article
-              className="t col-span-1 flex flex-col justify-between"
+              className="t col-span-1 md:col-span-2 lg:col-span-2 flex flex-col justify-between"
               data-testid="staff-events-tile"
               style={{ padding: "18px 20px", minHeight: 236 }}
             >

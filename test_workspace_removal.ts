@@ -44,6 +44,8 @@ assert(/\(user\.role === "staff" \|\| user\.role === "team_lead"\) && <StaleSess
 assert(/user\.role === "staff" && <StaffWorkQueue \/>/.test(DASH), "work queue: Staff only");
 assert(/user\.role === "staff" \? \([\s\S]*<StaffHeroTimers firmSlug=\{params\.firmSlug\} \/>[\s\S]*\) : \(\s*<>[\s\S]*user\.role === "team_lead" && \([\s\S]*<StaffHeroTimers firmSlug=\{params\.firmSlug\} \/>[\s\S]*<AttendanceTimerTile/.test(DASH), "Staff get the timers; a Team Lead gets the timers AND the Quick Actions tile; Admin / Accounts keep only Quick Actions");
 assert(/data-testid="staff-my-day"/.test(DASH), "the 'my day' tile is marked for the browser check");
+assert(/\{user\.role !== "staff" && \(\s*<article[^>]*\s+className="t col-span-1 flex flex-col"\s+data-testid="overview-tile"/.test(DASH), "Overview (utilization / on-time) tile: every role except Staff");
+assert(/\$\{user\.role === "staff" \? "md:col-span-2 lg:col-span-2" : ""\}/.test(DASH), "Staff: 'This week' tile widens so the row has no gap without the Overview tile");
 
 console.log("=== one timer implementation ===");
 assert(/accumulatedWorkSeconds/.test(HERO), "StaffHeroTimers renders the workday timer");
