@@ -14,6 +14,7 @@ import { useAuthStore } from "@/lib/store/auth.store";
 import { useTasks } from "@/hooks/useTasks";
 import { useProjects } from "@/hooks/useProjects";
 import { useLeadOverview } from "@/hooks/useLeadOverview";
+import { MyWorkday } from "@/components/my-desk/MyWorkday";
 import { useEvents } from "@/hooks/useEvents";
 import { useLeaveRequests } from "@/hooks/useLeave";
 import { useHolidays } from "@/hooks/useHolidays";
@@ -209,6 +210,7 @@ export default function MyDeskPage() {
         {/* ─── OVERVIEW ─── */}
         {tab === "overview" && (
           <>
+            <MyWorkday firmSlug={firmSlug} />
             <div data-testid="mydesk-mine" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               <Tile label="My active" value={mine?.active ?? 0} />
               <Tile label="Overdue" value={mine?.overdue ?? 0} tone={C.warn} />

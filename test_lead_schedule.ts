@@ -2,6 +2,7 @@
  * Pure tests for src/lib/lead-schedule.ts (Team Lead "Schedule" tab). No database. Run: ts-node --transpile-only test_lead_schedule.ts
  */
 import { splitEvents, teamLeave, holidaysAhead, groupByDate, addDaysStr } from "./src/lib/lead-schedule";
+import { summarizeAttendanceWeek } from "./src/lib/my-work";
 
 let pass = 0, fail = 0;
 const check = (c: unknown, l: string) => { if (c) { pass++; console.log("  PASS  " + l); } else { fail++; console.log("  FAIL  " + l); } };
@@ -47,6 +48,18 @@ check(h.map((x) => x.name).join() === "Today,Soon", "holidays from today to the 
 const g = groupByDate([{ date: "2026-12-01", n: 1 }, { date: "2026-12-01", n: 2 }, { date: "2026-12-02", n: 3 }]);
 check(g.length === 2 && g[0].items.length === 2 && g[1].date === "2026-12-02", "groupByDate keeps order and groups by day");
 check(addDaysStr("2026-12-30", 3) === "2027-01-02" && addDaysStr("2026-03-01", -1) === "2026-02-28", "addDaysStr crosses month / year boundaries");
+
+console.log("\n[attendance week summary (My Desk workday block)]");
+const W = summarizeAttendanceWeek([
+  { date: "2026-11-30", effectiveWorkMinutes: 300, lateStatus: "on_time" },   // Monday
+  { date: "2026-12-01", effectiveWorkMinutes: 200, lateStatus: "late" },
+  { date: "2026-11-29", effectiveWorkMinutes: 999, lateStatus: "late" },      // last Sunday: not this week
+  { date: "2026-12-04", effectiveWorkMinutes: 999, lateStatus: "late" },      // future: not counted
+  { date: "2026-12-01", totalWorkMinutes: 50, lateStatus: null },             // second row same day (stored total used when no effective)
+], "2026-12-02");
+check(W.minutes === 550 && W.days === 2 && W.late === 1, `Monday to today only: 550 min, 2 days, 1 late (got ${JSON.stringify(W)})`);
+const E0 = summarizeAttendanceWeek([], "2026-12-02");
+check(E0.minutes === 0 && E0.days === 0 && E0.late === 0, "no history -> zeros (the UI shows a dash until history loads, never a made-up number)");
 
 console.log(`\n=== lead schedule: ${pass} passed, ${fail} failed ===`);
 process.exit(fail ? 1 : 0);

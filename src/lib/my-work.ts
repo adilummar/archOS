@@ -172,6 +172,16 @@ export function sumWeekWorkMinutes(sessions: ReadonlyArray<{ date: string; effec
   return total;
 }
 
+/** This week (Monday to today) from the caller's own attendance rows: hours, days with a session, late arrivals. */
+export function summarizeAttendanceWeek(
+  rows: ReadonlyArray<{ date: string; effectiveWorkMinutes?: number | null; totalWorkMinutes?: number | null; lateStatus?: string | null }>,
+  todayStr: string
+): { minutes: number; days: number; late: number } {
+  const start = weekStartMonday(todayStr);
+  const inWeek = rows.filter((r) => r.date >= start && r.date <= todayStr);
+  return { minutes: sumWeekWorkMinutes(rows, todayStr), days: new Set(inWeek.map((r) => r.date)).size, late: inWeek.filter((r) => r.lateStatus === "late").length };
+}
+
 // ─── Upcoming meetings / site visits (where I am invited) ─────────────────────────────────────────────────────────────
 export interface MyEvent {
   id: string; projectId: string; projectName?: string | null; title?: string; purpose?: string; date: string; time: string; startsAt: string;
