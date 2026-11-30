@@ -178,3 +178,12 @@ in the cluster. Nothing existing is altered or dropped; idempotent; no data is c
 
 **Open risks unchanged:** password hashes were exposed to Team Leads on staging (and likely production) until row 65 ships: rotate the staging passwords afterwards;
 production has none of this and needs its own backup, rehearsal and approval.
+
+---
+
+## 8. Results of the 2026-12-01 deploy (addendum in section 7)
+
+Executed on staging only, with the owner's go-ahead and the owner's named SSH key (key authentication only; no password used). Production untouched.
+Full record, hashes and backup file names: `TASKS.md` row 76. Summary: inspection clean, backups taken, migration rehearsed (rolled-back transaction) and applied,
+package verified by checksum, `src` byte-identical to the package, `prisma generate` and the server build succeeded, only `archos-staging` restarted, health 200,
+no new errors in the error log. **Authenticated smoke tests are still outstanding** (no staging credentials available to Claude): see section 7, step 6.
