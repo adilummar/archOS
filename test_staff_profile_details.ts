@@ -150,6 +150,8 @@ async function main() {
   check(/<StaffDetailFields[\s\S]*show=\{\["employeeId", "department", "employmentType", "joinedAt", "reportingManagerId", "dateOfBirth", "emergencyContactName", "emergencyContactPhone"\]\}/.test(LIST), "the Add staff form collects the new details (optional)");
   check(/mode === "admin" \? ADMIN_KEYS : SELF_KEYS/.test(readFileSync("src/components/staff/StaffDetailsDialog.tsx", "utf8")), "the edit dialog offers the person only their personal fields");
   check(!/No meetings scheduled\./.test(PAGE) && /useEvents\("meeting"/.test(PAGE), "the meetings / site visit logs are real records now (no hard-coded 'none')");
+  const SETTINGS = readFileSync("src/app/[firmSlug]/(app)/settings/page.tsx", "utf8");
+  check(/data-testid="settings-add-more-details"/.test(SETTINGS) && ["employeeId", "department", "employmentType", "reportingManagerId", "joinedAt", "dateOfBirth", "emergencyContactName", "emergencyContactPhone"].every((k) => SETTINGS.includes(`name="${k}"`) && SETTINGS.includes(`"${k}"`)), "the Settings page's Add Team Member form collects the same optional details (all eight fields, sent with the request)");
 }
 
 main().then(async () => { const f = summary("staff profile details"); await prisma.$disconnect(); process.exit(f ? 1 : 0); }).catch(async (e) => { console.error(e); await prisma.$disconnect(); process.exit(1); });

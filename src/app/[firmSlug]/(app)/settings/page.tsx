@@ -66,6 +66,8 @@ import { DEFAULT_RESIDENTIAL_TEMPLATE_STAGES } from "@/lib/project-template";
 import { Avatar } from "@/components/shared/Avatar";
 import { addStaffMember, changeStaffPassword, editStaffMember, suspendStaffMember, unsuspendStaffMember } from "@/app/actions/staff.actions";
 import { useAddStaff, useStaff, staffKeys } from "@/hooks/useStaff";
+import { EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_LABEL } from "@/lib/staff-profile-shared";
+import { DEPARTMENT_SUGGESTIONS } from "@/components/staff/StaffDetailFields";
 import { useQueryClient } from "@tanstack/react-query";
 import { Key } from "lucide-react";
 import { StatusBadge } from "@/components/shared/StatusBadge";
@@ -1531,7 +1533,11 @@ function StaffRolesSection() {
         password: fd.get("password") as string,
         role: fd.get("role") as string,
         designation: fd.get("designation") as string,
-        costRatePerHour: Number(fd.get("costRatePerHour")) || 0
+        costRatePerHour: Number(fd.get("costRatePerHour")) || 0,
+        // optional personal / employment details (blank ones are skipped by the server)
+        ...Object.fromEntries(
+          ["employeeId", "department", "employmentType", "reportingManagerId", "joinedAt", "dateOfBirth", "emergencyContactName", "emergencyContactPhone"].map((k) => [k, ((fd.get(k) as string) ?? "").trim()])
+        ),
       };
       
       await addStaffMutation.mutateAsync(data);
@@ -1694,7 +1700,7 @@ function StaffRolesSection() {
       {showAddModal && (
         <div style={{ position: "fixed", zIndex: 9999, inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)" }} onClick={() => setShowAddModal(false)} />
-          <div style={{ position: "relative", width: "100%", maxWidth: 440, background: "var(--color-bg-card)", borderRadius: "var(--radius-lg)", border: "1px solid var(--color-border)", overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: "0 20px 40px rgba(0,0,0,0.2)" }}>
+          <div style={{ position: "relative", width: "100%", maxWidth: 520, maxHeight: "92vh", background: "var(--color-bg-card)", borderRadius: "var(--radius-lg)", border: "1px solid var(--color-border)", overflowX: "hidden", overflowY: "auto", display: "flex", flexDirection: "column", boxShadow: "0 20px 40px rgba(0,0,0,0.2)" }}>
             <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--color-border)", display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--color-bg-canvas)" }}>
               <h3 style={{ margin: 0, fontSize: "var(--text-base)", fontWeight: 700, color: "var(--color-text-primary)" }}>Add Team Member</h3>
               <button onClick={() => setShowAddModal(false)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-text-muted)" }}><X size={18} /></button>
@@ -1708,6 +1714,35 @@ function StaffRolesSection() {
                 <div><FieldLabel>Cost / Hr</FieldLabel><Input name="costRatePerHour" type="number" value={undefined as any} onChange={() => {}} placeholder="â‚¹" /></div>
               </div>
               <div><FieldLabel>Designation</FieldLabel><Input name="designation" value={undefined as any} onChange={() => {}} placeholder="e.g. Senior Architect" /></div>
+              <details data-testid="settings-add-more-details">
+                <summary style={{ cursor: "pointer", fontSize: "var(--text-sm)", color: "var(--color-accent)" }}>More details (optional): employee ID, department, manager, date of birth, emergency contact</summary>
+                <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                  <div><FieldLabel>Employee ID</FieldLabel><Input name="employeeId" value={undefined as any} onChange={() => {}} placeholder="e.g. ARCH-001" /></div>
+                  <div>
+                    <FieldLabel>Department</FieldLabel>
+                    <input name="department" list="settings-add-departments" maxLength={60} placeholder="e.g. Architecture" style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }} />
+                    <datalist id="settings-add-departments">{DEPARTMENT_SUGGESTIONS.map((d) => <option key={d} value={d} />)}</datalist>
+                  </div>
+                  <div>
+                    <FieldLabel>Employment type</FieldLabel>
+                    <select name="employmentType" style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}>
+                      <option value="">Not set</option>
+                      {EMPLOYMENT_TYPES.map((t) => <option key={t} value={t}>{EMPLOYMENT_TYPE_LABEL[t]}</option>)}
+                    </select>
+                  </div>
+                  <div><FieldLabel>Date of joining</FieldLabel><Input name="joinedAt" type="date" value={undefined as any} onChange={() => {}} /></div>
+                  <div>
+                    <FieldLabel>Reporting manager</FieldLabel>
+                    <select name="reportingManagerId" style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}>
+                      <option value="">Not set</option>
+                      {(staff as Array<{ id: string; name: string; status?: string }>).filter((m) => (m.status ?? "active") === "active").map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                    </select>
+                  </div>
+                  <div><FieldLabel>Date of birth</FieldLabel><Input name="dateOfBirth" type="date" value={undefined as any} onChange={() => {}} /></div>
+                  <div><FieldLabel>Emergency contact name</FieldLabel><Input name="emergencyContactName" value={undefined as any} onChange={() => {}} placeholder="Name" /></div>
+                  <div><FieldLabel>Emergency contact phone</FieldLabel><Input name="emergencyContactPhone" type="tel" value={undefined as any} onChange={() => {}} placeholder="+91 …" /></div>
+                </div>
+              </details>
               <div style={{ marginTop: 8, display: "flex", gap: 12, justifyContent: "flex-end" }}>
                 <button type="button" onClick={() => setShowAddModal(false)} style={{ padding: "9px 20px", background: "var(--color-bg-input)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-md)", cursor: "pointer", color: "var(--color-text-primary)", fontWeight: 600 }}>Cancel</button>
                 <button type="submit" disabled={actionLoading} style={{ padding: "9px 20px", background: "var(--color-accent)", color: "var(--color-text-inverse)", border: "none", borderRadius: "var(--radius-md)", cursor: actionLoading ? "not-allowed" : "pointer", fontWeight: 700, opacity: actionLoading ? 0.7 : 1 }}>
