@@ -159,3 +159,4 @@ Staging rollout plan (written, not executed): [docs/STAGING_ROLLOUT_CHECKLIST.md
 Last updated: 2026-11-04
 Phase: documentation reconciliation (adopted; verification and cleanup pending)
 Blockers: cleanup policy needs separate approval
+| 69 | feat(dashboard): the Overview (studio utilization / on-time) tile is hidden for Staff; the 'This week' and meetings/site-visits tiles widen so the rows stay full. Admin, Team Lead and Accounts unchanged. Code only, no migration. Tests: test_workspace_removal 44/44, tsc clean; browser: Staff has no Overview tile, Admin does. Local only, not on staging. |
