@@ -45,6 +45,12 @@ export interface DashboardSummary {
   week: { utilizationPct: number | null; onTimePct: number | null; deltaUtilization: number | null; deltaOnTime: number | null; trackedMinutes: number; expectedMinutes: number; people: number } | null;
   /** null for Staff and when ATTENDANCE is off */
   team: { present: number; total: number; nonWorkingDay: boolean; rows: DashboardTeamRow[] } | null;
+  /**
+   * Staff only (null for every other role): THIS person's meetings and site visits on the projects they are an active member of.
+   * scheduled = still scheduled and they are invited (overdue ones included); held = held and the organiser confirmed they attended.
+   * Cancelled are never counted. A kind whose feature flag (MEETINGS / SITE_REPORTS) is off is null. Same definition as the staff profile.
+   */
+  myEvents: { meetings: { held: number; scheduled: number } | null; siteVisits: { held: number; scheduled: number } | null } | null;
 }
 
 const COMPLETED = OVERVIEW_COMPLETED_STATUSES as readonly string[];
@@ -177,6 +183,31 @@ export async function getDashboardSummary(ctx: AuthContext): Promise<DashboardSu
       }
     }
 
+    // ── Staff: my meetings and site visits (replaces the project-health block on the Staff dashboard) ──
+    let myEvents: DashboardSummary["myEvents"] = null;
+    if (isStaff) {
+      const meetingsOn = firm.enabledFeatures.includes("MEETINGS");
+      const visitsOn = firm.enabledFeatures.includes("SITE_REPORTS");
+      const status = { in: ["held", "scheduled"] };
+      const projectIn = { in: scopeProjectIds };
+      const [meetingRows, visitRows] = await Promise.all([
+        meetingsOn && scopeProjectIds.length
+          ? tx.meetingAttendee.findMany({ where: { userId: ctx.userId, meeting: { firmId: ctx.firmId, status, projectId: projectIn } }, select: { attended: true, meeting: { select: { status: true } } } })
+          : Promise.resolve([] as Array<{ attended: boolean | null; meeting: { status: string } }>),
+        visitsOn && scopeProjectIds.length
+          ? tx.siteVisitAttendee.findMany({ where: { userId: ctx.userId, siteVisit: { firmId: ctx.firmId, status, projectId: projectIn } }, select: { attended: true, siteVisit: { select: { status: true } } } })
+          : Promise.resolve([] as Array<{ attended: boolean | null; siteVisit: { status: string } }>),
+      ]);
+      const tally = (rows: Array<{ attended: boolean | null; status: string }>) => ({
+        scheduled: rows.filter((r) => r.status === "scheduled").length,
+        held: rows.filter((r) => r.status === "held" && r.attended === true).length,
+      });
+      myEvents = {
+        meetings: meetingsOn ? tally(meetingRows.map((r) => ({ attended: r.attended, status: r.meeting.status }))) : null,
+        siteVisits: visitsOn ? tally(visitRows.map((r) => ({ attended: r.attended, status: r.siteVisit.status }))) : null,
+      };
+    }
+
     return {
       timezone: tz, today, role, canApprove,
       tasks: { total: ov.total, active: ov.active, completed: ov.completed, inReview: ov.inReview, overdue: ov.overdue, dueToday: ov.dueToday, dueThisWeek: ov.dueThisWeek, priority: countOpenPriorityTasks(tasks) },
@@ -186,6 +217,7 @@ export async function getDashboardSummary(ctx: AuthContext): Promise<DashboardSu
       projects,
       week,
       team,
+      myEvents,
     };
   });
 }

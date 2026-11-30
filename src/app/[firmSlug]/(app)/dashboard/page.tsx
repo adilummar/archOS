@@ -65,6 +65,18 @@ export default function DashboardPage() {
     ? chartDays.map((d) => ({ name: d.day, doneCount: d.done, dueCount: d.due, doneHeight: barHeight(d.done), dueHeight: barHeight(d.due) }))
     : weekDays.map((name) => ({ name, doneCount: 0, dueCount: 0, doneHeight: 3, dueHeight: 3 }));
 
+  // Staff: my meetings and site visits (null per kind = that feature is off for the firm)
+  const myEvents = summary?.myEvents ?? null;
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const staffEventsLine = myEvents
+    ? [
+        myEvents.meetings ? plural(myEvents.meetings.scheduled, "Meeting", "Meetings") : null,
+        myEvents.siteVisits ? plural(myEvents.siteVisits.scheduled, "Site Visit", "Site Visits") : null,
+      ]
+        .filter(Boolean)
+        .join(", ")
+        .concat(myEvents.meetings || myEvents.siteVisits ? " Scheduled" : "")
+    : "";
   const team = summary?.team ?? null;
   const showStaffTile = user?.role !== "staff" && (!summary || summary.team !== null);
   const maxOpen = Math.max(1, ...(team?.rows ?? []).map((r) => r.open));
@@ -177,7 +189,12 @@ export default function DashboardPage() {
                       : user.role === "staff"
                         ? [`${summary.tasks.inReview} In Review`]
                         : []),
-                    `${summary.projects.atRisk} Project${summary.projects.atRisk === 1 ? "" : "s"} at Risk`,
+                    // Staff see THEIR meetings and site visits instead of project health (at risk); nothing when both features are off.
+                    ...(user.role === "staff"
+                      ? staffEventsLine
+                        ? [staffEventsLine]
+                        : []
+                      : [`${summary.projects.atRisk} Project${summary.projects.atRisk === 1 ? "" : "s"} at Risk`]),
                   ]
                 : [isError ? "Numbers are unavailable right now" : "Loading your numbers…"]
               ).map((line, i, arr) => (
@@ -531,6 +548,45 @@ export default function DashboardPage() {
           {/* =========================================================================
               ROW 2, COL 2: PROJECT TILE (active projects in the caller's scope; at risk = an overdue open task)
              ========================================================================= */}
+          {user.role === "staff" ? (
+            /* Staff: THEIR meetings and site visits (no project health). If both features are off, just the number of projects they are on. */
+            <article
+              className="t col-span-1 flex flex-col justify-between"
+              data-testid="staff-events-tile"
+              style={{ padding: "18px 20px", minHeight: 236 }}
+            >
+              {myEvents && (myEvents.meetings || myEvents.siteVisits) ? (
+                <div>
+                  <div className="s">meetings and site visits</div>
+                  <div className="n" data-testid="staff-events-scheduled" style={{ marginTop: 2 }}>
+                    {(myEvents.meetings?.scheduled ?? 0) + (myEvents.siteVisits?.scheduled ?? 0)}
+                  </div>
+                  <div className="s" style={{ marginTop: 2 }}>scheduled for you</div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 14, fontSize: 13, color: "#E8E5E1" }}>
+                    {myEvents.meetings && (
+                      <div data-testid="staff-events-meetings" style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                        <span className="s">Meetings</span>
+                        <span style={{ fontFamily: "var(--font-mono)" }}>{myEvents.meetings.scheduled} scheduled · {myEvents.meetings.held} attended</span>
+                      </div>
+                    )}
+                    {myEvents.siteVisits && (
+                      <div data-testid="staff-events-visits" style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                        <span className="s">Site visits</span>
+                        <span style={{ fontFamily: "var(--font-mono)" }}>{myEvents.siteVisits.scheduled} scheduled · {myEvents.siteVisits.held} attended</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <div className="s">active project</div>
+                  <div className="n" style={{ marginTop: 2 }}>{num(summary?.projects.active)}</div>
+                  <div className="s" style={{ marginTop: 6 }}>{summary ? (summary.projects.active === 0 ? "No active projects" : "you are on") : "—"}</div>
+                </div>
+              )}
+              <div style={{ marginTop: "auto", fontSize: 15, color: "#F3F1EE" }}>{myEvents && (myEvents.meetings || myEvents.siteVisits) ? "Meetings & visits" : "Project"}</div>
+            </article>
+          ) : (
           <article
             className="t cursor-pointer col-span-1 flex flex-col justify-between"
             onClick={() => router.push(`/${params.firmSlug}/projects`)}
@@ -564,6 +620,7 @@ export default function DashboardPage() {
             </div>
             <div style={{ marginTop: "auto", fontSize: 15, color: "#F3F1EE" }}>Project</div>
           </article>
+          )}
 
 {/* =========================================================================
               ROW 2, COLS 3-4: TEAM TILE (open tasks and today's real check-in; Admin / Team Lead / Accounts only)
