@@ -12,6 +12,7 @@ import { useDashboardSummary } from "@/hooks/useDashboard";
 import { AttendanceTimerTile } from "@/components/dashboard/AttendanceTimerTile";
 import { StaffHeroTimers } from "@/components/dashboard/StaffHeroTimers";
 import { StaleSessionBanner, StaffWorkQueue } from "@/components/dashboard/StaffMyDay";
+import { StaffCalendar } from "@/components/dashboard/StaffCalendar";
 
 /**
  * Ticking leaf components (perf audit F-06): the 1 Hz clock used to live in DashboardPage state,
@@ -403,7 +404,7 @@ export default function DashboardPage() {
              ========================================================================= */}
           {summary && !summary.canApprove ? (
             <article
-              className={`t cursor-pointer col-span-1 ${user.role === "staff" ? "md:col-span-2 lg:col-span-2" : ""} flex flex-col justify-between`}
+              className="t cursor-pointer col-span-1 flex flex-col justify-between"
               onClick={() => router.push(`/${params.firmSlug}/tasks`)}
               style={{ padding: "18px 20px", minHeight: 236 }}
             >
@@ -460,6 +461,14 @@ export default function DashboardPage() {
 {/* =========================================================================
               ROW 1, COL 4: OVERVIEW TILE (this week: utilization and on-time check-ins from attendance records)
              ========================================================================= */}
+          {/* Staff: the tile is kept but deliberately EMPTY for now (the owner will say what goes here); the utilization numbers are not for Staff. */}
+          {user.role === "staff" && (
+            <article className="t col-span-1 flex flex-col" data-testid="staff-overview-empty" style={{ padding: "18px 20px", minHeight: 236 }}>
+              <div className="r" style={{ justifyContent: "space-between" }}>
+                <span style={{ fontSize: 15, color: "#F3F1EE" }}>Overview</span>
+              </div>
+            </article>
+          )}
           {user.role !== "staff" && (
           <article
             className="t col-span-1 flex flex-col"
@@ -669,6 +678,9 @@ export default function DashboardPage() {
             </div>
           </article>
           )}
+
+          {/* Staff: calendar (week / month) of their own tasks due, meetings, site visits, leave and holidays. */}
+          {user.role === "staff" && <StaffCalendar firmSlug={params.firmSlug} className="col-span-1 md:col-span-2 lg:col-span-4" />}
         </section>
 
         {/* Staff only: the assigned-work queue and client revisions (was on the Team Workspace page) */}

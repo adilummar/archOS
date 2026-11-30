@@ -422,7 +422,7 @@ export function Sidebar({
         <Link
           href={`/${firmSlug}/tasks`}
           aria-label="Tasks"
-          title="Tasks and approvals"
+          title={userRole === "staff" ? "Tasks" : "Tasks and approvals"}
           className={isTasksActive ? "on" : ""}
           onClick={onCloseMobile}
           style={{
