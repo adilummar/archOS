@@ -4,7 +4,7 @@
  * Who may do what (the rules the UI mirrors but never replaces):
  *  - Admin: read and change every field of anyone in the firm (plus date of joining and phone).
  *  - The person themselves (Staff, Team Lead, Accounts): read their own; change ONLY their personal details: phone, date of birth, emergency
- *    contact and photo. Employee id, department, employment type, reporting manager and employment status are set by the Admin.
+ *    contact and photo. Employee id, department, employment type and employment status are set by the Admin.
  *  - Everybody else who may open the profile (a Team Lead for someone on their projects, Accounts): employment details and photo only. Date of
  *    birth and emergency contact never leave the server for them.
  * The firm always comes from the caller, never from the request; RLS (firm_isolation) is the last line.
@@ -19,7 +19,7 @@ export { EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_LABEL, missingDetails, type Employmen
 /** Fields a person may change about themselves (phone lives on User, the rest on UserProfile). */
 export const SELF_FIELDS = ["phone", "dateOfBirth", "emergencyContactName", "emergencyContactPhone", "photo"] as const;
 /** Fields only the Admin may change (on top of the self fields). joinedAt lives on User. */
-export const ADMIN_ONLY_FIELDS = ["employeeId", "department", "employmentType", "reportingManagerId", "onNotice", "joinedAt"] as const;
+export const ADMIN_ONLY_FIELDS = ["employeeId", "department", "employmentType", "onNotice", "joinedAt"] as const;
 const ALL_FIELDS: readonly string[] = [...SELF_FIELDS, ...ADMIN_ONLY_FIELDS];
 
 export const MAX_PHOTO_CHARS = 220_000;
@@ -52,16 +52,15 @@ export interface NormalizedPatch {
   user: { phone?: string | null; joinedAt?: Date };
   /** names of the fields that were part of the request (for the activity log; never the values) */
   fields: string[];
-  reportingManagerId: string | null | undefined;
 }
 
 /**
  * Validates and normalises a profile request. `mode` decides which fields are allowed: a field outside it is a 403 (never silently dropped, so the
- * client learns it was refused). Pure apart from the Admin check of the reporting manager, which the caller performs with the returned id.
+ * client learns it was refused). Pure (no database access).
  */
 export function normalizeProfilePatch(input: Record<string, unknown>, mode: "admin" | "self"): NormalizedPatch {
   const allowed = mode === "admin" ? ALL_FIELDS : (SELF_FIELDS as readonly string[]);
-  const out: NormalizedPatch = { profile: {}, user: {}, fields: [], reportingManagerId: undefined };
+  const out: NormalizedPatch = { profile: {}, user: {}, fields: [] };
   for (const key of ALL_FIELDS) {
     if (!(key in input) || input[key] === undefined) continue;
     if (!allowed.includes(key)) throw httpError("You can only change your own personal details (phone, date of birth, emergency contact, photo)", 403);
@@ -105,11 +104,6 @@ export function normalizeProfilePatch(input: Record<string, unknown>, mode: "adm
         out.profile.employmentType = v;
         break;
       }
-      case "reportingManagerId": {
-        const t = text(v, 64, "Reporting manager");
-        out.reportingManagerId = t;
-        break;
-      }
       case "onNotice": {
         if (typeof v !== "boolean") throw httpError("On notice must be true or false", 400);
         out.profile.onNotice = v;
@@ -127,30 +121,12 @@ export function normalizeProfilePatch(input: Record<string, unknown>, mode: "adm
   return out;
 }
 
-/** True when `candidate` (or anyone above them) reports to `userId`: setting that manager would create a loop. */
-async function wouldCreateLoop(tx: AuthTx, firmId: string, userId: string, candidate: string): Promise<boolean> {
-  let cur: string | null = candidate;
-  for (let hops = 0; cur && hops < 25; hops++) {
-    if (cur === userId) return true;
-    const row: { reportingManagerId: string | null } | null = await tx.userProfile.findFirst({ where: { userId: cur, firmId }, select: { reportingManagerId: true } });
-    cur = row?.reportingManagerId ?? null;
-  }
-  return false;
-}
-
 /** Saves a validated request for `userId`. Caller has already decided `mode` and that the target is in the caller's firm. */
 export async function applyProfilePatchTx(tx: AuthTx, ctx: AuthContext, userId: string, input: Record<string, unknown>, mode: "admin" | "self") {
   const n = normalizeProfilePatch(input, mode);
   if (n.fields.length === 0) throw httpError("Nothing to update", 400);
 
-  if (n.reportingManagerId) {
-    if (n.reportingManagerId === userId) throw httpError("A person cannot report to themselves", 400);
-    const mgr = await tx.user.findFirst({ where: { id: n.reportingManagerId, firmId: ctx.firmId, status: "active" }, select: { id: true } });
-    if (!mgr) throw httpError("Reporting manager not found in this firm (or not active)", 400);
-    if (await wouldCreateLoop(tx, ctx.firmId, userId, n.reportingManagerId)) throw httpError("That would make two people report to each other", 400);
-  }
   const profileData: Record<string, unknown> = { ...n.profile };
-  if (n.reportingManagerId !== undefined) profileData.reportingManagerId = n.reportingManagerId;
 
   if (Object.keys(profileData).length > 0) {
     try {
@@ -174,13 +150,12 @@ export async function applyProfilePatchTx(tx: AuthTx, ctx: AuthContext, userId: 
 
 /** The profile as `ctx` may see it. Date of birth and emergency contact are included only for Admin and the person themselves. */
 export async function getProfileTx(tx: AuthTx, ctx: AuthContext, userId: string): Promise<ProfileView> {
-  const row = await tx.userProfile.findFirst({ where: { userId, firmId: ctx.firmId }, include: { reportingManager: { select: { id: true, name: true } } } });
+  const row = await tx.userProfile.findFirst({ where: { userId, firmId: ctx.firmId } });
   const sensitiveVisible = ctx.role === "admin" || ctx.userId === userId;
   return {
     employeeId: row?.employeeId ?? null,
     department: row?.department ?? null,
     employmentType: (row?.employmentType as EmploymentType | null) ?? null,
-    reportingManager: row?.reportingManager ?? null,
     onNotice: row?.onNotice ?? false,
     photo: row?.photo ?? null,
     dateOfBirth: sensitiveVisible ? row?.dateOfBirth ?? null : null,

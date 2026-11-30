@@ -82,7 +82,6 @@ export function StaffProfileDetails({
         <Item label="Designation">{user.designation || <NotAdded />}</Item>
         <Item label="Date of joining">{fmtDate(user.joinedAt) ?? <NotAdded />}</Item>
         <Item label="Employment type">{profile.employmentType ? EMPLOYMENT_TYPE_LABEL[profile.employmentType as EmploymentType] ?? profile.employmentType : <NotAdded />}</Item>
-        <Item label="Reporting manager">{profile.reportingManager ? profile.reportingManager.name : <NotAdded />}</Item>
         <Item label="Employment status" testId="profile-status">
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7, color: STATUS_COLOR[status] }}>
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: STATUS_COLOR[status] }} />{EMPLOYMENT_STATUS_LABEL[status]}

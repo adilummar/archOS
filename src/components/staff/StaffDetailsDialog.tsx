@@ -7,29 +7,28 @@
  */
 import { useMemo, useRef, useState } from "react";
 import { Camera, X } from "lucide-react";
-import { useUpdateStaff, useStaff } from "@/hooks/useStaff";
+import { useUpdateStaff } from "@/hooks/useStaff";
 import { toast } from "@/lib/store/toast.store";
 import { StaffDetailFields, EMPTY_DETAILS, type DetailValues, type DetailKey } from "./StaffDetailFields";
 import { diffDetails, fileToResizedDataUrl } from "@/lib/staff-profile-shared";
 
 const SELF_KEYS: DetailKey[] = ["phone", "dateOfBirth", "emergencyContactName", "emergencyContactPhone"];
-const ADMIN_KEYS: DetailKey[] = ["employeeId", "department", "employmentType", "joinedAt", "reportingManagerId", "onNotice", ...SELF_KEYS];
+const ADMIN_KEYS: DetailKey[] = ["employeeId", "department", "employmentType", "joinedAt", "onNotice", ...SELF_KEYS];
 
 export function StaffDetailsDialog({
   firmId, staffId, mode, user, profile, onClose,
 }: {
   firmId: string; staffId: string; mode: "admin" | "self";
   user: { name: string; phone?: string | null; joinedAt?: string | null; avatarInitials?: string | null; avatarColor?: string | null };
-  profile: { employeeId: string | null; department: string | null; employmentType: string | null; reportingManager: { id: string; name: string } | null; onNotice: boolean; dateOfBirth: string | null; emergencyContactName: string | null; emergencyContactPhone: string | null; photo: string | null };
+  profile: { employeeId: string | null; department: string | null; employmentType: string | null; onNotice: boolean; dateOfBirth: string | null; emergencyContactName: string | null; emergencyContactPhone: string | null; photo: string | null };
   onClose: () => void;
 }) {
   const update = useUpdateStaff(firmId);
-  const { data: directory = [] } = useStaff(mode === "admin" ? firmId : "");
   const initial: DetailValues = useMemo(() => ({
     ...EMPTY_DETAILS,
     phone: user.phone ?? "", dateOfBirth: profile.dateOfBirth ?? "", emergencyContactName: profile.emergencyContactName ?? "", emergencyContactPhone: profile.emergencyContactPhone ?? "",
     employeeId: profile.employeeId ?? "", department: profile.department ?? "", employmentType: profile.employmentType ?? "",
-    reportingManagerId: profile.reportingManager?.id ?? "", joinedAt: (user.joinedAt ?? "").slice(0, 10), onNotice: profile.onNotice,
+    joinedAt: (user.joinedAt ?? "").slice(0, 10), onNotice: profile.onNotice,
   }), [user, profile]);
   const [values, setValues] = useState<DetailValues>(initial);
   const [photo, setPhoto] = useState<string | null | undefined>(undefined); // undefined = unchanged
@@ -37,10 +36,6 @@ export function StaffDetailsDialog({
   const fileRef = useRef<HTMLInputElement>(null);
 
   const keys = mode === "admin" ? ADMIN_KEYS : SELF_KEYS;
-  const managers = useMemo(
-    () => (directory as Array<{ id: string; name: string; role?: string; status?: string }>).filter((m) => m.id !== staffId && (m.status ?? "active") === "active").map((m) => ({ id: m.id, name: m.name, role: m.role })),
-    [directory, staffId]
-  );
   const shownPhoto = photo === undefined ? profile.photo : photo;
 
   const save = async () => {
@@ -89,7 +84,7 @@ export function StaffDetailsDialog({
           </div>
         </div>
 
-        <StaffDetailFields values={values} onChange={(p) => setValues((v) => ({ ...v, ...p }))} show={keys} managers={managers} idPrefix="edit" />
+        <StaffDetailFields values={values} onChange={(p) => setValues((v) => ({ ...v, ...p }))} show={keys} idPrefix="edit" />
 
         <div className="staff-flex-row" style={{ gap: 12, marginTop: 22 }}>
           <button type="button" className="staff-btn-primary" style={{ flex: 1 }} disabled={saving} onClick={save}>{saving ? "Saving..." : "Save details"}</button>

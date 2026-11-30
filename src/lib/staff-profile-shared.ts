@@ -45,7 +45,7 @@ export async function fileToResizedDataUrl(file: File, max = 256): Promise<strin
 
 export interface ProfileView {
   employeeId: string | null; department: string | null; employmentType: EmploymentType | string | null;
-  reportingManager: { id: string; name: string } | null; onNotice: boolean; photo: string | null;
+  onNotice: boolean; photo: string | null;
   /** only for Admin and the person themselves; null otherwise (and `sensitiveVisible` is false) */
   dateOfBirth: string | null; emergencyContactName: string | null; emergencyContactPhone: string | null;
   sensitiveVisible: boolean;
@@ -63,7 +63,6 @@ export function missingDetails(p: ProfileView, phone: string | null | undefined,
     if (!p.employeeId) out.push("Employee ID");
     if (!p.department) out.push("Department");
     if (!p.employmentType) out.push("Employment type");
-    if (!p.reportingManager) out.push("Reporting manager");
   }
   return out;
 }

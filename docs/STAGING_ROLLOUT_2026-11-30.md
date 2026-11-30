@@ -146,3 +146,35 @@ Not run in this gate: the older legacy suites listed as failing on a clean HEAD 
 Browser QA (local, `cr-demo` on `archos_cr_test`): Team Lead — My Desk (all 5 tabs), workday flow (check-in with a task, break, check-out), dashboard timers, 375 px width,
 project list / detail / Edit Project / templates with no finance data, staff list with no hash or cost rate; Admin — fees, value sort, templates and attendance still visible;
 Staff — own timers tile and no My Desk. **Not browser-verified:** the Accounts role in the UI (API-tested only), the Team Lead dashboard on a phone width, and any flow on staging.
+
+---
+
+## 7. ADDENDUM 2026-12-01: the batch now includes ONE MIGRATION (supersedes "Migrations: none" in section 1)
+
+Rows 68-76 were added after this plan was written. The plan above (code only) is **no longer accurate for the whole batch**: row 73 adds the table
+`UserProfile` (personal and employment details; see `prisma/migrations/20261201_user_profile_details/migration.sql`). The reporting-manager field that
+was first part of it was removed before any deploy, so the migration only ever contains the final shape.
+
+**Ships (commits `0b36e25..HEAD`, src + `prisma/schema.prisma` + the migration folder):** rows 58-65 and 67 (above), plus
+68 Staff dashboard meetings and site visits, 69 Staff Overview tile empty, 70 security: Staff could read a colleague's tasks by user id,
+71 task switch keeps attendance in step, 72 Staff calendar, 73 staff Profile tab + new details (**migration**), 74 Settings add-staff form, 75 reporting manager removed.
+
+**The migration, in one paragraph.** Additive only: `CREATE TABLE IF NOT EXISTS "UserProfile"` (1:1 with "User", cascade delete), a unique index on
+(firmId, employeeId), row-level security with the same `firm_isolation` policy as every tenant table, and least-privilege grants to the runtime roles that exist
+in the cluster. Nothing existing is altered or dropped; idempotent; no data is copied or changed. Needs `prisma generate` on the host (schema changed).
+
+**Extra steps for this release (each needs its own go-ahead, in this order):**
+1. Read-only inspection (as step 2 above) **plus** `SELECT migration_name FROM _prisma_migrations ORDER BY finished_at DESC LIMIT 5` and the staging DB's role names.
+2. **DB backup is now mandatory**: `pg_dump -Fc` of `archos_staging` + `sha256` into `/var/backups/archos_staging/`, and the code archive `release_prev_<ts>.tgz`.
+3. **Rehearse** the migration on a restored copy of that dump (a scratch database), not on `archos_staging`.
+4. Apply with `prisma migrate deploy` using the DBA connection URL **in-process** (as in earlier releases; never printed, never written to a file), then confirm: table exists,
+   `relrowsecurity = true`, policy `firm_isolation` present, grants present, `_prisma_migrations` shows the new row finished.
+5. Ship src + schema + migration folder, `npx prisma generate`, `npm run build` on the host, `pm2 restart archos-staging` only.
+6. Smoke tests, raw output: admin / team lead / staff logins; Staff profile opens (Profile + Calendar & Log tabs), "Edit my details" saves a phone number; Team Lead sees "Private" for
+   date of birth; Admin Add staff with and without the "More details" section; `GET /api/v1/tasks?userId=<colleague>` as Staff returns 403.
+
+**Rollback.** Code: extract `release_prev_<ts>.tgz` and restart (the old code ignores the new table). DB: the table is purely additive, so `DROP TABLE "UserProfile"` undoes it
+(only the profile details entered since the release are lost); a full restore from the dump is the last resort and discards everything written since.
+
+**Open risks unchanged:** password hashes were exposed to Team Leads on staging (and likely production) until row 65 ships: rotate the staging passwords afterwards;
+production has none of this and needs its own backup, rehearsal and approval.

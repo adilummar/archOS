@@ -89,7 +89,6 @@ model User {
   siteVisitAttendances          SiteVisitAttendee[]           @relation("SiteVisitAttendeeUser")
   siteReports                   SiteReport[]                  @relation("SiteReportAuthor")
   profile                       UserProfile?                  @relation("ProfileOwner")
-  managedProfiles               UserProfile[]                 @relation("ProfileManager")
 
   @@index([firmId])
 }
@@ -103,8 +102,6 @@ model UserProfile {
   employeeId            String? // unique per firm
   department            String?
   employmentType        String? // full_time | part_time | intern | contract
-  reportingManagerId    String?
-  reportingManager      User?     @relation("ProfileManager", fields: [reportingManagerId], references: [id], onDelete: SetNull)
   onNotice              Boolean   @default(false) // Employment status: Active (default) / On notice; "Inactive" is User.status = discontinued
   dateOfBirth           String? // YYYY-MM-DD
   emergencyContactName  String?
@@ -115,7 +112,6 @@ model UserProfile {
 
   @@unique([firmId, employeeId])
   @@index([firmId])
-  @@index([reportingManagerId])
 }
 
 // ─── CLIENTS ───────────────────────────────────────────────────────────────

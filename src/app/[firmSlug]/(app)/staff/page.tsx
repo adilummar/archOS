@@ -53,7 +53,6 @@ export default function StaffPage() {
     employeeId: "",
     department: "",
     employmentType: "",
-    reportingManagerId: "",
     joinedAt: "",
     dateOfBirth: "",
     emergencyContactName: "",
@@ -208,7 +207,7 @@ export default function StaffPage() {
       await addStaffMut.mutateAsync(addForm);
       toast(`${addForm.name} added successfully`, "success");
       setShowAddModal(false);
-      setAddForm({ name: "", email: "", password: "", role: "staff", designation: "", phone: "", employeeId: "", department: "", employmentType: "", reportingManagerId: "", joinedAt: "", dateOfBirth: "", emergencyContactName: "", emergencyContactPhone: "" });
+      setAddForm({ name: "", email: "", password: "", role: "staff", designation: "", phone: "", employeeId: "", department: "", employmentType: "", joinedAt: "", dateOfBirth: "", emergencyContactName: "", emergencyContactPhone: "" });
     } catch (err: any) {
       toast(err.message || "Failed to add team member", "error");
     } finally {
@@ -774,14 +773,13 @@ export default function StaffPage() {
               </div>
 
               <details style={{ marginTop: 14 }} data-testid="add-staff-more-details">
-                <summary style={{ cursor: "pointer", fontSize: 13, color: "#6FDC95" }}>More details (optional): employee ID, department, manager, date of birth, emergency contact</summary>
+                <summary style={{ cursor: "pointer", fontSize: 13, color: "#6FDC95" }}>More details (optional): employee ID, department, employment type, date of birth, emergency contact</summary>
                 <div style={{ marginTop: 12 }}>
                   <StaffDetailFields
                     idPrefix="add"
                     values={{ ...EMPTY_DETAILS, ...addForm, onNotice: false }}
                     onChange={(patch) => setAddForm((f) => ({ ...f, ...patch } as typeof f))}
-                    show={["employeeId", "department", "employmentType", "joinedAt", "reportingManagerId", "dateOfBirth", "emergencyContactName", "emergencyContactPhone"]}
-                    managers={(staffList as Array<{ id: string; name: string; status?: string }>).filter((m) => (m.status ?? "active") === "active").map((m) => ({ id: m.id, name: m.name }))}
+                    show={["employeeId", "department", "employmentType", "joinedAt", "dateOfBirth", "emergencyContactName", "emergencyContactPhone"]}
                   />
                 </div>
               </details>

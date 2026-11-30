@@ -8,19 +8,18 @@ import { EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_LABEL, type EmploymentType } from "@/
 
 export interface DetailValues {
   phone: string; dateOfBirth: string; emergencyContactName: string; emergencyContactPhone: string;
-  employeeId: string; department: string; employmentType: string; reportingManagerId: string; joinedAt: string; onNotice: boolean;
+  employeeId: string; department: string; employmentType: string; joinedAt: string; onNotice: boolean;
 }
 export type DetailKey = keyof DetailValues;
-export const EMPTY_DETAILS: DetailValues = { phone: "", dateOfBirth: "", emergencyContactName: "", emergencyContactPhone: "", employeeId: "", department: "", employmentType: "", reportingManagerId: "", joinedAt: "", onNotice: false };
+export const EMPTY_DETAILS: DetailValues = { phone: "", dateOfBirth: "", emergencyContactName: "", emergencyContactPhone: "", employeeId: "", department: "", employmentType: "", joinedAt: "", onNotice: false };
 export const DEPARTMENT_SUGGESTIONS = ["Architecture", "Interior Design", "Structural", "MEP", "Landscape", "Drafting", "Site / Execution", "Admin & Accounts"];
 
 export function StaffDetailFields({
-  values, onChange, show, managers, idPrefix = "sd",
+  values, onChange, show, idPrefix = "sd",
 }: {
   values: DetailValues;
   onChange: (patch: Partial<DetailValues>) => void;
   show: ReadonlyArray<DetailKey>;
-  managers?: Array<{ id: string; name: string; role?: string }>;
   idPrefix?: string;
 }) {
   const on = (k: DetailKey) => show.includes(k);
@@ -49,11 +48,6 @@ export function StaffDetailFields({
           {EMPLOYMENT_TYPES.map((t) => <option key={t} value={t}>{EMPLOYMENT_TYPE_LABEL[t as EmploymentType]}</option>)}
         </select>)}
       {field("joinedAt", "Date of joining", input("joinedAt", { type: "date", max: today }))}
-      {field("reportingManagerId", "Reporting manager",
-        <select id={`${idPrefix}-reportingManagerId`} className="staff-input" value={values.reportingManagerId} onChange={(e) => onChange({ reportingManagerId: e.target.value })}>
-          <option value="">Not set</option>
-          {(managers ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-        </select>)}
       {field("onNotice", "Employment status",
         <select id={`${idPrefix}-onNotice`} className="staff-input" value={values.onNotice ? "notice" : "active"} onChange={(e) => onChange({ onNotice: e.target.value === "notice" })}>
           <option value="active">Active</option>

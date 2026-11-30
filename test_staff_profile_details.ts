@@ -1,8 +1,8 @@
 /**
  * Personal and employment details (UserProfile) through the REAL routes: GET /api/v1/staff/{id}, PATCH {action:"profile"}, POST /api/v1/staff.
  * Admin: everything on anyone. The person: only their personal details (phone, date of birth, emergency contact, photo). Others: employment
- * details and photo only (date of birth and emergency contact never leave the server). Validation, employee-id uniqueness per firm, reporting
- * manager checks (same firm, active, no loops), creation with details in one transaction, tenant isolation. Disposable-DB only.
+ * details and photo only (date of birth and emergency contact never leave the server). Validation, employee-id uniqueness per firm,
+ * creation with details in one transaction, tenant isolation. Disposable-DB only.
  * Run: scratchpad run_ts.cjs test_staff_profile_details.ts
  */
 import { readFileSync } from "fs";
@@ -25,7 +25,7 @@ async function main() {
   check(bad({ emergencyContactPhone: "call me" }) === 400 && bad({ emergencyContactPhone: "+91 98765-43210" }) === null && bad({ phone: "12" }) === 400, "phone numbers: digits / + - ( ) space only, 5 to 30 characters");
   check(bad({ photo: "http://evil/x.png" }) === 400 && bad({ photo: "data:text/html;base64,PGI+" }) === 400 && bad({ photo: PHOTO }) === null && bad({ photo: "data:image/png;base64," + "A".repeat(230_000) }) === 400 && bad({ photo: null }) === null, "photo: only a small image data URL (jpeg/png/webp); a link, html or an oversized one is refused; null clears");
   check(bad({ employeeId: "x".repeat(33) }) === 400 && bad({ department: "y".repeat(61) }) === 400 && bad({ onNotice: "yes" }) === 400, "length caps and the boolean");
-  check(bad({ employeeId: "E1" }, "self") === 403 && bad({ department: "A" }, "self") === 403 && bad({ reportingManagerId: "x" }, "self") === 403 && bad({ onNotice: true }, "self") === 403 && bad({ joinedAt: "2020-01-01" }, "self") === 403 && bad({ phone: "+91 99999 11111", dateOfBirth: "1990-05-17", photo: null, emergencyContactName: "A" }, "self") === null, "self mode: personal fields allowed; employee id, department, manager, notice and joining date are 403");
+  check(bad({ employeeId: "E1" }, "self") === 403 && bad({ department: "A" }, "self") === 403 && bad({ onNotice: true }, "self") === 403 && bad({ joinedAt: "2020-01-01" }, "self") === 403 && bad({ phone: "+91 99999 11111", dateOfBirth: "1990-05-17", photo: null, emergencyContactName: "A" }, "self") === null, "self mode: personal fields allowed; employee id, department, notice and joining date are 403");
   check(normalizeProfilePatch({ department: "  Architecture  ", employeeId: "  " }, "admin").profile.department === "Architecture" && normalizeProfilePatch({ employeeId: "  " }, "admin").profile.employeeId === null, "text is trimmed; blank becomes empty");
 
   const F = await mkFirm();
@@ -42,8 +42,8 @@ async function main() {
   const otherStaff = await mkUser(F2.id, "staff");
 
   console.log("\n[1] Admin sets everything");
-  let r = await patch(admin.id, s1.id, { employeeId: "ARCH-001", department: "Architecture", employmentType: "full_time", reportingManagerId: tl.id, onNotice: false, dateOfBirth: "1995-03-04", emergencyContactName: "Aziz Parent", emergencyContactPhone: "+91 90000 00000", phone: "+91 98765 43210", joinedAt: "2024-06-03", photo: PHOTO });
-  check(r.status === 200 && r.body.employeeId === "ARCH-001" && r.body.department === "Architecture" && r.body.employmentType === "full_time" && r.body.reportingManager?.id === tl.id && r.body.dateOfBirth === "1995-03-04" && r.body.photo === PHOTO, `admin saved all fields (status ${r.status})`);
+  let r = await patch(admin.id, s1.id, { employeeId: "ARCH-001", department: "Architecture", employmentType: "full_time", onNotice: false, dateOfBirth: "1995-03-04", emergencyContactName: "Aziz Parent", emergencyContactPhone: "+91 90000 00000", phone: "+91 98765 43210", joinedAt: "2024-06-03", photo: PHOTO });
+  check(r.status === 200 && r.body.employeeId === "ARCH-001" && r.body.department === "Architecture" && r.body.employmentType === "full_time" && r.body.dateOfBirth === "1995-03-04" && r.body.photo === PHOTO, `admin saved all fields (status ${r.status})`);
   const u1 = await prisma.user.findUnique({ where: { id: s1.id } });
   check(u1!.phone === "+91 98765 43210" && u1!.joinedAt.toISOString().slice(0, 10) === "2024-06-03", "phone and date of joining landed on the user");
   check((await prisma.activityLog.findFirst({ where: { entityId: s1.id, action: "profile_updated" } })) !== null, "an activity log entry was written");
@@ -88,34 +88,25 @@ async function main() {
   r = await patch(otherAdmin.id, otherStaff.id, { department: "Own firm ok" });
   check(r.status === 200, "...but of their own firm: fine");
 
-  console.log("\n[4] Employee id, reporting manager");
+  console.log("\n[4] Employee id and employment details");
   r = await patch(admin.id, s2.id, { employeeId: "ARCH-001" });
   check(r.status === 409, `the same employee id twice in a firm: 409 (got ${r.status})`);
   r = await patch(otherAdmin.id, otherStaff.id, { employeeId: "ARCH-001" });
   check(r.status === 200, "the same id in ANOTHER firm is fine");
   r = await patch(admin.id, s2.id, { employeeId: "arch-001" });
   check(r.status === 200, "ids are exact (different case is a different id)");
-  r = await patch(admin.id, s2.id, { reportingManagerId: s2.id });
-  check(r.status === 400, "cannot report to themselves");
-  r = await patch(admin.id, s2.id, { reportingManagerId: otherStaff.id });
-  check(r.status === 400, "a manager from another firm is refused");
   r = await patch(admin.id, s2.id, { reportingManagerId: tl.id });
-  check(r.status === 200, "a manager in the firm");
-  r = await patch(admin.id, tl.id, { reportingManagerId: s2.id });
-  check(r.status === 400, "no loop: the team lead cannot report to the person who reports to them");
-  await prisma.user.update({ where: { id: tl2.id }, data: { status: "discontinued" } });
-  r = await patch(admin.id, s2.id, { reportingManagerId: tl2.id });
-  check(r.status === 400, "an inactive person cannot be chosen as manager");
-  r = await patch(admin.id, s2.id, { reportingManagerId: null, employmentType: null });
-  check(r.status === 200 && r.body.reportingManager === null && r.body.employmentType === null, "the manager and the type can be cleared");
+  check(r.status === 400, "there is no reporting manager field any more: a request carrying only it has nothing to update (400)");
+  r = await patch(admin.id, s2.id, { employmentType: null });
+  check(r.status === 200 && r.body.employmentType === null && r.body.reportingManager === undefined, "the employment type can be cleared; the profile carries no manager");
   r = await patch(admin.id, s2.id, { onNotice: true });
   check(r.status === 200 && r.body.onNotice === true, "admin marks someone on notice");
 
   console.log("\n[5] Creation with details (one transaction)");
-  let c = await create(admin.id, { name: "New Person", email: `np-${Date.now()}@t.local`, password: "secret12", role: "staff", designation: "Junior Architect", phone: "+91 90000 12345", employeeId: "ARCH-002", department: "Architecture", employmentType: "intern", reportingManagerId: tl.id, dateOfBirth: "2001-07-09", emergencyContactName: "Parent", emergencyContactPhone: "+91 92222 22222", joinedAt: "2026-11-02" });
+  let c = await create(admin.id, { name: "New Person", email: `np-${Date.now()}@t.local`, password: "secret12", role: "staff", designation: "Junior Architect", phone: "+91 90000 12345", employeeId: "ARCH-002", department: "Architecture", employmentType: "intern", dateOfBirth: "2001-07-09", emergencyContactName: "Parent", emergencyContactPhone: "+91 92222 22222", joinedAt: "2026-11-02" });
   check(c.status === 201 && !!c.body.id, `created (${c.status})`);
   const np = await get(admin.id, c.body.id);
-  check(np.body.profile.employeeId === "ARCH-002" && np.body.profile.employmentType === "intern" && np.body.profile.reportingManager?.id === tl.id && np.body.profile.dateOfBirth === "2001-07-09" && np.body.user.joinedAt.slice(0, 10) === "2026-11-02", "all details were saved with the person");
+  check(np.body.profile.employeeId === "ARCH-002" && np.body.profile.employmentType === "intern" && np.body.profile.dateOfBirth === "2001-07-09" && np.body.user.joinedAt.slice(0, 10) === "2026-11-02", "all details were saved with the person");
   const before = await prisma.user.count({ where: { firmId: F.id } });
   c = await create(admin.id, { name: "Bad One", email: `bad-${Date.now()}@t.local`, password: "secret12", role: "staff", employeeId: "ARCH-002" });
   check(c.status === 409 && (await prisma.user.count({ where: { firmId: F.id } })) === before, "a duplicate employee id aborts the whole creation: no half-created person");
@@ -128,9 +119,9 @@ async function main() {
 
   console.log("\n[6] Empty profile and the 'complete your profile' hints");
   g = await get(admin.id, acc.id);
-  check(g.status === 200 && g.body.profile.employeeId === null && g.body.profile.reportingManager === null && g.body.profile.onNotice === false && g.body.profile.photo === null, "a person without a profile row reads as empty, not an error");
+  check(g.status === 200 && g.body.profile.employeeId === null && g.body.profile.onNotice === false && g.body.profile.photo === null, "a person without a profile row reads as empty, not an error");
   const miss = missingDetails(g.body.profile, g.body.user.phone, "self"), missA = missingDetails(g.body.profile, g.body.user.phone, "admin");
-  check(miss.join() === "Phone number,Date of birth,Emergency contact,Profile photo" && missA.length === 8, "self sees 4 things to add; admin sees 8");
+  check(miss.join() === "Phone number,Date of birth,Emergency contact,Profile photo" && missA.length === 7, "self sees 4 things to add; admin sees 7");
 
   console.log("\n[7] Tenant isolation at the database");
   const leak = await prisma.$transaction(async (tx) => {
@@ -147,11 +138,11 @@ async function main() {
   check(/type ProfileTab = "overview" \| "calendar"/.test(PAGE) && PAGE.indexOf("Profile\n          </button>") < PAGE.indexOf("Calendar &amp; Log"), "tabs: Profile first, then Calendar & Log");
   check(/activeTab === "overview" && profile && \(\s*<StaffProfileDetails/.test(PAGE) && /activeTab === "calendar" && \(/.test(PAGE), "the Profile tab shows the details; the old Overview (activity log + monthly calendar) now lives under Calendar & Log");
   check(/currentUser\?\.role === "staff" \?[\s\S]{0,200}My profile/.test(PAGE), "Staff see 'My profile' (no Team Directory crumb: they have no access to it)");
-  check(/<StaffDetailFields[\s\S]*show=\{\["employeeId", "department", "employmentType", "joinedAt", "reportingManagerId", "dateOfBirth", "emergencyContactName", "emergencyContactPhone"\]\}/.test(LIST), "the Add staff form collects the new details (optional)");
+  check(/<StaffDetailFields[\s\S]*show=\{\["employeeId", "department", "employmentType", "joinedAt", "dateOfBirth", "emergencyContactName", "emergencyContactPhone"\]\}/.test(LIST), "the Add staff form collects the new details (optional)");
   check(/mode === "admin" \? ADMIN_KEYS : SELF_KEYS/.test(readFileSync("src/components/staff/StaffDetailsDialog.tsx", "utf8")), "the edit dialog offers the person only their personal fields");
   check(!/No meetings scheduled\./.test(PAGE) && /useEvents\("meeting"/.test(PAGE), "the meetings / site visit logs are real records now (no hard-coded 'none')");
   const SETTINGS = readFileSync("src/app/[firmSlug]/(app)/settings/page.tsx", "utf8");
-  check(/data-testid="settings-add-more-details"/.test(SETTINGS) && ["employeeId", "department", "employmentType", "reportingManagerId", "joinedAt", "dateOfBirth", "emergencyContactName", "emergencyContactPhone"].every((k) => SETTINGS.includes(`name="${k}"`) && SETTINGS.includes(`"${k}"`)), "the Settings page's Add Team Member form collects the same optional details (all eight fields, sent with the request)");
+  check(/data-testid="settings-add-more-details"/.test(SETTINGS) && ["employeeId", "department", "employmentType", "joinedAt", "dateOfBirth", "emergencyContactName", "emergencyContactPhone"].every((k) => SETTINGS.includes(`name="${k}"`) && SETTINGS.includes(`"${k}"`)), "the Settings page's Add Team Member form collects the same optional details (all seven fields, sent with the request)");
 }
 
 main().then(async () => { const f = summary("staff profile details"); await prisma.$disconnect(); process.exit(f ? 1 : 0); }).catch(async (e) => { console.error(e); await prisma.$disconnect(); process.exit(1); });

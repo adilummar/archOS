@@ -1,4 +1,4 @@
--- Personal and employment details of a team member (employee id, department, employment type, reporting manager, notice flag, date of birth,
+-- Personal and employment details of a team member (employee id, department, employment type, notice flag, date of birth,
 -- emergency contact, photo). ADDITIVE: one new tenant table; nothing existing is altered or dropped. Idempotent: safe to re-run.
 -- Rollback: DROP TABLE "UserProfile" in a controlled maintenance step (the data in it would be lost).
 
@@ -8,7 +8,6 @@ CREATE TABLE IF NOT EXISTS "UserProfile" (
   "employeeId"            TEXT,
   "department"            TEXT,
   "employmentType"        TEXT,
-  "reportingManagerId"    TEXT,
   "onNotice"              BOOLEAN NOT NULL DEFAULT false,
   "dateOfBirth"           TEXT,
   "emergencyContactName"  TEXT,
@@ -21,15 +20,11 @@ CREATE TABLE IF NOT EXISTS "UserProfile" (
 
 CREATE UNIQUE INDEX IF NOT EXISTS "UserProfile_firmId_employeeId_key" ON "UserProfile"("firmId", "employeeId");
 CREATE INDEX IF NOT EXISTS "UserProfile_firmId_idx" ON "UserProfile"("firmId");
-CREATE INDEX IF NOT EXISTS "UserProfile_reportingManagerId_idx" ON "UserProfile"("reportingManagerId");
 
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'UserProfile_userId_fkey') THEN
     ALTER TABLE "UserProfile" ADD CONSTRAINT "UserProfile_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'UserProfile_reportingManagerId_fkey') THEN
-    ALTER TABLE "UserProfile" ADD CONSTRAINT "UserProfile_reportingManagerId_fkey" FOREIGN KEY ("reportingManagerId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
   END IF;
 END $$;
 

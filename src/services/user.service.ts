@@ -89,7 +89,6 @@ export async function createUser(ctx: AuthContext, data: {
   employeeId?: string;
   department?: string;
   employmentType?: string;
-  reportingManagerId?: string;
   dateOfBirth?: string;
   emergencyContactName?: string;
   emergencyContactPhone?: string;
@@ -135,7 +134,7 @@ export async function createUser(ctx: AuthContext, data: {
 
     // Personal / employment details given at creation: validated and saved in the SAME transaction (a bad value aborts the whole creation).
     const profileInput: Record<string, unknown> = {};
-    for (const k of ["joinedAt", "employeeId", "department", "employmentType", "reportingManagerId", "dateOfBirth", "emergencyContactName", "emergencyContactPhone"] as const) {
+    for (const k of ["joinedAt", "employeeId", "department", "employmentType", "dateOfBirth", "emergencyContactName", "emergencyContactPhone"] as const) {
       const v = data[k];
       if (v !== undefined && v !== null && String(v).trim() !== "") profileInput[k] = v;
     }

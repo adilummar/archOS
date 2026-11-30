@@ -1536,7 +1536,7 @@ function StaffRolesSection() {
         costRatePerHour: Number(fd.get("costRatePerHour")) || 0,
         // optional personal / employment details (blank ones are skipped by the server)
         ...Object.fromEntries(
-          ["employeeId", "department", "employmentType", "reportingManagerId", "joinedAt", "dateOfBirth", "emergencyContactName", "emergencyContactPhone"].map((k) => [k, ((fd.get(k) as string) ?? "").trim()])
+          ["employeeId", "department", "employmentType", "joinedAt", "dateOfBirth", "emergencyContactName", "emergencyContactPhone"].map((k) => [k, ((fd.get(k) as string) ?? "").trim()])
         ),
       };
       
@@ -1715,7 +1715,7 @@ function StaffRolesSection() {
               </div>
               <div><FieldLabel>Designation</FieldLabel><Input name="designation" value={undefined as any} onChange={() => {}} placeholder="e.g. Senior Architect" /></div>
               <details data-testid="settings-add-more-details">
-                <summary style={{ cursor: "pointer", fontSize: "var(--text-sm)", color: "var(--color-accent)" }}>More details (optional): employee ID, department, manager, date of birth, emergency contact</summary>
+                <summary style={{ cursor: "pointer", fontSize: "var(--text-sm)", color: "var(--color-accent)" }}>More details (optional): employee ID, department, employment type, date of birth, emergency contact</summary>
                 <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                   <div><FieldLabel>Employee ID</FieldLabel><Input name="employeeId" value={undefined as any} onChange={() => {}} placeholder="e.g. ARCH-001" /></div>
                   <div>
@@ -1731,13 +1731,6 @@ function StaffRolesSection() {
                     </select>
                   </div>
                   <div><FieldLabel>Date of joining</FieldLabel><Input name="joinedAt" type="date" value={undefined as any} onChange={() => {}} /></div>
-                  <div>
-                    <FieldLabel>Reporting manager</FieldLabel>
-                    <select name="reportingManagerId" style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}>
-                      <option value="">Not set</option>
-                      {(staff as Array<{ id: string; name: string; status?: string }>).filter((m) => (m.status ?? "active") === "active").map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                    </select>
-                  </div>
                   <div><FieldLabel>Date of birth</FieldLabel><Input name="dateOfBirth" type="date" value={undefined as any} onChange={() => {}} /></div>
                   <div><FieldLabel>Emergency contact name</FieldLabel><Input name="emergencyContactName" value={undefined as any} onChange={() => {}} placeholder="Name" /></div>
                   <div><FieldLabel>Emergency contact phone</FieldLabel><Input name="emergencyContactPhone" type="tel" value={undefined as any} onChange={() => {}} placeholder="+91 …" /></div>
