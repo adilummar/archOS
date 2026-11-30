@@ -1,6 +1,7 @@
 import { AuthContext } from "./auth.service";
 import { leadProjectScope } from "@/lib/lead-scope";
 import { withAuthTx } from "@/lib/db-tx";
+import { redactProjectFinance } from "@/lib/project-finance";
 
 export type BootstrapData = {
   firm: Awaited<ReturnType<typeof getFirmBySlug>>;
@@ -33,7 +34,7 @@ export async function getProjectsByFirm(ctx: AuthContext, firmId: string) {
         ...leadProjectScope(ctx.userId).OR // an assigned task alone does not give the project: the person keeps the task, not the project
       ];
     }
-    return tx.project.findMany({
+    const rows = await tx.project.findMany({
       where,
       include: {
         client: { select: { id: true, name: true, company: true } },
@@ -57,6 +58,8 @@ export async function getProjectsByFirm(ctx: AuthContext, firmId: string) {
       },
       orderBy: { createdAt: "desc" },
     });
+    // Project money is Admin-only.
+    return rows.map((p) => redactProjectFinance(ctx.role, p));
   });
 }
 
@@ -68,7 +71,7 @@ export async function getProjectWithTasks(ctx: AuthContext, projectId: string) {
         ...leadProjectScope(ctx.userId).OR // an assigned task alone does not give the project: the person keeps the task, not the project
       ];
     }
-    return tx.project.findFirst({
+    const found = await tx.project.findFirst({
       where,
       include: {
         client: true,
@@ -113,5 +116,7 @@ export async function getProjectWithTasks(ctx: AuthContext, projectId: string) {
         },
       },
     });
+    // Project money is Admin-only.
+    return redactProjectFinance(ctx.role, found);
   });
 }

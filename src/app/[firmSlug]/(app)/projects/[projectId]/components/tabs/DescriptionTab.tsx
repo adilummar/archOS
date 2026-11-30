@@ -5,6 +5,7 @@ import { format, parseISO } from "date-fns";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { Pencil, Check, X, AlertCircle } from "lucide-react";
 import { useAuthStore } from "@/lib/store/auth.store";
+import { canViewProjectFinance } from "@/lib/project-finance";
 import { useUpdateProject } from "@/hooks/useProjects";
 import type { Project, ProjectStage, Task } from "@/lib/store/types";
 import { ScopeOfWorkEditor } from "@/components/project/ScopeOfWorkEditor";
@@ -199,12 +200,15 @@ export function DescriptionTab({ project }: DescriptionTabProps) {
               <div style={{ fontSize: 14, color: "#FFFFFF", fontWeight: 500 }}>{expectedEndDate}</div>
             </div>
 
-            <div>
-              <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.07em", color: "#9E9891", marginBottom: 4 }}>
-                Fee Agreed
+            {/* Project money is Admin-only (the server also removes it from every other role's payload) */}
+            {canViewProjectFinance(user?.role) && (
+              <div>
+                <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.07em", color: "#9E9891", marginBottom: 4 }}>
+                  Fee Agreed
+                </div>
+                <div style={{ fontSize: 14, color: "#FFFFFF", fontWeight: 500 }}>{feeAgreed}</div>
               </div>
-              <div style={{ fontSize: 14, color: "#FFFFFF", fontWeight: 500 }}>{feeAgreed}</div>
-            </div>
+            )}
 
             <div>
               <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.07em", color: "#9E9891", marginBottom: 4 }}>

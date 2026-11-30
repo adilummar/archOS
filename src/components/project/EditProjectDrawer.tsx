@@ -10,6 +10,7 @@ import { Drawer } from "../shared/Drawer";
 import { toast } from "../../lib/store/toast.store";
 import { nowIso } from "../../lib/store/uid";
 import { useAuthStore } from "../../lib/store/auth.store";
+import { canViewProjectFinance } from "../../lib/project-finance";
 import { useFirmStore } from "../../lib/store/firm.store";
 import { useProjectStore } from "../../lib/store/project.store";
 import { useUpdateProject, useCreateClient } from "../../hooks/useProjects";
@@ -443,67 +444,72 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
           />
         </Field>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-          <Field label="Project Value (₹)">
-            <input
-              type="number"
-              min={0}
-              value={projectValue}
-              onChange={(e) => setProjectValue(e.target.value)}
-              placeholder="e.g., 8500000"
-              style={inputStyle}
-            />
-          </Field>
-          <Field label="Agreed Fee (₹)">
-            <input
-              type="number"
-              min={0}
-              value={feeAgreed}
-              onChange={(e) => setFeeAgreed(e.target.value)}
-              placeholder="e.g., 680000"
-              style={inputStyle}
-            />
-          </Field>
-        </div>
-
-        <Field label="Fee Structure">
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(3, 1fr)",
-              gap: 6,
-              background: "var(--color-bg-input)",
-              border: "1px solid var(--color-border)",
-              borderRadius: "var(--radius-sm)",
-              padding: 3,
-            }}
-          >
-            {FEE_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setFeeStructure(opt.value)}
-                style={{
-                  background:
-                    feeStructure === opt.value ? "var(--color-bg-card-hover)" : "transparent",
-                  border: "none",
-                  borderRadius: "calc(var(--radius-sm) - 2px)",
-                  padding: "7px 4px",
-                  fontSize: "var(--text-xs)",
-                  fontWeight: feeStructure === opt.value ? 600 : 400,
-                  color:
-                    feeStructure === opt.value
-                      ? "var(--color-text-primary)"
-                      : "var(--color-text-muted)",
-                  cursor: "pointer",
-                  transition: "all var(--duration-fast)",
-                }}
-              >
-                {opt.label}
-              </button>
-            ))}
+        {/* Project money (value, agreed fee, fee structure) is Admin-only; the server drops it for everyone else */}
+        {canViewProjectFinance(user?.role) && (
+          <>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+            <Field label="Project Value (₹)">
+              <input
+                type="number"
+                min={0}
+                value={projectValue}
+                onChange={(e) => setProjectValue(e.target.value)}
+                placeholder="e.g., 8500000"
+                style={inputStyle}
+              />
+            </Field>
+            <Field label="Agreed Fee (₹)">
+              <input
+                type="number"
+                min={0}
+                value={feeAgreed}
+                onChange={(e) => setFeeAgreed(e.target.value)}
+                placeholder="e.g., 680000"
+                style={inputStyle}
+              />
+            </Field>
           </div>
-        </Field>
+
+          <Field label="Fee Structure">
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(3, 1fr)",
+                gap: 6,
+                background: "var(--color-bg-input)",
+                border: "1px solid var(--color-border)",
+                borderRadius: "var(--radius-sm)",
+                padding: 3,
+              }}
+            >
+              {FEE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setFeeStructure(opt.value)}
+                  style={{
+                    background:
+                      feeStructure === opt.value ? "var(--color-bg-card-hover)" : "transparent",
+                    border: "none",
+                    borderRadius: "calc(var(--radius-sm) - 2px)",
+                    padding: "7px 4px",
+                    fontSize: "var(--text-xs)",
+                    fontWeight: feeStructure === opt.value ? 600 : 400,
+                    color:
+                      feeStructure === opt.value
+                        ? "var(--color-text-primary)"
+                        : "var(--color-text-muted)",
+                    cursor: "pointer",
+                    transition: "all var(--duration-fast)",
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </Field>
+          </>
+        )}
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
           <Field label="Team Lead" required>

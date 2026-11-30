@@ -56,6 +56,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useAuthStore } from "@/lib/store/auth.store";
+import { canViewProjectFinance } from "@/lib/project-finance";
 import { useFirmStore } from "@/lib/store/firm.store";
 import { toast } from "@/lib/store/toast.store";
 import { useFirmSettings, useUpdateFirmSettings } from "@/hooks/useSettings";
@@ -2846,6 +2847,7 @@ function SortableStageItem({
   onUpdate: (patch: Partial<TemplateStage>) => void;
   onRemove: () => void;
 }) {
+  const finUser = useAuthStore((s) => s.user);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: stage.id });
 
   return (
@@ -2911,41 +2913,44 @@ function SortableStageItem({
             />
             <span style={{ fontSize: "var(--text-sm)", color: "var(--color-text-secondary)" }}>Client Approval</span>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 16 }}>
-            <input
-              type="checkbox"
-              id={`stage-milestone-${stage.id}`}
-              checked={stage.isPaymentMilestone}
-              onChange={(e) => onUpdate({ isPaymentMilestone: e.target.checked })}
-            />
-            <label htmlFor={`stage-milestone-${stage.id}`} style={{ fontSize: "var(--text-sm)", color: "var(--color-text-secondary)", cursor: "pointer" }}>
-              Payment Milestone
-            </label>
-            {stage.isPaymentMilestone && (
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 2, marginLeft: 4 }}>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={stage.paymentPercentage ?? ""}
-                  placeholder="%"
-                  onChange={(e) => onUpdate({ paymentPercentage: parseFloat(e.target.value) || 0 })}
-                  style={{
-                    width: 48,
-                    padding: "3px 6px",
-                    fontSize: "var(--text-xs)",
-                    borderRadius: "var(--radius-sm)",
-                    border: "1px solid var(--color-border)",
-                    background: "var(--color-bg-input)",
-                    color: "var(--color-text-primary)",
-                    textAlign: "center",
-                  }}
-                  title="Milestone Payment Percentage"
-                />
-                <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>%</span>
-              </div>
-            )}
-          </div>
+          {/* Payment milestones are project money: Admin-only (the server also removes them for everyone else) */}
+          {canViewProjectFinance(finUser?.role) && (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 16 }}>
+              <input
+                type="checkbox"
+                id={`stage-milestone-${stage.id}`}
+                checked={stage.isPaymentMilestone}
+                onChange={(e) => onUpdate({ isPaymentMilestone: e.target.checked })}
+              />
+              <label htmlFor={`stage-milestone-${stage.id}`} style={{ fontSize: "var(--text-sm)", color: "var(--color-text-secondary)", cursor: "pointer" }}>
+                Payment Milestone
+              </label>
+              {stage.isPaymentMilestone && (
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 2, marginLeft: 4 }}>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={stage.paymentPercentage ?? ""}
+                    placeholder="%"
+                    onChange={(e) => onUpdate({ paymentPercentage: parseFloat(e.target.value) || 0 })}
+                    style={{
+                      width: 48,
+                      padding: "3px 6px",
+                      fontSize: "var(--text-xs)",
+                      borderRadius: "var(--radius-sm)",
+                      border: "1px solid var(--color-border)",
+                      background: "var(--color-bg-input)",
+                      color: "var(--color-text-primary)",
+                      textAlign: "center",
+                    }}
+                    title="Milestone Payment Percentage"
+                  />
+                  <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>%</span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div>
@@ -3489,25 +3494,27 @@ function ProjectTemplatesSection() {
                   style={{ width: "100%", padding: "8px 12px", fontSize: "var(--text-sm)", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}
                 />
               </div>
-              <div>
-                <label style={{ fontSize: "var(--text-sm)", fontWeight: 500, color: "var(--color-text-primary)", display: "block", marginBottom: 6 }}>
-                  Fee Structure
-                </label>
-                <select
-                  value={activeTemplate.feeStructure}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    if (value === "lump_sum" || value === "percentage" || value === "per_stage") {
-                      persistTemplate(activeTemplate.id, { feeStructure: value });
-                    }
-                  }}
-                  style={{ width: "100%", padding: "8px 12px", fontSize: "var(--text-sm)", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}
-                >
-                  <option value="lump_sum">Lump Sum</option>
-                  <option value="percentage">Percentage</option>
-                  <option value="per_stage">Per Stage</option>
-                </select>
-              </div>
+              {isAdmin && (
+                <div>
+                  <label style={{ fontSize: "var(--text-sm)", fontWeight: 500, color: "var(--color-text-primary)", display: "block", marginBottom: 6 }}>
+                    Fee Structure
+                  </label>
+                  <select
+                    value={activeTemplate.feeStructure}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      if (value === "lump_sum" || value === "percentage" || value === "per_stage") {
+                        persistTemplate(activeTemplate.id, { feeStructure: value });
+                      }
+                    }}
+                    style={{ width: "100%", padding: "8px 12px", fontSize: "var(--text-sm)", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}
+                  >
+                    <option value="lump_sum">Lump Sum</option>
+                    <option value="percentage">Percentage</option>
+                    <option value="per_stage">Per Stage</option>
+                  </select>
+                </div>
+              )}
             </div>
 
             <div>

@@ -12,6 +12,7 @@ import { Drawer } from "../shared/Drawer";
 import { toast } from "../../lib/store/toast.store";
 import { uid, nowIso } from "../../lib/store/uid";
 import { useAuthStore } from "../../lib/store/auth.store";
+import { canViewProjectFinance } from "../../lib/project-finance";
 import { useFirmStore } from "../../lib/store/firm.store";
 import { useProjectStore } from "../../lib/store/project.store";
 import { useStaff } from "../../hooks/useStaff";
@@ -481,119 +482,168 @@ export function NewProjectDrawer({ open, onClose }: Props) {
           />
         </Field>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-          <Field label="Project Value (₹)">
-            <input
-              type="number"
-              min={0}
-              value={projectValue}
-              onChange={(e) => setProjectValue(e.target.value)}
-              placeholder="e.g., 8500000"
-              style={inputStyle}
-            />
-          </Field>
+        {/* Project money (value, agreed fee, fee structure) is Admin-only; the server drops it for everyone else */}
+        {canViewProjectFinance(user?.role) && (
+          <>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+            <Field label="Project Value (₹)">
+              <input
+                type="number"
+                min={0}
+                value={projectValue}
+                onChange={(e) => setProjectValue(e.target.value)}
+                placeholder="e.g., 8500000"
+                style={inputStyle}
+              />
+            </Field>
 
-          <Field label="Agreed Fee (₹)">
-            <input
-              type="number"
-              min={0}
-              value={feeAgreed}
-              onChange={(e) => setFeeAgreed(e.target.value)}
-              placeholder="e.g., 680000"
-              style={inputStyle}
-            />
-          </Field>
-        </div>
-
-        <Field label="Fee Structure">
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(3, 1fr)",
-              gap: 6,
-              background: "var(--color-bg-input)",
-              border: "1px solid var(--color-border)",
-              borderRadius: "var(--radius-sm)",
-              padding: 3,
-            }}
-          >
-            {FEE_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setFeeStructure(opt.value)}
-                style={{
-                  background: feeStructure === opt.value ? "var(--color-bg-card-hover)" : "transparent",
-                  border: "none",
-                  borderRadius: "calc(var(--radius-sm) - 2px)",
-                  padding: "7px 4px",
-                  fontSize: "var(--text-xs)",
-                  fontWeight: feeStructure === opt.value ? 600 : 400,
-                  color: feeStructure === opt.value ? "var(--color-text-primary)" : "var(--color-text-muted)",
-                  cursor: "pointer",
-                  transition: "all var(--duration-fast)",
-                }}
-              >
-                {opt.label}
-              </button>
-            ))}
+            <Field label="Agreed Fee (₹)">
+              <input
+                type="number"
+                min={0}
+                value={feeAgreed}
+                onChange={(e) => setFeeAgreed(e.target.value)}
+                placeholder="e.g., 680000"
+                style={inputStyle}
+              />
+            </Field>
           </div>
-        </Field>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-          <Field label="Team Lead" required>
-            <select
-              value={teamLeadId}
-              onChange={(e) => setTeamLeadId(e.target.value)}
-              style={inputStyle}
-              disabled={isLoadingStaff || isErrorStaff}
+          <Field label="Fee Structure">
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(3, 1fr)",
+                gap: 6,
+                background: "var(--color-bg-input)",
+                border: "1px solid var(--color-border)",
+                borderRadius: "var(--radius-sm)",
+                padding: 3,
+              }}
             >
-              <option value="">
-                {isLoadingStaff ? "Loading team..." : isErrorStaff ? "Failed to load team" : "Select lead..."}
-              </option>
-              {activeStaff
-                .filter((u) => u.role === "admin" || u.role === "team_lead")
-                .map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name} ({u.designation})
-                  </option>
-                ))}
-            </select>
+              {FEE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setFeeStructure(opt.value)}
+                  style={{
+                    background: feeStructure === opt.value ? "var(--color-bg-card-hover)" : "transparent",
+                    border: "none",
+                    borderRadius: "calc(var(--radius-sm) - 2px)",
+                    padding: "7px 4px",
+                    fontSize: "var(--text-xs)",
+                    fontWeight: feeStructure === opt.value ? 600 : 400,
+                    color: feeStructure === opt.value ? "var(--color-text-primary)" : "var(--color-text-muted)",
+                    cursor: "pointer",
+                    transition: "all var(--duration-fast)",
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </Field>
 
-          <Field label="Team">
-            {isLoadingStaff ? (
-              <div style={{ color: "var(--color-text-dim)", padding: "8px 0" }}>Loading team...</div>
-            ) : isErrorStaff ? (
-              <div style={{ color: "var(--color-danger)", padding: "8px 0" }}>Failed to load team</div>
-            ) : (
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  gap: 6,
-                  minHeight: 38,
-                  padding: "6px 8px",
-                  background: "var(--color-bg-input)",
-                  border: "1px solid var(--color-border)",
-                  borderRadius: "var(--radius-sm)",
-                }}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+            <Field label="Team Lead" required>
+              <select
+                value={teamLeadId}
+                onChange={(e) => setTeamLeadId(e.target.value)}
+                style={inputStyle}
+                disabled={isLoadingStaff || isErrorStaff}
               >
+                <option value="">
+                  {isLoadingStaff ? "Loading team..." : isErrorStaff ? "Failed to load team" : "Select lead..."}
+                </option>
                 {activeStaff
-                .filter((u) => u.id !== teamLeadId)
-                .map((u) => {
-                  const active = staffIds.includes(u.id);
+                  .filter((u) => u.role === "admin" || u.role === "team_lead")
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} ({u.designation})
+                    </option>
+                  ))}
+              </select>
+            </Field>
+
+            <Field label="Team">
+              {isLoadingStaff ? (
+                <div style={{ color: "var(--color-text-dim)", padding: "8px 0" }}>Loading team...</div>
+              ) : isErrorStaff ? (
+                <div style={{ color: "var(--color-danger)", padding: "8px 0" }}>Failed to load team</div>
+              ) : (
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: 6,
+                    minHeight: 38,
+                    padding: "6px 8px",
+                    background: "var(--color-bg-input)",
+                    border: "1px solid var(--color-border)",
+                    borderRadius: "var(--radius-sm)",
+                  }}
+                >
+                  {activeStaff
+                  .filter((u) => u.id !== teamLeadId)
+                  .map((u) => {
+                    const active = staffIds.includes(u.id);
+                    return (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => toggleStaff(u.id)}
+                        title={u.name}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 5,
+                          padding: "3px 8px 3px 3px",
+                          borderRadius: 999,
+                          border: active ? "1px solid var(--color-accent)" : "1px solid var(--color-border)",
+                          background: active ? "var(--color-accent-muted)" : "var(--color-bg-card)",
+                          cursor: "pointer",
+                          fontSize: "var(--text-xs)",
+                          color: active ? "var(--color-accent)" : "var(--color-text-secondary)",
+                          transition: "all var(--duration-fast)",
+                        }}
+                      >
+                        <Avatar name={u.name} color={u.avatarColor} initials={u.avatarInitials} size="sm" />
+                        {u.name.split(" ")[0]}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </Field>
+          </div>
+
+          <Field label="Contractors">
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: 6,
+                minHeight: 38,
+                padding: "6px 8px",
+                background: "var(--color-bg-input)",
+                border: "1px solid var(--color-border)",
+                borderRadius: "var(--radius-sm)",
+              }}
+            >
+              {contractors
+                .filter((c) => c.firmId === firm?.id)
+                .map((c) => {
+                  const active = contractorIds.includes(c.id);
                   return (
                     <button
-                      key={u.id}
+                      key={c.id}
                       type="button"
-                      onClick={() => toggleStaff(u.id)}
-                      title={u.name}
+                      onClick={() => toggleContractor(c.id)}
                       style={{
                         display: "flex",
                         alignItems: "center",
-                        gap: 5,
-                        padding: "3px 8px 3px 3px",
+                        gap: 6,
+                        padding: "5px 10px",
                         borderRadius: 999,
                         border: active ? "1px solid var(--color-accent)" : "1px solid var(--color-border)",
                         background: active ? "var(--color-accent-muted)" : "var(--color-bg-card)",
@@ -603,69 +653,25 @@ export function NewProjectDrawer({ open, onClose }: Props) {
                         transition: "all var(--duration-fast)",
                       }}
                     >
-                      <Avatar name={u.name} color={u.avatarColor} initials={u.avatarInitials} size="sm" />
-                      {u.name.split(" ")[0]}
+                      {active ? <X size={10} strokeWidth={2} /> : <Plus size={10} strokeWidth={2} />}
+                      {c.company} · {c.trade}
                     </button>
                   );
                 })}
-              </div>
-            )}
+              {contractors.filter((c) => c.firmId === firm?.id).length === 0 && (
+                <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+                  No contractors on file
+                </span>
+              )}
+            </div>
           </Field>
-        </div>
 
-        <Field label="Contractors">
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 6,
-              minHeight: 38,
-              padding: "6px 8px",
-              background: "var(--color-bg-input)",
-              border: "1px solid var(--color-border)",
-              borderRadius: "var(--radius-sm)",
-            }}
-          >
-            {contractors
-              .filter((c) => c.firmId === firm?.id)
-              .map((c) => {
-                const active = contractorIds.includes(c.id);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => toggleContractor(c.id)}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 6,
-                      padding: "5px 10px",
-                      borderRadius: 999,
-                      border: active ? "1px solid var(--color-accent)" : "1px solid var(--color-border)",
-                      background: active ? "var(--color-accent-muted)" : "var(--color-bg-card)",
-                      cursor: "pointer",
-                      fontSize: "var(--text-xs)",
-                      color: active ? "var(--color-accent)" : "var(--color-text-secondary)",
-                      transition: "all var(--duration-fast)",
-                    }}
-                  >
-                    {active ? <X size={10} strokeWidth={2} /> : <Plus size={10} strokeWidth={2} />}
-                    {c.company} · {c.trade}
-                  </button>
-                );
-              })}
-            {contractors.filter((c) => c.firmId === firm?.id).length === 0 && (
-              <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
-                No contractors on file
-              </span>
-            )}
-          </div>
-        </Field>
-
-        {feeAgreed && Number(feeAgreed) > 0 && (
-          <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
-            Milestones will be distributed across payment stages (≈{formatINR(Math.round(Number(feeAgreed) / 100))} per 1%).
-          </p>
+          {feeAgreed && Number(feeAgreed) > 0 && (
+            <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+              Milestones will be distributed across payment stages (≈{formatINR(Math.round(Number(feeAgreed) / 100))} per 1%).
+            </p>
+          )}
+          </>
         )}
 
         <div

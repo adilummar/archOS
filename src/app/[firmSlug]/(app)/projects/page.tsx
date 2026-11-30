@@ -27,6 +27,7 @@ import dynamic from "next/dynamic";
 import { useEverTrue } from "@/lib/use-ever-true";
 import { isTaskCompleted } from "@/lib/task-utils";
 import type { Project } from "@/lib/store/types";
+import { canViewProjectFinance } from "@/lib/project-finance";
 
 
 // Drawers are code-split and mounted on first use (perf audit F-08).
@@ -75,6 +76,8 @@ export default function ProjectsPage() {
   const users = useFirmStore((s) => s.users);
   
   const isAdmin = user?.role === "admin" || user?.role === "team_lead";
+  // Project money (value / agreed fee) is Admin-only; the server also removes it from every other role's payload.
+  const canSeeFinance = canViewProjectFinance(user?.role);
 
   // Skeleton only while the projects query is genuinely loading (perf audit F-01: removed fixed 1s delay).
   const loading = isLoading;
@@ -537,8 +540,8 @@ export default function ProjectsPage() {
                 <option value="name">Name (A–Z)</option>
                 <option value="deadline_asc">Deadline: Old to New</option>
                 <option value="deadline_desc">Deadline: New to Old</option>
-                <option value="value_desc">Highest Value</option>
-                <option value="value_asc">Lowest Value</option>
+                {canSeeFinance && <option value="value_desc">Highest Value</option>}
+                {canSeeFinance && <option value="value_asc">Lowest Value</option>}
                 <option value="progress">% Progress</option>
               </select>
               <ArrowUpDown size={13} style={{ position: "absolute", right: "12px", top: "50%", transform: "translateY(-50%)", color: "#8A8580", pointerEvents: "none" }} />
@@ -736,9 +739,11 @@ export default function ProjectsPage() {
                     )}
                     
                     <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "2px" }}>
-                      <span style={{ fontSize: 13, fontWeight: 500, color: "#F3F1EE", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
-                        {formatLakhs(p.feeAgreed)}
-                      </span>
+                      {canSeeFinance && (
+                        <span style={{ fontSize: 13, fontWeight: 500, color: "#F3F1EE", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
+                          {formatLakhs(p.feeAgreed)}
+                        </span>
+                      )}
                       <span
                         style={{
                           fontSize: 11,
@@ -767,7 +772,7 @@ export default function ProjectsPage() {
                   <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580" }}>Progress</th>
                   <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580" }}>Team</th>
                   <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580" }}>Deadline</th>
-                  <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580", textAlign: "right" }}>Value</th>
+                  {canSeeFinance && <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580", textAlign: "right" }}>Value</th>}
                   {isAdmin && (
                     <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580", textAlign: "center" }}>Actions</th>
                   )}
@@ -846,9 +851,11 @@ export default function ProjectsPage() {
                       <td style={{ padding: "14px 16px", fontSize: 12, color: isPast ? "#FF9A8F" : isWarning ? "#FFC38A" : "#8A8580", fontWeight: isPast || isWarning ? 500 : 400 }}>
                         {(p.expectedEndDate ? format(parseISO(p.expectedEndDate), "d MMM yyyy") : "")}
                       </td>
-                      <td style={{ padding: "14px 16px", fontSize: 13, fontWeight: 500, color: "#FFFFFF", textAlign: "right", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
-                        {formatLakhs(p.feeAgreed)}
-                      </td>
+                      {canSeeFinance && (
+                        <td style={{ padding: "14px 16px", fontSize: 13, fontWeight: 500, color: "#FFFFFF", textAlign: "right", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
+                          {formatLakhs(p.feeAgreed)}
+                        </td>
+                      )}
                       {isAdmin && (
                         <td style={{ padding: "14px 16px", textAlign: "center" }}>
                           <div style={{ display: "flex", gap: 6, justifyContent: "center" }}>

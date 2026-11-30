@@ -7,6 +7,7 @@ import { assertNoStaleOrAmbiguousSessionsTx, closeSpecificWorkSessionTx, closeOp
 import { randomUUID } from "crypto";
 import { createManyChunked, createdAtSequence } from "@/lib/batch-writes";
 import { seedDefaultCategoriesIfEmpty } from "./category.service";
+import { canViewProjectFinance, redactProjectFinance, redactTemplateFinance, stripProjectFinanceInput } from "@/lib/project-finance";
 
 async function validateTeamLead(tx: any, firmId: string, teamLeadId: string) {
   const lead = await tx.user.findFirst({
@@ -129,7 +130,8 @@ export async function getProjects(ctx: AuthContext, firmId: string) {
       m[g.status] = g._count._all;
       byProject.set(g.projectId, m);
     }
-    return projects.map((p) => ({ ...p, taskStats: projectProgressFromCounts(byProject.get(p.id) ?? {}) }));
+    // Project money (value, agreed fee, fee structure) is Admin-only: removed from every other role's rows.
+    return projects.map((p) => redactProjectFinance(ctx.role, { ...p, taskStats: projectProgressFromCounts(byProject.get(p.id) ?? {}) }));
   });
 }
 
@@ -151,7 +153,7 @@ export async function getProject(ctx: AuthContext, projectId: string) {
       return null;
     }
 
-    return tx.project.findFirst({
+    const found = await tx.project.findFirst({
       where,
       include: {
         client: true,
@@ -229,6 +231,7 @@ export async function getProject(ctx: AuthContext, projectId: string) {
         },
       },
     });
+    return redactProjectFinance(ctx.role, found);
   });
 }
 
@@ -328,8 +331,10 @@ export const embedPlotArea = (desc: string | null | undefined, plotArea: string 
 export const extractPlotArea = extractProjectMeta;
 
 // ─── UPDATE project ──────────────────────────────────────────────────────────
-export async function updateProject(ctx: AuthContext, projectId: string, data: Partial<any>) {
+export async function updateProject(ctx: AuthContext, projectId: string, input: Partial<any>) {
   if (ctx.role !== 'admin' && ctx.role !== 'team_lead') throw new Error('Unauthorized');
+  // Only Admin may set or change project money (value, agreed fee, fee structure): a Team Lead's attempt is dropped, not an error.
+  const data: Partial<any> = stripProjectFinanceInput(ctx.role, input);
   return withAuthTx(ctx, async (tx) => {
     const existing = await tx.project.findFirst({
       where: {
@@ -498,11 +503,11 @@ export async function updateProject(ctx: AuthContext, projectId: string, data: P
       },
     });
 
-    return project;
+    return redactProjectFinance(ctx.role, project);
   });
 }
 
-// ── ADD staff to project ──────────────────────────────────────────────────
+//── ADD staff to project ──────────────────────────────────────────────────
 export async function addStaffToProject(ctx: AuthContext, projectId: string, userId: string) {
   if (ctx.role !== "admin" && ctx.role !== "team_lead") {
     throw new Error("Unauthorized: Only Admin or Team Lead can add project members");
@@ -1101,7 +1106,8 @@ export async function saveProjectAsTemplate(
         firmId: ctx.firmId,
         name: options.templateName.trim(),
         description: options.description ?? fullProject.description,
-        feeStructure: parseFeeStructure(options.feeStructure ?? fullProject.feeStructure ?? "per_stage"),
+        // A Team Lead saving a template never reads or copies the project's fee structure (Admin-only): the template gets the default.
+        feeStructure: canViewProjectFinance(ctx.role) ? parseFeeStructure(options.feeStructure ?? fullProject.feeStructure ?? "per_stage") : parseFeeStructure("per_stage"),
         defaultFileRequestWindowDays: options.defaultFileRequestWindowDays ?? fullProject.fileRequestWindowDays ?? 7,
         isDefault: options.isDefault ?? false,
         stages: {
@@ -1123,11 +1129,11 @@ export async function saveProjectAsTemplate(
       },
     });
 
-    return mapTemplateRecord(toTemplateRecord(createdTemplate));
+    return redactTemplateFinance(ctx.role, mapTemplateRecord(toTemplateRecord(createdTemplate)));
   });
 }
 
-// â”€â”€ UPDATE stage status â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+//â”€â”€ UPDATE stage status â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function updateStageStatus(ctx: AuthContext, stageId: string, status: string, firmId: string, userId?: string) {
   return withAuthTx(ctx, async tx => {
     const stage = await tx.projectStage.update({
@@ -1272,8 +1278,9 @@ export async function instantiateProjectFromTemplate(ctx: AuthContext, data: {
             : data.description,
         startDate: data.startDate ? new Date(data.startDate) : undefined,
         expectedEndDate: data.expectedEndDate ? new Date(data.expectedEndDate) : undefined,
-        feeAgreed: data.feeAgreed,
-        projectValue: data.projectValue,
+        // Project money is Admin-only: a Team Lead creating a project cannot set it (any value sent is ignored).
+        feeAgreed: canViewProjectFinance(ctx.role) ? data.feeAgreed : undefined,
+        projectValue: canViewProjectFinance(ctx.role) ? data.projectValue : undefined,
         feeStructure: template.feeStructure,
         fileRequestWindowDays: template.defaultFileRequestWindowDays,
         staffMembers: {
@@ -1318,7 +1325,7 @@ export async function instantiateProjectFromTemplate(ctx: AuthContext, data: {
       },
     });
     if (!created) throw new Error("Project not found");
-    return created;
+    return redactProjectFinance(ctx.role, created);
   });
 }
 
@@ -1606,7 +1613,8 @@ export async function getTemplatesByFirm(ctx: AuthContext, _firmId?: string): Pr
       include: templateInclude,
       orderBy: { createdAt: "desc" },
     });
-    return templates.map((template) => mapTemplateRecord(toTemplateRecord(template)));
+    // Fee structure and per-stage payment milestones are Admin-only: removed for every other role (the template picker needs neither).
+    return templates.map((template) => redactTemplateFinance(ctx.role, mapTemplateRecord(toTemplateRecord(template))));
   });
 }
 
@@ -1875,6 +1883,6 @@ export async function cancelProject(
       },
     });
 
-    return project;
+    return redactProjectFinance(ctx.role, project);
   });
 }
