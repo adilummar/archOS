@@ -573,7 +573,7 @@ export default function TasksPage() {
 
         {/* Section tabs: Team Workload · Tasks · Approvals (staff only have their own task list) */}
         {(canSeeWorkload || canSeeApprovals) && (
-          <div role="tablist" aria-label="Tasks sections" style={{ display: "flex", gap: 8, flexWrap: "wrap", borderBottom: "1px solid #2B2B2B", paddingBottom: 12 }}>
+          <div role="tablist" aria-label="Tasks sections" style={{ display: "flex", gap: 4, flexWrap: "wrap", borderBottom: "1px solid #232323" }}>
             {([
               { id: "workload" as const, label: "Team Workload", Icon: Users, show: canSeeWorkload, badge: 0 },
               { id: "tasks" as const, label: "Tasks", Icon: CheckSquare, show: true, badge: counts.all },
@@ -594,15 +594,16 @@ export default function TasksPage() {
                       display: "flex",
                       alignItems: "center",
                       gap: 8,
-                      padding: "8px 16px",
-                      minHeight: 38,
-                      borderRadius: 8,
+                      padding: "10px 16px",
                       cursor: "pointer",
-                      fontSize: 13,
+                      fontSize: 14,
                       fontWeight: on ? 500 : 400,
-                      color: on ? "#FFFFFF" : "#8A8580",
-                      background: on ? "rgba(255, 255, 255, 0.12)" : "transparent",
-                      border: `1px solid ${on ? "rgba(255,255,255,0.18)" : "#2B2B2B"}`,
+                      whiteSpace: "nowrap",
+                      color: on ? "#FFFFFF" : "#8c8c8c",
+                      background: "none",
+                      border: 0,
+                      borderBottom: `2px solid ${on ? "#4f9a72" : "transparent"}`,
+                      transition: "all 0.15s ease",
                     }}
                   >
                     <Icon size={14} strokeWidth={1.5} />
