@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * StaffHeroTimers: compact workday + active-task timers for the Staff dashboard hero.
+ * StaffHeroTimers: workday + active-task timers for the Staff dashboard (the ONLY timer implementation).
  *
  * Sources of truth (nothing is computed from the browser clock alone, nothing is duplicated):
  *  - Workday: GET /api/v1/staff-workspace -> workday (server attendance data). Elapsed = server accumulatedWorkSeconds,
@@ -72,10 +72,10 @@ const STATUS_COLOR: Record<string, string> = {
   not_checked_in: "#CFCAC4", working: "#6FDC95", on_break: "#FFA64D", interim_away: "#5B9EFF", checked_out: "#CFCAC4",
 };
 
-export function StaffHeroTimers({ firmSlug, compact = false }: { firmSlug: string; compact?: boolean }) {
-  // compact = stacked layout used inside the dashboard Quick Actions tile (staff).
-  const card: React.CSSProperties = compact ? { ...baseCard, flex: "0 0 auto", padding: "10px 12px", gap: 6 } : baseCard;
-  const timerStyle: React.CSSProperties = compact ? { ...baseTimerStyle, fontSize: 26 } : baseTimerStyle;
+export function StaffHeroTimers({ firmSlug: _firmSlug }: { firmSlug: string }) {
+  void _firmSlug;
+  const card: React.CSSProperties = baseCard;
+  const timerStyle: React.CSSProperties = baseTimerStyle;
   const { data, isError, dataUpdatedAt } = useStaffWorkspace();
   const m = useStaffWorkspaceMutations();
   const [pick, setPick] = useState("");
@@ -104,7 +104,7 @@ export function StaffHeroTimers({ firmSlug, compact = false }: { firmSlug: strin
   const startBlocked = status === "on_break" || status === "checked_out";
 
   return (
-    <section aria-label="Workday and task timers" style={compact ? { display: "flex", flexDirection: "column", gap: 8 } : { display: "flex", flexWrap: "wrap", gap: 12, marginTop: 4, maxWidth: 820 }}>
+    <section aria-label="Workday and task timers" style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 4, maxWidth: 820 }}>
       {/* Workday timer */}
       <div style={card}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
@@ -137,12 +137,6 @@ export function StaffHeroTimers({ firmSlug, compact = false }: { firmSlug: strin
                 </span>
               )}
             </div>
-            {/* The compact dashboard tile hides the Active task card, so say here what the person is working on (project derived from the task). */}
-            {compact && active && !active.isStale && (
-              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.9)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={`${active.taskTitle} · ${active.projectName}`}>
-                Working on: {active.taskTitle} · {active.projectName}
-              </div>
-            )}
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {status === "working" && (
                 <>
@@ -167,8 +161,8 @@ export function StaffHeroTimers({ firmSlug, compact = false }: { firmSlug: strin
         )}
       </div>
 
-      {/* Active task timer (TaskWorkSession, independent of the workday timer). Hidden in the compact dashboard tile: workday timer only. */}
-      {!compact && <div style={card}>
+      {/* Active task timer (TaskWorkSession, independent of the workday timer). */}
+      <div style={card}>
         <span style={label}>Active task</span>
         {active && active.isStale ? (
           <>
@@ -231,7 +225,7 @@ export function StaffHeroTimers({ firmSlug, compact = false }: { firmSlug: strin
             )}
           </>
         )}
-      </div>}
+      </div>
     </section>
   );
 }

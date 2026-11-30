@@ -2,7 +2,7 @@
 
 /**
  * CheckInControl: the check-in button plus the "which task are you starting with?" step, shared by the Staff dashboard
- * tile (StaffHeroTimers) and the workspace page (WorkdayTimerWidget).
+ * tile (StaffHeroTimers).
  *
  * Rules (owner decisions):
  *  - When the person has at least one startable task, choosing one is REQUIRED (no skip). The task is started by the server in

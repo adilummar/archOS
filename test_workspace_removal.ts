@@ -46,8 +46,13 @@ assert(/user\.role === "staff" \? \([\s\S]*<StaffHeroTimers firmSlug=\{params\.f
 assert(/data-testid="staff-my-day"/.test(DASH), "the 'my day' tile is marked for the browser check");
 
 console.log("=== one timer implementation ===");
-const uses = ["src/components/dashboard/StaffHeroTimers.tsx", "src/components/workspace/WorkdayTimerWidget.tsx"].filter((f) => existsSync(f) && /accumulatedWorkSeconds/.test(src(f)));
-assert(uses.includes("src/components/dashboard/StaffHeroTimers.tsx"), "StaffHeroTimers renders the workday timer");
+assert(/accumulatedWorkSeconds/.test(HERO), "StaffHeroTimers renders the workday timer");
+assert(!existsSync("src/components/workspace/WorkdayTimerWidget.tsx") && !existsSync("src/components/workspace/ActiveTaskTimerWidget.tsx"), "the two old timer widgets are deleted");
+const controlFiles = (function walk(d: string, out: string[] = []): string[] { const { readdirSync, statSync } = require("fs"); for (const f of readdirSync(d)) { const p = `${d}/${f}`; if (statSync(p).isDirectory()) walk(p, out); else if (/.tsx$/.test(p)) out.push(p); } return out; })("src").filter((f) => /\.(startBreak|endBreak|checkOut|interimDeparture|pauseTask|submitTask)\(/.test(src(f)) && /useStaffWorkspaceMutations/.test(src(f)));
+assert(controlFiles.some((f) => f.endsWith("StaffHeroTimers.tsx")) && !controlFiles.some((f) => /Widget.tsx$/.test(f)), `the timer CONTROLS (break, interim departure, check-out, pause, submit) live in StaffHeroTimers, no widget copy (${controlFiles.join(", ")})`);
+assert(!/useStaffWorkspaceMutations/.test(src("src/components/my-work/MyWorkPanel.tsx")), "the My Work panel has no timer controls: it only displays the same server data");
+assert(!/compact/.test(HERO), "the unused compact variant is gone");
+assert(existsSync("src/hooks/useStaffWorkspace.ts") && existsSync("src/services/staff-workspace.service.ts") && existsSync("src/app/api/v1/staff-workspace/route.ts"), "the staff-workspace hook, service and endpoint are untouched");
 assert(!/useStaffWorkspaceMutations/.test(MYDAY) || !/accumulatedWorkSeconds/.test(MYDAY), "the new dashboard blocks do not re-implement a timer");
 
 console.log("=== correction requests: Staff keep them, on the Attendance page ===");
