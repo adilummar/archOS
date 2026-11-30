@@ -93,6 +93,8 @@ async function taskCountsByUser(tx: any, firmId: string, userIds: string[], tz: 
 export function redactDirectoryRow(ctx: AuthContext, s: any) {
   const { passwordHash: _ph, ...row } = s;
   void _ph;
+  // An hourly cost rate is firm finance data: Admin sees everyone's, everybody else only their own.
+  if (ctx.role !== "admin" && row.id !== ctx.userId) delete row.costRatePerHour;
   if (ctx.role === "admin" || ctx.role === "team_lead" || row.id === ctx.userId) return row;
   if (ctx.role === "accounts") {
     return {
@@ -340,7 +342,8 @@ export async function getTeamLeadStaffWithAttendance(ctx: AuthContext, leadId: s
           const totalLeaveDaysThisYear = (s.leaveRequests || []).reduce((sum: number, l: any) => sum + (l.days || 0), 0);
           const leaveBalance = Math.max(0, annualQuota - totalLeaveDaysThisYear);
 
-          return {
+          // Same redaction as the other directory paths: never the password hash, and no colleague's cost rate.
+          return redactDirectoryRow(ctx, {
             ...s,
             taskCounts: counts.get(s.id) ?? { open: 0, overdue: 0 },
             memberOfProjects,
@@ -349,7 +352,7 @@ export async function getTeamLeadStaffWithAttendance(ctx: AuthContext, leadId: s
             leaveBalance,
             annualQuota,
             firmPolicy: firm
-          };
+          });
         });
         return staffWithProjects;
   });
@@ -587,6 +590,8 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
     const visibleAttendance = attendance.map(redactAttendance).map(scopeAttendance);
     const { passwordHash: _hash, ...safeUser } = user as any;
     void _hash;
+    // An hourly cost rate is firm finance data: Admin sees anyone's, everybody else only their own.
+    if (ctx.role !== "admin" && safeUser.id !== ctx.userId) delete safeUser.costRatePerHour;
 
     return {
       user: safeUser,

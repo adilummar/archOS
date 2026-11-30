@@ -23,10 +23,18 @@ const SAFE_USER_SELECT = {
   discontinuedAt: true,
 };
 
+/** An hourly cost rate is firm finance data: Admin sees anyone's, everybody else only their own. */
+function withoutOthersCostRate<T extends { id: string; costRatePerHour?: number | null }>(ctx: AuthContext, row: T): T {
+  if (ctx.role === "admin" || row.id === ctx.userId) return row;
+  const copy = { ...row } as Record<string, unknown>;
+  delete copy.costRatePerHour;
+  return copy as T;
+}
+
 // ── GET all staff for a firm ──────────────────────────────────────────────────────────
 export async function getStaff(ctx: AuthContext, firmId?: string) {
   return withAuthTx(ctx, async tx => {
-    return tx.user.findMany({
+    const rows = await tx.user.findMany({
       where: {
         firmId: ctx.firmId
       },
@@ -35,13 +43,14 @@ export async function getStaff(ctx: AuthContext, firmId?: string) {
         name: "asc"
       }
     });
+    return rows.map((r) => withoutOthersCostRate(ctx, r));
   });
 }
 
 // ── GET a single user ──────────────────────────────────────────────────────────────────
 export async function getUser(ctx: AuthContext, userId: string) {
   return withAuthTx(ctx, async tx => {
-    return tx.user.findUnique({
+    const found = await tx.user.findUnique({
       where: {
         id: userId,
         firmId: ctx.firmId // Enforce tenant isolation
@@ -60,6 +69,7 @@ export async function getUser(ctx: AuthContext, userId: string) {
         }
       }
     });
+    return found ? withoutOthersCostRate(ctx, found) : found;
   });
 }
 
