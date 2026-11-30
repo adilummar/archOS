@@ -14,6 +14,10 @@ import { useAuthStore } from "@/lib/store/auth.store";
 import { useTasks } from "@/hooks/useTasks";
 import { useProjects } from "@/hooks/useProjects";
 import { useLeadOverview } from "@/hooks/useLeadOverview";
+import { useEvents } from "@/hooks/useEvents";
+import { useLeaveRequests } from "@/hooks/useLeave";
+import { useHolidays } from "@/hooks/useHolidays";
+import { splitEvents, teamLeave, holidaysAhead, groupByDate, type LeaveInput } from "@/lib/lead-schedule";
 import { getTodayInTimezone, getDateInTimezone } from "@/lib/timezone";
 import { projectTasksHref } from "@/lib/project-links";
 import { formatWaiting } from "@/lib/task-utils";
@@ -25,12 +29,19 @@ const C = { card: "#111111", border: "#2B2B2B", text: "#F5F2EB", muted: "#8C877D
 const GROUP_COLOR: Record<PendingGroupId, string> = { overdue: C.warn, due_today: C.amber, rework: C.amber, blocked: C.warn, due_week: C.sub, in_progress: C.blue, in_review: C.muted, not_started: C.muted };
 const OPEN_BY_DEFAULT: PendingGroupId[] = ["overdue", "due_today", "rework", "blocked"];
 
-type TabId = "overview" | "tasks" | "projects";
+type TabId = "overview" | "tasks" | "projects" | "team" | "schedule";
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: "overview", label: "Overview" },
   { id: "tasks", label: "My Tasks" },
   { id: "projects", label: "My Projects" },
+  { id: "team", label: "My Team" },
+  { id: "schedule", label: "Schedule" },
 ];
+const TAB_IDS = TABS.map((t) => t.id) as string[];
+/** How far ahead the Schedule tab looks. */
+const SCHEDULE_DAYS = 14;
+const STATE_COLOR: Record<string, string> = { present: C.green, late: C.amber, leave: C.blue, absent: C.warn, off: C.muted };
+const fmtDay = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
 const dueLabel = (due: string | null | undefined, tz: string, today: string) => {
   if (!due) return "";
@@ -76,7 +87,7 @@ export default function MyDeskPage() {
   const tz = firm?.timezone || "Asia/Kolkata";
 
   const tabParam = searchParams?.get("tab");
-  const tab: TabId = tabParam === "tasks" || tabParam === "projects" ? tabParam : "overview";
+  const tab: TabId = tabParam && TAB_IDS.includes(tabParam) ? (tabParam as TabId) : "overview";
   const setTab = (next: TabId) => {
     const p = new URLSearchParams(searchParams?.toString() ?? "");
     if (next === "overview") p.delete("tab"); else p.set("tab", next);
@@ -112,6 +123,28 @@ export default function MyDeskPage() {
   );
   const groups = useMemo(() => groupPendingTasks(myTasks, tz, today), [myTasks, tz, today]);
   const nextUp = useMemo(() => pickNextUp(myTasks, tz, today, null), [myTasks, tz, today]);
+
+  // Schedule: the existing role-scoped endpoints (a Team Lead already only gets their own projects' meetings / visits and the leave they may see).
+  const flags = firm?.enabledFeatures ?? [];
+  const meetingsOn = flags.includes("MEETINGS"), visitsOn = flags.includes("SITE_REPORTS"), leaveOn = flags.includes("STAFF");
+  const { data: meetings } = useEvents("meeting", firmId, undefined, isLead && meetingsOn);
+  const { data: visits } = useEvents("siteVisit", firmId, undefined, isLead && visitsOn);
+  const { data: leaveData } = useLeaveRequests(isLead && leaveOn ? firmId : "");
+  const { data: holidayData } = useHolidays(firmId);
+  const [nowMs] = useState(() => Date.now());
+  const schedule = useMemo(() => {
+    const events = [
+      ...(meetingsOn && meetings ? meetings.map((e) => ({ kind: "meeting" as const, e })) : []),
+      ...(visitsOn && visits ? visits.map((e) => ({ kind: "siteVisit" as const, e })) : []),
+    ];
+    const { needsAction, upcoming } = splitEvents(events, nowMs, SCHEDULE_DAYS);
+    return {
+      needsAction,
+      upcoming,
+      leave: leaveOn && leaveData ? teamLeave(leaveData as LeaveInput[], meId, today, SCHEDULE_DAYS) : [],
+      holidays: holidayData?.holidays ? holidaysAhead(holidayData.holidays, today, SCHEDULE_DAYS) : [],
+    };
+  }, [meetings, visits, leaveData, holidayData, meetingsOn, visitsOn, leaveOn, nowMs, meId, today]);
 
   if (!user || !firm || !isLead) {
     return <div style={{ padding: 40, background: "#080808", minHeight: "100vh" }}><div style={{ height: 120, background: "rgba(255,255,255,0.04)", borderRadius: 10 }} /></div>;
@@ -149,7 +182,9 @@ export default function MyDeskPage() {
         <div role="tablist" aria-label="My Desk sections" style={{ display: "flex", gap: 4, flexWrap: "wrap", borderBottom: "1px solid #232323" }}>
           {TABS.map(({ id, label }) => {
             const on = tab === id;
-            const badge = id === "overview" ? waitingTotal : id === "tasks" ? (mine?.active ?? 0) : (overview?.projects.length ?? 0);
+            // amber badge = something needs you (Overview: things waiting; Schedule: meetings / visits to close out)
+            const badge = id === "overview" ? waitingTotal : id === "tasks" ? (mine?.active ?? 0) : id === "projects" ? (overview?.projects.length ?? 0) : id === "team" ? (overview?.people.total ?? 0) : schedule.needsAction.length;
+            const urgent = id === "overview" || id === "schedule";
             return (
               <button
                 key={id}
@@ -162,7 +197,7 @@ export default function MyDeskPage() {
               >
                 {label}
                 {badge > 0 && (
-                  <span className="staff-mono" style={{ fontSize: 11, padding: "1px 7px", borderRadius: 99, color: id === "overview" ? "#FFC38A" : "#CFCAC4", background: id === "overview" ? "rgba(255, 195, 138, 0.14)" : "rgba(255,255,255,0.08)" }}>{badge}</span>
+                  <span className="staff-mono" style={{ fontSize: 11, padding: "1px 7px", borderRadius: 99, color: urgent ? "#FFC38A" : "#CFCAC4", background: urgent ? "rgba(255, 195, 138, 0.14)" : "rgba(255,255,255,0.08)" }}>{badge}</span>
                 )}
               </button>
             );
@@ -295,6 +330,97 @@ export default function MyDeskPage() {
             ))}
           </section>
         )}
+
+        {/* ─── MY TEAM ─── */}
+        {tab === "team" && (
+          <section data-testid="mydesk-team" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {isLoading || !overview ? <div style={{ fontSize: 12, color: C.muted }}>Loading…</div> : overview.people.total === 0 ? (
+              <div data-testid="mydesk-team-empty" style={{ fontSize: 13, color: C.muted }}>No one else is on the projects you lead or belong to yet.</div>
+            ) : (
+              <>
+                <div data-testid="mydesk-team-summary" style={{ fontSize: 12.5, color: C.sub }}>
+                  {overview.people.total} {overview.people.total === 1 ? "person" : "people"} on your projects
+                  {overview.people.attendanceOn ? (overview.people.nonWorkingDay ? " · today is a non-working day" : ` · ${overview.people.present} present today`) : ""}
+                  <span style={{ color: C.muted }}> · task numbers cover your projects only</span>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 12 }}>
+                  {overview.people.rows.map((p) => (
+                    <Link key={p.userId} href={`/${firmSlug}/staff/${p.userId}`} data-testid="mydesk-person" style={{ textDecoration: "none", color: C.text, background: C.card, border: `1px solid ${p.overdue > 0 ? "rgba(255,154,143,0.35)" : C.border}`, borderRadius: 12, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
+                        <span style={{ fontSize: 14 }}>{p.name}{p.designation ? <span style={{ fontSize: 11, color: C.muted }}> · {p.designation}</span> : null}</span>
+                        {p.state && <span data-testid="mydesk-person-state" style={{ fontSize: 11, color: STATE_COLOR[p.state] ?? C.muted, whiteSpace: "nowrap" }}>● {p.label}</span>}
+                      </div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px", fontSize: 12, color: C.sub }}>
+                        <span data-testid="mydesk-person-open">{p.open} open</span>
+                        {p.overdue > 0 && <span style={{ color: C.warn }}>{p.overdue} overdue</span>}
+                        {p.blocked > 0 && <span style={{ color: C.warn }}>{p.blocked} blocked</span>}
+                        {p.inReview > 0 && <span style={{ color: C.amber }}>{p.inReview} in review</span>}
+                      </div>
+                      {p.projects.length > 0 && (
+                        <div style={{ fontSize: 11, color: C.muted }}>{p.projects.join(" · ")}{p.projectCount > p.projects.length ? ` · +${p.projectCount - p.projects.length} more` : ""}</div>
+                      )}
+                    </Link>
+                  ))}
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {/* ─── SCHEDULE ─── */}
+        {tab === "schedule" && (() => {
+          const eventRow = (e: (typeof schedule.upcoming)[number]) => (
+            <Link key={e.kind + e.id} href={`/${firmSlug}/projects/${encodeURIComponent(e.projectId)}?tab=${e.kind === "meeting" ? "meetings" : "site-visits"}`} data-testid="mydesk-event" style={{ textDecoration: "none", color: C.text, fontSize: 13, display: "block", padding: "6px 0" }}>
+              <span style={{ fontSize: 10.5, color: C.muted, marginRight: 6 }}>{e.kind === "meeting" ? "Meeting" : "Site visit"}</span>{e.title || "(untitled)"}
+              <div style={{ fontSize: 11, color: C.muted }}>{e.time}{e.projectName ? ` · ${e.projectName}` : ""}</div>
+            </Link>
+          );
+          const nothing = schedule.upcoming.length === 0 && schedule.needsAction.length === 0 && schedule.leave.length === 0 && schedule.holidays.length === 0;
+          const box = { background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: "6px 16px 10px" } as const;
+          return (
+            <section data-testid="mydesk-schedule" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              {!meetingsOn && !visitsOn && <div style={{ fontSize: 12, color: C.muted }}>Meetings and site visits are not enabled for this firm.</div>}
+              {schedule.needsAction.length > 0 && (
+                <div data-testid="mydesk-needs-action" style={{ ...box, borderColor: "rgba(217,161,91,0.4)" }}>
+                  <div className="staff-label-caps" style={{ color: C.amber, padding: "10px 0 2px" }}>Needs closing out · {schedule.needsAction.length}</div>
+                  <div style={{ fontSize: 11.5, color: C.muted, marginBottom: 4 }}>The time has passed but they are still scheduled: mark each as held or cancelled.</div>
+                  {schedule.needsAction.map((e) => (
+                    <div key={e.kind + e.id}>{eventRow(e)}<div style={{ fontSize: 11, color: C.amber, marginTop: -4, paddingBottom: 4 }}>{fmtDay(e.date)}</div></div>
+                  ))}
+                </div>
+              )}
+              {(meetingsOn || visitsOn) && (
+                <div data-testid="mydesk-upcoming" style={box}>
+                  <div className="staff-label-caps" style={{ color: C.muted, padding: "10px 0 2px" }}>Next {SCHEDULE_DAYS} days · meetings and site visits</div>
+                  {schedule.upcoming.length === 0 ? <div style={{ fontSize: 12.5, color: C.muted, padding: "8px 0" }}>None scheduled.</div> : groupByDate(schedule.upcoming).map((g) => (
+                    <div key={g.date} style={{ borderTop: `1px solid ${C.border}`, marginTop: 6, paddingTop: 6 }}>
+                      <div style={{ fontSize: 11.5, color: C.sub }}>{g.date === today ? "Today" : fmtDay(g.date)}</div>
+                      {g.items.map(eventRow)}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {leaveOn && (
+                <div data-testid="mydesk-team-leave" style={box}>
+                  <div className="staff-label-caps" style={{ color: C.muted, padding: "10px 0 6px" }}>Team leave · next {SCHEDULE_DAYS} days</div>
+                  {schedule.leave.length === 0 ? <div style={{ fontSize: 12.5, color: C.muted }}>No approved leave coming up.</div> : schedule.leave.map((l) => (
+                    <div key={l.id} data-testid="mydesk-leave-item" style={{ fontSize: 13, color: C.text, padding: "4px 0" }}>
+                      {l.userName}<span style={{ color: C.muted, fontSize: 12 }}> · {l.type} · {l.startDate === l.endDate ? fmtDay(l.startDate) : `${fmtDay(l.startDate)} – ${fmtDay(l.endDate)}`}</span>
+                      {l.now && <span style={{ color: C.amber, fontSize: 12 }}> · now</span>}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {schedule.holidays.length > 0 && (
+                <div data-testid="mydesk-holidays" style={box}>
+                  <div className="staff-label-caps" style={{ color: C.muted, padding: "10px 0 6px" }}>Holidays</div>
+                  {schedule.holidays.map((h) => <div key={h.date} style={{ fontSize: 13, color: C.sub, padding: "3px 0" }}>{fmtDay(h.date)} · {h.name}</div>)}
+                </div>
+              )}
+              {nothing && (meetingsOn || visitsOn || leaveOn) && <div data-testid="mydesk-schedule-empty" style={{ fontSize: 12.5, color: C.muted }}>Nothing else is scheduled in the next {SCHEDULE_DAYS} days.</div>}
+            </section>
+          );
+        })()}
       </div>
       {openTaskId && <TaskDrawer taskId={openTaskId} onClose={() => setOpenTaskId(null)} />}
     </div>

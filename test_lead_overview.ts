@@ -87,6 +87,10 @@ async function main() {
   };
   await corr(s1.id, addDays(TODAY, -3)); await corr(s3.id, addDays(TODAY, -3)); await corr(lead.id, addDays(TODAY, -3));
 
+  // today's attendance for the people rows: s1 checked in on time, s2 on approved leave today, s3 nothing
+  await prisma.attendanceSession.create({ data: { firmId: F.id, userId: s1.id, date: TODAY, checkInTime: new Date(`${TODAY}T04:00:00Z`), status: "checked_out", totalWorkMinutes: 60, lateStatus: "on_time", lateMinutes: 0 } as any });
+  await leave(s2.id, "approved", TODAY);
+
   const call = async (userId: string) => {
     const res = await overviewGet(new Request("http://x/api/v1/lead/overview", { headers: { "x-test-user-id": userId } }));
     return { status: res.status, body: (await res.json()) as any };
@@ -149,18 +153,41 @@ async function main() {
   // and the first lead must NOT see Staff Three (other team) anywhere in its leave list
   check(!r.body.attention.leave.items.some((i: any) => i.userName.startsWith("Staff Three")), "first lead: no leave item from the other team");
 
+  console.log("\n[3b] My Team: people on my live projects");
+  const pe = r.body.people;
+  const peopleIds = pe.rows.map((x: any) => x.userId).sort();
+  check(peopleIds.join() === [s1.id, s2.id].sort().join(), "people = active Staff on the live projects I lead / belong to; not me, not another team's staff, not the cancelled project's");
+  check(pe.total === 2 && pe.present === 1 && pe.attendanceOn === true, `people totals: 2 people, 1 present (got ${pe.total}/${pe.present})`);
+  const row1 = pe.rows.find((x: any) => x.userId === s1.id), row2 = pe.rows.find((x: any) => x.userId === s2.id);
+  check(row1.state === "present" && /^Present /.test(row1.label), `staff who checked in today is Present (${row1.label})`);
+  check(row2.state === "leave" && row2.label === "On leave", "staff on approved leave today is On leave");
+  const scopeIdsSql = `('${P1.id}','${PM.id}','${PC.id}')`;
+  for (const [who, row] of [[s1, row1], [s2, row2]] as const) {
+    const sqlP = (await q(`select count(*) filter (where t.status in ${OPEN})::int open,
+        count(*) filter (where t.status in ${OPEN} and ${dueLocal} < '${TODAY}'::date)::int overdue
+      from "Task" t where t."firmId" = '${F.id}' and t."assigneeId" = '${who.id}' and not t."isArchived" and t."projectId" in ${scopeIdsSql}`))[0];
+    check(row.open === sqlP.open && row.overdue === sqlP.overdue, `${who.name}: open / overdue equal SQL limited to my projects (${row.open}/${row.overdue} vs ${sqlP.open}/${sqlP.overdue})`);
+  }
+  const s2InPX = pe.rows.find((x: any) => x.userId === s2.id);
+  check(s2InPX.open === (await q(`select count(*)::int c from "Task" t where t."assigneeId" = '${s2.id}' and not t."isArchived" and t.status in ${OPEN} and t."projectId" in ${scopeIdsSql}`))[0].c, "tasks of a person in a project outside my scope are never counted");
+  check(row1.projects.length >= 1 && row1.projects.length <= 3 && row1.projectCount === 2, `shared projects listed (s1 shares ${row1.projectCount}: ${row1.projects.join(", ")})`);
+  check(pe.rows[0].overdue >= pe.rows[pe.rows.length - 1].overdue, "most loaded first (overdue, then open)");
+  const oPeople = o.body.people.rows.map((x: any) => x.name).sort();
+  check(!oPeople.includes("Lead B") && oPeople.includes("Lead A") && oPeople.includes("Staff One") && oPeople.includes("Staff Three (other team)"), `other lead's people: its own projects' members, never itself (${oPeople.join(", ")})`);
+
   console.log("\n[4] Feature flags off -> null, never a fake zero");
   await prisma.firm.update({ where: { id: F.id }, data: { enabledFeatures: ["DASHBOARD", "PROJECTS"] } });
   await new Promise((res) => setTimeout(res, 100));
   const off = await call(lead.id);
   check(off.status === 200, "still 200 with features off");
+  check(off.body.people.attendanceOn === false && off.body.people.rows.every((x: any) => x.state === null && x.label === null) && off.body.people.rows.length === 2, "ATTENDANCE off: people still listed with their task numbers, attendance state null");
   check(off.body.attention.corrections === null && off.body.attention.leave === null && off.body.attention.clientRevisions === null, "corrections / leave / client revisions are null when ATTENDANCE / STAFF / TASKS are off");
 
   console.log("\n[5] Tenant isolation");
   const F2 = await mkFirm();
   const lead2 = await mkUser(F2.id, "team_lead", "Lead Z");
   const z = await call(lead2.id);
-  check(z.status === 200 && z.body.projects.length === 0 && z.body.attention.taskReviews.count === 0 && z.body.attention.leave.count === 0 && z.body.mine.active === 0, "a lead in another firm sees nothing of this firm (empty, no fabricated numbers)");
+  check(z.status === 200 && z.body.projects.length === 0 && z.body.attention.taskReviews.count === 0 && z.body.attention.leave.count === 0 && z.body.mine.active === 0 && z.body.people.total === 0 && z.body.people.rows.length === 0, "a lead in another firm sees nothing of this firm (empty, no fabricated numbers)");
 }
 
 main().then(async () => { const f = summary("lead overview"); await prisma.$disconnect(); process.exit(f ? 1 : 0); }).catch(async (e) => { console.error(e); await prisma.$disconnect(); process.exit(1); });
