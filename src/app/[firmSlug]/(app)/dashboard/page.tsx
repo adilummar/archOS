@@ -11,7 +11,8 @@ import { useAuthStore } from "@/lib/store/auth.store";
 import { useDashboardSummary } from "@/hooks/useDashboard";
 import { AttendanceTimerTile } from "@/components/dashboard/AttendanceTimerTile";
 import { StaffHeroTimers } from "@/components/dashboard/StaffHeroTimers";
-import { StaleSessionBanner, StaffWorkQueue } from "@/components/dashboard/StaffMyDay";
+import { StaleSessionBanner } from "@/components/dashboard/StaffMyDay";
+import { MyTasksPanel } from "@/components/dashboard/MyTasksPanel";
 import { StaffCalendar } from "@/components/dashboard/StaffCalendar";
 
 /**
@@ -684,8 +685,8 @@ export default function DashboardPage() {
           {user.role === "staff" && <StaffCalendar firmSlug={params.firmSlug} className="col-span-1 md:col-span-2 lg:col-span-4" />}
         </section>
 
-        {/* Staff only: the assigned-work queue and client revisions (was on the Team Workspace page) */}
-        {user.role === "staff" && <StaffWorkQueue />}
+        {/* Staff only: one My Tasks panel (today, to do, in review, client revisions, done) */}
+        {user.role === "staff" && <MyTasksPanel firmSlug={params.firmSlug} />}
       </div>
     </div>
   );
