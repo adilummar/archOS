@@ -262,7 +262,11 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isArchiveModalOpen, setIsArchiveModalOpen] = useState(false);
   const [reviewFeedback, setReviewFeedback] = useState("");
-  const hasPendingChanges = pendingDate !== null || pendingPriority !== null || pendingAssigneeId !== null || titleEdit !== (task?.title || '') || descEdit !== (task?.description || '');
+  const [pendingTags, setPendingTags] = useState<string[] | null>(null);
+  const [tagInput, setTagInput] = useState("");
+  const savedTags = task?.tags ?? [];
+  const tagsChanged = pendingTags !== null && pendingTags.join("\u0000") !== savedTags.join("\u0000");
+  const hasPendingChanges = pendingDate !== null || pendingPriority !== null || pendingAssigneeId !== null || tagsChanged || titleEdit !== (task?.title || '') || descEdit !== (task?.description || '');
 
   // Closing (X, Esc, backdrop) with unsaved edits asks first — title/description/date/priority/assignee are only
   // saved by the Apply button, so a stray Esc or backdrop click would silently discard them.
@@ -407,10 +411,20 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
         assigneeId: finalAssigneeId,
         priority: pendingPriority || undefined,
       });
+      // The assignment endpoint only saves assignee / due date / priority; save any other edits (title, description,
+      // tags) too so "Save Changes" never silently drops them.
+      const extra: Partial<Task> = {};
+      if (titleEdit.trim() !== "" && titleEdit !== task.title) extra.title = titleEdit;
+      if (descEdit !== (task.description || "")) extra.description = descEdit;
+      if (tagsChanged && pendingTags) extra.tags = pendingTags;
+      if (Object.keys(extra).length > 0) {
+        await updateTaskMut.mutateAsync({ taskId: task.id, data: extra });
+      }
       toast("Task assigned successfully", "success");
       setPendingDate(null);
       setPendingPriority(null);
       setPendingAssigneeId(null);
+      setPendingTags(null);
       onClose();
     } catch (err: any) {
       toast(err.message || "Failed to assign task", "error");
@@ -491,6 +505,7 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
       patch.dueDate = pendingDate;
     }
     if (pendingPriority !== null) patch.priority = pendingPriority;
+    if (tagsChanged) patch.tags = pendingTags;
     if (Object.keys(patch).length === 0 && pendingAssigneeId === null) return;
     setIsSaving(true);
     try {
@@ -505,6 +520,7 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
       setPendingDate(null);
       setPendingPriority(null);
       setPendingAssigneeId(null);
+      setPendingTags(null);
       toast("Changes saved", "success");
     } catch (err: any) {
       toast(err.message || "Failed to save changes", "error");
@@ -538,6 +554,23 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
     const newSubtasks = (task.subtasks ?? []).filter((s) => s.id !== subtaskId);
     updateTaskMut.mutateAsync({ taskId: task.id, data: { subtasks: newSubtasks } });
   };
+
+  // Tags: edited locally, saved with the rest of the pending changes (Apply Changes / Save Changes).
+  const MAX_TAGS = 10;
+  const MAX_TAG_LENGTH = 24;
+  const tagList = pendingTags ?? savedTags;
+  const commitTag = (raw: string) => {
+    const t = raw.trim().replace(/^#+/, "").slice(0, MAX_TAG_LENGTH).trim();
+    setTagInput("");
+    if (!t) return;
+    if (tagList.length >= MAX_TAGS) {
+      toast(`A task can have at most ${MAX_TAGS} tags`, "error");
+      return;
+    }
+    if (tagList.some((x) => x.toLowerCase() === t.toLowerCase())) return;
+    setPendingTags([...tagList, t]);
+  };
+  const removeTag = (tag: string) => setPendingTags(tagList.filter((x) => x !== tag));
 
   const handleReassign = (assigneeId: string) => {
     // Store as pending — saved when Apply Changes is clicked
@@ -874,6 +907,26 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
           </div>
         )}
 
+        {/* Provenance (read-only): who last assigned the task and when it was created */}
+        {(task.assignerId || task.createdAt) && (
+          <div style={{ display: "flex", gap: 16, marginTop: task.startDate ? -8 : 0, fontSize: 12 }}>
+            {task.assignerId && (
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)" }}>Assigned by</span>
+                <span style={{ color: "var(--color-text-primary)" }}>
+                  {users.find((u) => u.id === task.assignerId)?.name ?? (task.assignerId === authUser?.id ? "You" : "Former team member")}
+                </span>
+              </div>
+            )}
+            {task.createdAt && !Number.isNaN(new Date(task.createdAt).getTime()) && (
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)" }}>Created</span>
+                <span style={{ color: "var(--color-text-primary)" }}>{format(new Date(task.createdAt), "dd MMM yyyy")}</span>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Meta Row — Assignee + Due Date + Priority */}
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {/* Assignee with Reassign */}
@@ -1017,6 +1070,58 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
             }}
           />
         </div>
+
+        {/* Tags */}
+        {(!readonly || tagList.length > 0) && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            <label
+              htmlFor="task-drawer-tag-input"
+              style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)" }}
+            >
+              Tags
+            </label>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+              {tagList.map((tag) => (
+                <span
+                  key={tag}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 8px", borderRadius: 999, fontSize: 12, color: "var(--color-text-secondary, #CFCAC4)", background: "rgba(255,255,255,0.06)", border: "1px solid var(--color-border)" }}
+                >
+                  {tag}
+                  {!readonly && (
+                    <button
+                      type="button"
+                      aria-label={`Remove tag ${tag}`}
+                      onClick={() => removeTag(tag)}
+                      style={{ display: "flex", alignItems: "center", padding: 0, background: "transparent", border: "none", color: "var(--color-text-muted)", cursor: "pointer" }}
+                    >
+                      <X size={12} strokeWidth={2} />
+                    </button>
+                  )}
+                </span>
+              ))}
+              {!readonly && (
+                <input
+                  id="task-drawer-tag-input"
+                  type="text"
+                  value={tagInput}
+                  maxLength={MAX_TAG_LENGTH}
+                  placeholder={tagList.length === 0 ? "Add a tag, press Enter" : "Add tag"}
+                  onChange={(e) => setTagInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === ",") {
+                      e.preventDefault();
+                      commitTag(tagInput);
+                    } else if (e.key === "Backspace" && tagInput === "" && tagList.length > 0) {
+                      removeTag(tagList[tagList.length - 1]);
+                    }
+                  }}
+                  onBlur={() => { if (tagInput.trim()) commitTag(tagInput); }}
+                  style={{ flex: 1, minWidth: 110, background: "transparent", border: "none", outline: "none", fontSize: 13, color: "var(--color-text-primary)", padding: "4px 2px" }}
+                />
+              )}
+            </div>
+          </div>
+        )}
 
         <div style={{ borderTop: "1px solid var(--color-border)" }} />
 
