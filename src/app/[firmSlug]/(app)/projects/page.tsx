@@ -99,8 +99,9 @@ export default function ProjectsPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [sortOption, setSortOption] = useState<SortOption>("new_to_old");
-  // Time filter (Admin): which date of the project to look at, and the period. "all" = no time filtering.
-  const canTimeFilter = user?.role === "admin";
+  // Time filter (Admin and Team Lead; a Team Lead only filters the projects they already see): which date of the project to look at,
+  // and the period. "all" = no time filtering. Staff do not get it.
+  const canTimeFilter = user?.role === "admin" || user?.role === "team_lead";
   const [timePeriod, setTimePeriod] = useState<ProjectTimePeriod>("all");
   const [timeField, setTimeField] = useState<ProjectTimeField>("created");
   const [customFrom, setCustomFrom] = useState("");
