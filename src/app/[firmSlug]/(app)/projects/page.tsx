@@ -869,7 +869,7 @@ export default function ProjectsPage() {
 
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "auto", paddingTop: "12px", borderTop: "1px solid rgba(255, 255, 255, 0.08)" }}>
                     {assignedStaff.length > 0 ? (
-                      <AvatarGroup items={assignedStaff} max={3} />
+                      <AvatarGroup items={assignedStaff} max={4} />
                     ) : (
                       <span style={{ fontSize: 11, color: "#6E6A65", fontStyle: "italic" }}>
                         No team assigned
@@ -975,7 +975,7 @@ export default function ProjectsPage() {
                       <td style={{ padding: "14px 16px" }}>
                         <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                           {assignedStaff.length > 0 ? (
-                            <AvatarGroup items={assignedStaff} max={3} />
+                            <AvatarGroup items={assignedStaff} max={4} />
                           ) : (
                             <span style={{ fontSize: 11, color: "#6E6A65", fontStyle: "italic" }}>
                               No team

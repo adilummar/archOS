@@ -158,7 +158,7 @@ export function AvatarGroup({ names, colors = [], items, size = "sm", max = 4 }:
       ))}
       {overflow > 0 && (
         <span
-          title={`${overflow} more`}
+          title={`${overflow} more: ${memberList.slice(max).map((m) => m.name).join(", ")}`}
           aria-label={`${overflow} more team members`}
           style={{
             display: "inline-flex",
