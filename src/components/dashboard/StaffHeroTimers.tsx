@@ -42,7 +42,7 @@ function useSinceFetch(active: boolean, anchor: number): number {
 }
 
 const baseCard: React.CSSProperties = {
-  flex: "1 1 260px",
+  flex: "1 1 100%",
   minWidth: 0,
   background: "rgba(0, 0, 0, 0.22)",
   border: "1px solid rgba(255, 255, 255, 0.12)",
@@ -104,10 +104,16 @@ export function StaffHeroTimers({ firmSlug: _firmSlug }: { firmSlug: string }) {
   // A task is never started during a break or after checkout (ending a break must not resume work; start is explicit afterwards).
   const startBlocked = status === "on_break" || status === "checked_out";
 
+  // One card, one column: the workday on top, the task below a divider. Before check-in there is no task section (Check In
+  // already asks which task you start with), and after checkout there is nothing left to start.
+  const showTaskSection = status !== "not_checked_in" && (status !== "checked_out" || !!active);
+  const taskTimerStyle: React.CSSProperties = { ...timerStyle, fontSize: 22 };
+
   return (
-    <section aria-label="Workday and task timers" style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 4, maxWidth: 820 }}>
-      {/* Workday timer */}
+    <section aria-label="Workday and task timers" style={{ display: "flex", marginTop: 4 }}>
       <div style={card}>
+      {/* Workday timer */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
           <span style={label}>Workday</span>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 500, color: STATUS_COLOR[status] }}>
@@ -163,7 +169,8 @@ export function StaffHeroTimers({ firmSlug: _firmSlug }: { firmSlug: string }) {
       </div>
 
       {/* Active task timer (TaskWorkSession, independent of the workday timer). */}
-      <div style={card}>
+      {showTaskSection && (
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, borderTop: "1px solid rgba(255,255,255,0.12)", paddingTop: 12, marginTop: 2 }}>
         <span style={label}>Active task</span>
         {active && active.isStale ? (
           <>
@@ -173,11 +180,15 @@ export function StaffHeroTimers({ firmSlug: _firmSlug }: { firmSlug: string }) {
           </>
         ) : active ? (
           <>
-            <div style={timerStyle}>{fmt(active.elapsedSeconds + taskDrift)}</div>
-            <div style={{ fontSize: 13, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={active.taskTitle}>
-              {active.isClientRevision ? "Client revision · " : ""}{active.taskTitle}
+            <div style={{ display: "flex", alignItems: "baseline", gap: 12, minWidth: 0 }}>
+              <div style={taskTimerStyle}>{fmt(active.elapsedSeconds + taskDrift)}</div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={active.taskTitle}>
+                  {active.isClientRevision ? "Client revision · " : ""}{active.taskTitle}
+                </div>
+                <div style={{ fontSize: 12, color: "rgba(255,255,255,0.75)" }}>{active.projectName}</div>
+              </div>
             </div>
-            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.75)" }}>{active.projectName}</div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {active.isClientRevision && active.clientRevisionId ? (
                 <button type="button" style={btn(true)} disabled={m.isPausingRevision} onClick={() => m.pauseRevision(active.clientRevisionId!)}><Pause size={15} /> Pause Revision</button>
@@ -208,7 +219,6 @@ export function StaffHeroTimers({ firmSlug: _firmSlug }: { firmSlug: string }) {
           </>
         ) : (
           <>
-            <div style={{ ...timerStyle, color: "rgba(255,255,255,0.55)" }}>No active task</div>
             {eligible.length > 0 ? (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 <select
@@ -226,10 +236,12 @@ export function StaffHeroTimers({ firmSlug: _firmSlug }: { firmSlug: string }) {
                 <button type="button" style={{ ...btn(true), opacity: pick && !startBlocked ? 1 : 0.5 }} disabled={!pick || startBlocked || m.isStartingTask} onClick={() => { if (pick) { m.startTask(pick); setPick(""); } }}><Play size={15} /> Start Task</button>
               </div>
             ) : (
-              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.75)" }}>No eligible task is assigned to you right now.</div>
+              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.75)" }}>No task running. No eligible task is assigned to you right now.</div>
             )}
           </>
         )}
+      </div>
+      )}
       </div>
     </section>
   );

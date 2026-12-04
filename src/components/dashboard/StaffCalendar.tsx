@@ -107,7 +107,7 @@ export function StaffCalendar({ firmSlug, className }: { firmSlug: string; class
   };
 
   return (
-    <article className={`t ${className ?? ""}`} data-testid="staff-calendar" style={{ padding: "18px 20px", display: "flex", flexDirection: "column", gap: 14 }}>
+    <article className={`t ${className ?? ""}`} data-testid="staff-calendar" style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
         <div>
           <div style={{ fontSize: 15, color: "#F3F1EE" }}>Calendar</div>
@@ -124,26 +124,26 @@ export function StaffCalendar({ firmSlug, className }: { firmSlug: string; class
         </div>
       </div>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "flex-start" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-start" }}>
         <div style={{ flex: "3 1 520px", minWidth: 0 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 4, marginBottom: 4 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 3, marginBottom: 3 }}>
             {DOW.map((d) => <div key={d} className="s" style={{ textAlign: "center", fontSize: 11 }}>{d}</div>)}
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
             {rows.map((week) => (
-              <div key={week[0]} style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 4 }}>
+              <div key={week[0]} style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 3 }}>
                 {week.map((d) => {
                   const list = items.get(d) ?? [];
                   const isToday = d === today, isSel = d === selected, outside = view === "month" && d.slice(0, 7) !== monthOf;
-                  const max = view === "week" ? 8 : 3;
+                  const max = view === "week" ? 6 : 2;
                   return (
                     <div
                       key={d} role="button" tabIndex={0} data-testid={`cal-day-${d}`} aria-label={`${longDay(d)}, ${list.length} item${list.length === 1 ? "" : "s"}`} aria-pressed={isSel}
                       onClick={() => setSelected(d)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelected(d); } }}
-                      style={{ minHeight: view === "week" ? 150 : 84, padding: "6px 7px", borderRadius: 8, cursor: "pointer", overflow: "hidden", opacity: outside ? 0.45 : 1,
+                      style={{ minHeight: view === "week" ? 112 : 54, padding: "4px 6px", borderRadius: 6, cursor: "pointer", overflow: "hidden", opacity: outside ? 0.45 : 1,
                         background: isSel ? "rgba(111,220,149,0.08)" : "rgba(255,255,255,0.03)", border: "1px solid " + (isSel ? "#2F6B4F" : isToday ? "#4f9a72" : "rgba(255,255,255,0.06)") }}
                     >
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 3 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 1 }}>
                         <span style={{ fontSize: 12, fontWeight: isToday ? 700 : 500, color: isToday ? "#9FE8B5" : "#CFCAC4" }}>{dayNum(d)}</span>
                         {list.length > 0 && <span style={{ fontSize: 10, color: "#8C877D" }}>{list.length}</span>}
                       </div>
@@ -160,7 +160,7 @@ export function StaffCalendar({ firmSlug, className }: { firmSlug: string; class
               </div>
             ))}
           </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 10 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
             {legend.map((k) => (
               <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, color: "#8C877D" }}>
                 <span style={{ width: 7, height: 7, borderRadius: "50%", background: KIND_COLOR[k] }} />{KIND_LABEL[k]}
@@ -170,7 +170,7 @@ export function StaffCalendar({ firmSlug, className }: { firmSlug: string; class
           </div>
         </div>
 
-        <div style={{ flex: "1 1 240px", minWidth: 0, borderLeft: "1px solid rgba(255,255,255,0.08)", paddingLeft: 14 }} data-testid="staff-calendar-agenda">
+        <div style={{ flex: "1 1 200px", minWidth: 0, borderLeft: "1px solid rgba(255,255,255,0.08)", paddingLeft: 12 }} data-testid="staff-calendar-agenda">
           <div style={{ fontSize: 13, color: "#F3F1EE" }}>{longDay(selected)}{selected === today ? " · today" : ""}</div>
           <div className="s" style={{ marginTop: 2, marginBottom: 6 }}>{dayItems.length === 0 ? "Nothing on this day" : `${dayItems.length} item${dayItems.length === 1 ? "" : "s"}`}</div>
           <div style={{ display: "flex", flexDirection: "column" }}>{dayItems.map((it) => itemEl(it, true))}</div>
