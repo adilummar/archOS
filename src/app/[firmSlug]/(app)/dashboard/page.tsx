@@ -297,7 +297,8 @@ export default function DashboardPage() {
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    router.push(`/${params.firmSlug}/tasks?filter=review`);
+                    // Approvals section is Admin / Team Lead only; Staff land on their plain task list.
+                    router.push(`/${params.firmSlug}/tasks${user.role === "staff" ? "" : "?section=approvals"}`);
                   }}
                   className="ch hover:bg-white/20 transition-colors"
                   style={{
@@ -431,7 +432,7 @@ export default function DashboardPage() {
           ) : (
             <article
               className="t cursor-pointer col-span-1 flex flex-col justify-between"
-              onClick={() => router.push(`/${params.firmSlug}/tasks?filter=review`)}
+              onClick={() => router.push(`/${params.firmSlug}/tasks?section=approvals`)}
               style={{ padding: "18px 20px", minHeight: 236 }}
             >
               <div>
