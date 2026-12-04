@@ -6,8 +6,9 @@
  * Accounts see counts only. A record that is still scheduled but whose time has passed is flagged overdue.
  */
 import { isHttpUrl } from "@/lib/safe-link";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { format, parseISO } from "date-fns";
 import { CalendarDays, ChevronDown, ChevronUp, Clock, Link2, MapPin, Pencil, Plus, RefreshCw, Search, Trash2, Users } from "lucide-react";
 import { useAuthStore } from "@/lib/store/auth.store";
@@ -63,6 +64,24 @@ export function EventPanel({ kind, projectId, firmSlug, renderExtra }: { kind: E
   };
   const thisProject = projectId ? projects.find((p) => p.id === projectId) : undefined;
   const canCreate = canWriteRole && (projectId ? !!thisProject && thisProject.status !== "cancelled" : writableProjects.length > 0);
+
+  // Deep link from the dashboard Quick Actions "+" menu: /meetings?new=1 or /site-reports?new=1 opens the Schedule dialog on the firm-wide page.
+  // Only for roles that may create (canCreate waits for the projects to load) and never on a project tab. The param is then stripped so a
+  // refresh does not reopen the dialog. State is adjusted during render (no setState in an effect); only the URL cleanup is an effect.
+  const searchParams = useSearchParams();
+  const pathname = usePathname();
+  const router = useRouter();
+  const wantsNew = !projectId && searchParams?.get("new") === "1";
+  const [newHandled, setNewHandled] = useState(false);
+  if (wantsNew && canCreate && !newHandled) {
+    setNewHandled(true);
+    setDialog({ type: "schedule" });
+  } else if (!wantsNew && newHandled) {
+    setNewHandled(false);
+  }
+  useEffect(() => {
+    if (newHandled && wantsNew) router.replace(pathname, { scroll: false });
+  }, [newHandled, wantsNew, pathname, router]);
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
