@@ -531,23 +531,26 @@ export default function AttendancePage() {
               </p>
             </div>
 
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <button
-                type="button"
-                onClick={() => setShowCreateLeaveModal(true)}
-                className="b"
-                style={{
-                  gap: 8,
-                  background: "#2F7556",
-                  color: "#FFFFFF",
-                  fontWeight: 600,
-                  minHeight: 44,
-                  padding: "0 20px",
-                }}
-              >
-                <Plus size={16} /> Request Leave
-              </button>
-            </div>
+            {/* Admin does not request leave (they decide it: firm-wide approval authority), so no Request Leave button for them. */}
+            {!isAdmin && (
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateLeaveModal(true)}
+                  className="b"
+                  style={{
+                    gap: 8,
+                    background: "#2F7556",
+                    color: "#FFFFFF",
+                    fontWeight: 600,
+                    minHeight: 44,
+                    padding: "0 20px",
+                  }}
+                >
+                  <Plus size={16} /> Request Leave
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Tab Navigation */}

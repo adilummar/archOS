@@ -1594,7 +1594,8 @@ export default function StaffDetailPage() {
 
             {/* Right Column: Request Leave and Leave History */}
             <div className="staff-grid" style={{ gap: 20, alignContent: "start" }}>
-              {/* Request Leave Card */}
+              {/* Request Leave Card (not for Admin: they decide leave, they do not request it) */}
+              {!isAdmin && (
               <div className="staff-card" style={{ padding: "22px 24px" }}>
                 <div className="staff-label-caps" style={{ marginBottom: 12, color: "#8C877D" }}>Request leave</div>
                 <form onSubmit={handleLeaveSubmit}>
@@ -1693,6 +1694,7 @@ export default function StaffDetailPage() {
                   </div>
                 </form>
               </div>
+              )}
 
               {/* Leave History Card */}
               <div className="staff-card" style={{ padding: "22px 24px" }}>
