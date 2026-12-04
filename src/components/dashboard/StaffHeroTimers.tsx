@@ -205,7 +205,6 @@ export function StaffHeroTimers({ firmSlug: _firmSlug }: { firmSlug: string }) {
             )}
             {eligible.length > 0 && !startBlocked && (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                <span style={{ ...label, flex: "1 1 100%" }}>Switch task</span>
                 <select
                   aria-label="Switch to another task" value={switchTo} onChange={(e) => setSwitchTo(e.target.value)}
                   style={{ flex: "1 1 160px", minWidth: 0, minHeight: 40, borderRadius: 8, padding: "0 10px", background: "rgba(0,0,0,0.35)", color: "#FFFFFF", border: "1px solid rgba(255,255,255,0.25)" }}
