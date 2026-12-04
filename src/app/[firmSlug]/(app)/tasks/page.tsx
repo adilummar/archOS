@@ -117,7 +117,18 @@ export default function TasksPage() {
   // Typing stays responsive: the (large) list re-filters at low priority behind the input (perf audit F-09).
   const deferredSearch = useDeferredValue(search);
 
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  // Deep link: /tasks?task=<id> opens that task's drawer. The id is read once on load; later opens/closes only mirror the
+  // selection into the URL (history.replaceState, which Next keeps in sync with useSearchParams) so the address bar is
+  // always a shareable link to what is open. Nothing here runs from an effect.
+  const [selectedTaskId, setSelectedTaskIdState] = useState<string | null>(() => searchParams?.get("task") || null);
+  const setSelectedTaskId = (id: string | null) => {
+    setSelectedTaskIdState(id);
+    const p = new URLSearchParams(window.location.search);
+    if (id) p.set("task", id);
+    else p.delete("task");
+    const qs = p.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
+  };
   const [taskToCancel, setTaskToCancel] = useState<Task | null>(null);
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
   const [taskToArchive, setTaskToArchive] = useState<Task | null>(null);

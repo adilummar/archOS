@@ -15,6 +15,8 @@ interface DrawerProps {
   title?: string;
   /** Accessible name for the dialog when no visible `title` is given. */
   ariaLabel?: string;
+  /** Pinned region under the top bar that does not scroll with the body (e.g. title + tabs). */
+  header?: React.ReactNode;
   /** Width in px. Defaults to 440. */
   width?: number;
   children: React.ReactNode;
@@ -24,7 +26,7 @@ interface DrawerProps {
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function Drawer({ open, onClose, title, ariaLabel, width = 440, children, footer }: DrawerProps) {
+export function Drawer({ open, onClose, title, ariaLabel, header, width = 440, children, footer }: DrawerProps) {
   const shouldReduceMotion = useReducedMotion();
   const panelRef = useRef<HTMLElement | null>(null);
 
@@ -219,6 +221,12 @@ export function Drawer({ open, onClose, title, ariaLabel, width = 440, children,
                 >
                   <X size={16} strokeWidth={2} />
                 </button>
+              </div>
+            )}
+
+            {header && (
+              <div style={{ flexShrink: 0, padding: "14px 20px 0", borderBottom: "1px solid #2B2B2B", background: "#161616" }}>
+                {header}
               </div>
             )}
 

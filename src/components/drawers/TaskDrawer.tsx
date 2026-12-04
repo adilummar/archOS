@@ -18,7 +18,7 @@ import { useStaff } from "@/hooks/useStaff";
 import { useProjectStore } from "../../lib/store/project.store";
 import { toast } from "../../lib/store/toast.store";
 import { useRequestStore } from "../../lib/store/request.store";
-import { format } from "date-fns";
+import { format, differenceInCalendarDays, parseISO } from "date-fns";
 import { useHolidays } from "@/hooks/useHolidays";
 import { isWorkingDay, getNextWorkingDay } from "@/lib/working-days";
 import { CancelTaskDialog } from "@/components/tasks/CancelTaskDialog";
@@ -27,7 +27,7 @@ import { ArchiveTaskDialog } from "@/components/tasks/ArchiveTaskDialog";
 import type { Task } from "@/lib/store/types";
 import {
   Plus, X, Calendar, User as UserIcon, Tag, Check,
-  AlertTriangle, ChevronDown, UserCheck, Trash2, Ban, Archive,
+  AlertTriangle, ChevronDown, UserCheck, Trash2, Ban, Archive, Link2,
 } from "lucide-react";
 
 interface TaskDrawerProps {
@@ -266,6 +266,7 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
 
   // Closing (X, Esc, backdrop) with unsaved edits asks first — title/description/date/priority/assignee are only
   // saved by the Apply button, so a stray Esc or backdrop click would silently discard them.
+  const [tab, setTab] = useState<"details" | "activity">("details");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const showDiscardConfirm = confirmDiscard && hasPendingChanges && !readonly;
   const requestClose = () => {
@@ -554,12 +555,175 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
 
   const hasPendingCR = !!task.pendingChangeRequestId;
 
+  // Overdue marker: saved due date is before today and the task is still open (shown next to the status, never colour alone).
+  const daysOverdue =
+    task.dueDate && !["done", "approved", "completed", "cancelled", "archived"].includes(task.status)
+      ? differenceInCalendarDays(new Date(), parseISO(task.dueDate.slice(0, 10)))
+      : 0;
+
+  const primaryBtnStyle: React.CSSProperties = {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    padding: "8px 18px",
+    background: "var(--color-accent)",
+    color: "#fff",
+    border: "none",
+    borderRadius: "var(--radius-sm)",
+    fontSize: "13px",
+    fontWeight: 600,
+    cursor: isSaving ? "not-allowed" : "pointer",
+    opacity: isSaving ? 0.7 : 1,
+    transition: "opacity 0.2s",
+  };
+
+  // Save bar — pinned in the drawer footer so it stays reachable on both tabs. Active tasks can be assigned with no
+  // due date and no other edits; a task that already has an assignee needs no confirmation, so the button appears only
+  // for an unassigned task or when there are edits to save.
+  const showApplyBar = !readonly && (hasPendingChanges || (isAdminOrLead && ["active", "todo"].includes(task.status) && !task.assigneeId));
+  const applyBar = showApplyBar ? (
+    <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12 }}>
+      {hasPendingChanges && (
+        <span style={{ marginRight: "auto", fontSize: 12, color: "var(--color-text-muted)" }}>Unsaved changes</span>
+      )}
+      {["active", "todo"].includes(task.status) ? (
+        <button type="button" onClick={handleAssignActiveTask} disabled={isSaving} style={primaryBtnStyle}>
+          {isSaving ? "Assigning..." : (pendingAssigneeId ?? task.assigneeId) ? "Save Changes" : "Assign Task"}
+        </button>
+      ) : (
+        <button type="button" onClick={handleApply} disabled={isSaving || !detailReady} style={primaryBtnStyle}>
+          {isSaving ? "Saving..." : "Apply Changes"}
+        </button>
+      )}
+    </div>
+  ) : undefined;
+
+  const activityCount = history?.events.length ?? 0;
+  const tabButton = (key: "details" | "activity", label: string, extra?: React.ReactNode) => {
+    const selected = tab === key;
+    return (
+      <button
+        type="button"
+        role="tab"
+        id={`task-drawer-tab-${key}`}
+        aria-selected={selected}
+        aria-controls="task-drawer-tabpanel"
+        tabIndex={selected ? 0 : -1}
+        onClick={() => setTab(key)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+            e.preventDefault();
+            const next = key === "details" ? "activity" : "details";
+            setTab(next);
+            document.getElementById(`task-drawer-tab-${next}`)?.focus();
+          }
+        }}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          padding: "10px 4px",
+          marginRight: 20,
+          background: "transparent",
+          border: "none",
+          borderBottom: selected ? "2px solid var(--color-accent)" : "2px solid transparent",
+          color: selected ? "var(--color-text-primary)" : "var(--color-text-muted)",
+          fontSize: 13,
+          fontWeight: selected ? 600 : 500,
+          cursor: "pointer",
+          marginBottom: -1,
+        }}
+      >
+        {label}
+        {extra}
+      </button>
+    );
+  };
+
+  // Pinned header: where the task lives, its title, status/overdue, and the tab switch — always visible while scrolling.
+  const taskHeader = (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px", color: "var(--color-text-muted)", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.08em" }}>
+        <span>{project?.name || "Unknown Project"}</span>
+        <span>&gt;</span>
+        <span>{stage?.name || "Unknown Stage"}</span>
+        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
+          <button
+            type="button"
+            aria-label="Copy link to this task"
+            title="Copy link to this task"
+            onClick={() => {
+              const firmSeg = window.location.pathname.split("/").filter(Boolean)[0] ?? "";
+              const url = `${window.location.origin}/${firmSeg}/tasks?task=${task.id}`;
+              navigator.clipboard?.writeText(url).then(
+                () => toast("Task link copied", "success"),
+                () => toast("Could not copy the link", "error"),
+              );
+            }}
+            style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 24, height: 24, background: "transparent", border: "1px solid var(--color-border)", borderRadius: "var(--radius-sm)", color: "var(--color-text-muted)", cursor: "pointer" }}
+          >
+            <Link2 size={13} strokeWidth={1.75} />
+          </button>
+          <StatusBadge status={normalizePriority(task.priority)} size="sm" />
+        </div>
+      </div>
+      <input
+        id="task-drawer-title"
+        type="text"
+        aria-label="Task title"
+        value={titleEdit}
+        onChange={(e) => setTitleEdit(e.target.value)}
+        disabled={readonly}
+        style={{
+          fontSize: "20px",
+          fontWeight: 600,
+          width: "100%",
+          border: "1px solid transparent",
+          background: "transparent",
+          color: "var(--color-text-primary)",
+          padding: "4px 8px",
+          marginLeft: "-8px",
+          borderRadius: "var(--radius-sm)",
+          fontFamily: "var(--font-display)",
+          transition: "all 0.2s"
+        }}
+        onFocus={(e) => { e.currentTarget.style.background = "var(--color-bg-input)"; e.currentTarget.style.border = "1px solid var(--color-border)"; }}
+        onBlur={(e) => {
+          e.currentTarget.style.background = "transparent";
+          e.currentTarget.style.border = "1px solid transparent";
+          handleTitleBlur();
+        }}
+      />
+      <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "6px 0 10px", flexWrap: "wrap" }}>
+        <StatusBadge status={task.status as any} size="sm" />
+        {daysOverdue > 0 && (
+          <span
+            title={`Due ${format(parseISO(task.dueDate!.slice(0, 10)), "dd MMM yyyy")}`}
+            style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 8px", borderRadius: 999, fontSize: 11, fontWeight: 600, color: "#FF9A8F", background: "rgba(255, 107, 94, 0.14)", border: "1px solid rgba(255, 107, 94, 0.35)" }}
+          >
+            <AlertTriangle size={11} strokeWidth={2} aria-hidden="true" />
+            Overdue · {daysOverdue} {daysOverdue === 1 ? "day" : "days"}
+          </span>
+        )}
+      </div>
+      <div role="tablist" aria-label="Task sections" style={{ display: "flex" }}>
+        {tabButton("details", "Details", hasPendingChanges ? (
+          <span aria-label="has unsaved changes" title="Unsaved changes" style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--color-accent)" }} />
+        ) : undefined)}
+        {tabButton("activity", "Activity", activityCount > 0 ? (
+          <span style={{ fontSize: 11, color: "var(--color-text-muted)" }}>{activityCount}</span>
+        ) : undefined)}
+      </div>
+    </div>
+  );
+
   return (
     <Drawer
       open={!!taskId}
       onClose={requestClose}
       width={480}
       ariaLabel={task.title ? `Task: ${task.title}` : "Task details"}
+      header={taskHeader}
       footer={showDiscardConfirm ? (
         <div
           role="alertdialog"
@@ -585,48 +749,17 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
             Discard
           </button>
         </div>
-      ) : undefined}
+      ) : applyBar}
     >
-      <div style={{ display: "flex", flexDirection: "column", gap: "24px", margin: "-4px" }}>
+      <div
+        role="tabpanel"
+        id="task-drawer-tabpanel"
+        aria-labelledby={`task-drawer-tab-${tab}`}
+        style={{ display: "flex", flexDirection: "column", gap: "24px", margin: "-4px" }}
+      >
 
-        {/* Header section */}
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "12px", color: "var(--color-text-muted)", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.08em" }}>
-            <span>{project?.name || "Unknown Project"}</span>
-            <span>&gt;</span>
-            <span>{stage?.name || "Unknown Stage"}</span>
-            <div style={{ marginLeft: "auto" }}>
-              <StatusBadge status={normalizePriority(task.priority)} size="sm" />
-            </div>
-          </div>
-          <input
-            id="task-drawer-title"
-            type="text"
-            aria-label="Task title"
-            value={titleEdit}
-            onChange={(e) => setTitleEdit(e.target.value)}
-            disabled={readonly}
-            style={{
-              fontSize: "20px",
-              fontWeight: 600,
-              width: "100%",
-              border: "1px solid transparent",
-              background: "transparent",
-              color: "var(--color-text-primary)",
-              padding: "4px 8px",
-              marginLeft: "-8px",
-              borderRadius: "var(--radius-sm)",
-              fontFamily: "var(--font-display)",
-              transition: "all 0.2s"
-            }}
-            onFocus={(e) => { e.currentTarget.style.background = "var(--color-bg-input)"; e.currentTarget.style.border = "1px solid var(--color-border)"; }}
-            onBlur={(e) => {
-              e.currentTarget.style.background = "transparent";
-              e.currentTarget.style.border = "1px solid transparent";
-              handleTitleBlur();
-            }}
-          />
-        </div>
+        {/* ── Details tab ── */}
+        {tab === "details" && (<>
 
         {/* At Risk Banner */}
         {Boolean((task as any)?.isAtRisk) && (
@@ -704,19 +837,6 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
             </div>
           </div>
         )}
-
-        {/* Divider */}
-        <div style={{ borderTop: "1px solid var(--color-border)" }} />
-
-        {/* Status Row */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)" }}>
-            Status
-          </span>
-          <div style={{ padding: "6px 12px", background: "var(--color-bg-input)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-sm)" }}>
-            <StatusBadge status={task.status as any} size="sm" />
-          </div>
-        </div>
 
         {task.status === "cancelled" && (
           <div
@@ -863,60 +983,6 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
             </div>
           </div>
         </div>
-
-        {/* Apply Changes Button — active tasks can be assigned with no due date and no other edits */}
-        {/* Assignment is automatic when the project has a single team member: a task that already has an assignee needs
-            no confirmation, so the button appears only for an unassigned task or when there are edits to save. */}
-        {!readonly && (hasPendingChanges || (isAdminOrLead && ["active", "todo"].includes(task.status) && !task.assigneeId)) && (
-          <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12 }}>
-            {["active", "todo"].includes(task.status) ? (
-              <button
-                type="button"
-                onClick={handleAssignActiveTask}
-                disabled={isSaving}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  padding: "8px 18px",
-                  background: "var(--color-accent)",
-                  color: "#fff",
-                  border: "none",
-                  borderRadius: "var(--radius-sm)",
-                  fontSize: "13px",
-                  fontWeight: 600,
-                  cursor: isSaving ? "not-allowed" : "pointer",
-                  opacity: isSaving ? 0.7 : 1,
-                  transition: "opacity 0.2s",
-                }}
-              >
-                {isSaving ? "Assigning..." : (pendingAssigneeId ?? task.assigneeId) ? "Save Changes" : "Assign Task"}
-              </button>
-            ) : (
-              <button
-                onClick={handleApply}
-                disabled={isSaving || !detailReady}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  padding: "8px 18px",
-                  background: "var(--color-accent)",
-                  color: "#fff",
-                  border: "none",
-                  borderRadius: "var(--radius-sm)",
-                  fontSize: "13px",
-                  fontWeight: 600,
-                  cursor: isSaving ? "not-allowed" : "pointer",
-                  opacity: isSaving ? 0.7 : 1,
-                  transition: "opacity 0.2s",
-                }}
-              >
-                {isSaving ? "Saving..." : "Apply Changes"}
-              </button>
-            )}
-          </div>
-        )}
 
         <div style={{ borderTop: "1px solid var(--color-border)" }} />
 
@@ -1338,6 +1404,11 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
           </>
         )}
 
+        </>)}
+
+        {/* ── Activity tab ── */}
+        {tab === "activity" && (<>
+
         {/* Revision history: every rework cycle, never overwritten */}
         {!!history?.revisions?.length && (
           <>
@@ -1459,8 +1530,10 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
           </div>
         </div>
 
-        {/* Danger Zone: Cancel, Archive, Delete */}
-        {isAdminOrLead && !readonly && (
+        </>)}
+
+        {/* Danger Zone: Cancel, Archive, Delete (Details tab) */}
+        {tab === "details" && isAdminOrLead && !readonly && (
           <>
             <div style={{ borderTop: "1px solid var(--color-border)" }} />
             <div
