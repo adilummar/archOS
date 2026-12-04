@@ -13,7 +13,7 @@
  *   3. Projects
  *   4. Tasks
  *   5. Staff (Staff, Attendance & Leave)
- *   6. Inbox (Approvals & Task notifications)
+ *   6. Notification Center (placeholder "coming soon" page; no notifications backend yet)
  *   7. Spacer (flex: 1)
  *   8. Settings (pinned bottom)
  */
@@ -169,7 +169,7 @@ export function Sidebar({
     pathname.startsWith(`/${firmSlug}/staff`) ||
     pathname.startsWith(`/${firmSlug}/attendance`) ||
     pathname.startsWith(`/${firmSlug}/leave`);
-  const isInboxActive = pathname.includes("inbox") || (pathname.startsWith(`/${firmSlug}/tasks`) && pathname.includes("inbox"));
+  const isNotificationsActive = pathname.startsWith(`/${firmSlug}/notifications`);
   const isSettingsActive = pathname.startsWith(`/${firmSlug}/settings`);
 
   const sidebarContent = (
@@ -472,12 +472,12 @@ export function Sidebar({
         </Link>
       )}
 
-      {/* 6. Inbox */}
+      {/* 6. Notification Center (placeholder page for now: "coming soon") */}
       <Link
-        href={`/${firmSlug}/tasks?view=inbox`}
-        aria-label="Inbox"
-        title="Inbox"
-        className={isInboxActive ? "on" : ""}
+        href={`/${firmSlug}/notifications`}
+        aria-label="Notification Center"
+        title="Notification Center (coming soon)"
+        className={isNotificationsActive ? "on" : ""}
         onClick={onCloseMobile}
         style={{
           width: 40,
@@ -487,8 +487,8 @@ export function Sidebar({
           display: "grid",
           placeItems: "center",
           textDecoration: "none",
-          background: isInboxActive ? "#16241C" : "transparent",
-          color: isInboxActive ? "#6FC08F" : "#8C8C8C",
+          background: isNotificationsActive ? "#16241C" : "transparent",
+          color: isNotificationsActive ? "#6FC08F" : "#8C8C8C",
           transition: "all 150ms ease",
         }}
       >
