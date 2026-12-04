@@ -14,6 +14,8 @@ import {
   Pencil,
   Trash2,
   AlertTriangle,
+  CalendarRange,
+  X,
 } from "lucide-react";
 import { useProjects, useDeleteProject } from "@/hooks/useProjects";
 import { useTaskStore } from "@/lib/store/task.store";
@@ -28,6 +30,16 @@ import { useEverTrue } from "@/lib/use-ever-true";
 import { isTaskCompleted } from "@/lib/task-utils";
 import type { Project } from "@/lib/store/types";
 import { canViewProjectFinance } from "@/lib/project-finance";
+import { getTodayInTimezone } from "@/lib/timezone";
+import {
+  filterProjectsByTime,
+  resolvePeriod,
+  TIME_FIELD_LABEL,
+  TIME_FIELD_NOUN,
+  TIME_PERIOD_LABEL,
+  type ProjectTimeField,
+  type ProjectTimePeriod,
+} from "@/lib/project-time-filter";
 
 
 // Drawers are code-split and mounted on first use (perf audit F-08).
@@ -87,6 +99,22 @@ export default function ProjectsPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [sortOption, setSortOption] = useState<SortOption>("new_to_old");
+  // Time filter (Admin): which date of the project to look at, and the period. "all" = no time filtering.
+  const canTimeFilter = user?.role === "admin";
+  const [timePeriod, setTimePeriod] = useState<ProjectTimePeriod>("all");
+  const [timeField, setTimeField] = useState<ProjectTimeField>("created");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+  const firmTimezone = firm?.timezone || "Asia/Kolkata";
+  const timeRange = useMemo(
+    () => (canTimeFilter ? resolvePeriod(timePeriod, getTodayInTimezone(firmTimezone), { from: customFrom, to: customTo }) : null),
+    [canTimeFilter, timePeriod, customFrom, customTo, firmTimezone],
+  );
+  const clearTimeFilter = () => {
+    setTimePeriod("all");
+    setCustomFrom("");
+    setCustomTo("");
+  };
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const canCreateProject = user?.role === "admin" || user?.role === "team_lead";
   const searchParams = useSearchParams();
@@ -166,6 +194,9 @@ export default function ProjectsPage() {
 
     let result = eligibleProjects;
 
+    // Time filter first, so the status-tab counts below also reflect it.
+    if (timeRange) result = filterProjectsByTime(result, timeField, timeRange, firmTimezone);
+
     if (categoryFilter !== "all") {
       result = result.filter(
         (p) =>
@@ -187,7 +218,7 @@ export default function ProjectsPage() {
     }
 
     return result;
-  }, [eligibleProjects, categoryFilter, debouncedSearch, firm, user]);
+  }, [eligibleProjects, categoryFilter, debouncedSearch, firm, user, timeRange, timeField, firmTimezone]);
 
   // 2. Dynamically calculate status-tab counts from the non-status filtered dataset
   const counts = useMemo(() => {
@@ -395,7 +426,8 @@ export default function ProjectsPage() {
         {/* Toolbar */}
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "16px", alignItems: "center" }}>
           {/* Status Tabs */}
-          <div style={{ display: "flex", gap: "8px", borderBottom: "1px solid #2B2B2B", flex: 1, minWidth: 280 }}>
+          {/* min-width: max-content keeps every tab visible; the controls wrap onto their own line instead of squeezing the tabs. */}
+          <div style={{ display: "flex", gap: "8px", borderBottom: "1px solid #2B2B2B", flex: 1, minWidth: "max-content" }}>
             {(["all", "active", "on_hold", "completed", "cancelled"] as const).map((status) => {
               const isSelected = statusFilter === status;
               const isCancelledTab = status === "cancelled";
@@ -425,6 +457,7 @@ export default function ProjectsPage() {
                     display: "flex",
                     alignItems: "center",
                     gap: "8px",
+                    whiteSpace: "nowrap",
                     marginBottom: "-1px",
                     transition: "all 150ms ease",
                   }}
@@ -464,7 +497,7 @@ export default function ProjectsPage() {
           </div>
 
           {/* Controls: Search, Sort, View Toggle */}
-          <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", marginLeft: "auto" }}>
             <div style={{ position: "relative" }}>
               <Search size={15} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "#8A8580" }} />
               <input
@@ -515,6 +548,101 @@ export default function ProjectsPage() {
               </select>
               <ArrowUpDown size={13} style={{ position: "absolute", right: "12px", top: "50%", transform: "translateY(-50%)", color: "#8A8580", pointerEvents: "none" }} />
             </div>
+
+            {canTimeFilter && (
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }} data-testid="projects-time-filter">
+                <div style={{ position: "relative" }}>
+                  <CalendarRange size={14} style={{ position: "absolute", left: "11px", top: "50%", transform: "translateY(-50%)", color: timeRange ? "#6FDC95" : "#8A8580", pointerEvents: "none" }} />
+                  <select
+                    value={timePeriod}
+                    onChange={(e) => setTimePeriod(e.target.value as ProjectTimePeriod)}
+                    aria-label="Time period"
+                    style={{
+                      background: "#0D0D0D",
+                      border: `1px solid ${timeRange ? "#6FDC95" : "#2B2B2B"}`,
+                      color: "#FFFFFF",
+                      padding: "8px 12px 8px 32px",
+                      borderRadius: 8,
+                      fontSize: 13,
+                      outline: "none",
+                      cursor: "pointer",
+                      height: 40,
+                      fontFamily: "var(--font-sans)",
+                    }}
+                  >
+                    {(Object.keys(TIME_PERIOD_LABEL) as ProjectTimePeriod[]).map((k) => (
+                      <option key={k} value={k}>{TIME_PERIOD_LABEL[k]}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {timePeriod !== "all" && (
+                  <>
+                    <select
+                      value={timeField}
+                      onChange={(e) => setTimeField(e.target.value as ProjectTimeField)}
+                      aria-label="Date to filter by"
+                      title="Which project date the period applies to"
+                      style={{
+                        background: "#0D0D0D",
+                        border: "1px solid #2B2B2B",
+                        color: "#FFFFFF",
+                        padding: "8px 12px",
+                        borderRadius: 8,
+                        fontSize: 13,
+                        outline: "none",
+                        cursor: "pointer",
+                        height: 40,
+                        fontFamily: "var(--font-sans)",
+                      }}
+                    >
+                      {(Object.keys(TIME_FIELD_LABEL) as ProjectTimeField[]).map((k) => (
+                        <option key={k} value={k}>{TIME_FIELD_LABEL[k]}</option>
+                      ))}
+                    </select>
+
+                    {timePeriod === "custom" && (
+                      <>
+                        {([["From", customFrom, setCustomFrom], ["To", customTo, setCustomTo]] as const).map(([label, value, set]) => (
+                          <label key={label} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "#8A8580" }}>
+                            {label}
+                            <input
+                              type="date"
+                              value={value}
+                              onChange={(e) => set(e.target.value)}
+                              aria-label={`${label} date`}
+                              style={{
+                                background: "#0D0D0D",
+                                border: "1px solid #2B2B2B",
+                                color: "#FFFFFF",
+                                padding: "8px 10px",
+                                borderRadius: 8,
+                                fontSize: 13,
+                                outline: "none",
+                                height: 40,
+                                fontFamily: "var(--font-sans)",
+                                colorScheme: "dark",
+                                boxSizing: "border-box",
+                              }}
+                            />
+                          </label>
+                        ))}
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={clearTimeFilter}
+                      title="Clear the time filter"
+                      aria-label="Clear time filter"
+                      style={{ display: "inline-flex", alignItems: "center", gap: 4, height: 40, padding: "0 10px", borderRadius: 8, background: "transparent", border: "1px solid #2B2B2B", color: "#CFCAC4", fontSize: 12, cursor: "pointer" }}
+                    >
+                      <X size={13} /> Clear
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
 
             <div style={{ position: "relative" }}>
               <select
@@ -608,7 +736,16 @@ export default function ProjectsPage() {
             <FolderOpen size={44} color="#8A8580" opacity={0.6} />
             <div style={{ textAlign: "center" }}>
               <h3 style={{ margin: 0, color: "#FFFFFF", fontSize: 16, fontWeight: 500 }}>No projects found</h3>
-              <p style={{ margin: "6px 0 0", color: "#8A8580", fontSize: 13 }}>Try adjusting your search or filters.</p>
+              <p style={{ margin: "6px 0 0", color: "#8A8580", fontSize: 13 }}>
+                {timeRange
+                  ? `Try adjusting your search or filters. Projects with no ${TIME_FIELD_NOUN[timeField]} are left out while a time period is set.`
+                  : "Try adjusting your search or filters."}
+              </p>
+              {timeRange && (
+                <button type="button" onClick={clearTimeFilter} style={{ marginTop: 4, padding: "6px 14px", borderRadius: 8, background: "transparent", border: "1px solid #2B2B2B", color: "#FFFFFF", fontSize: 12, cursor: "pointer" }}>
+                  Clear time filter
+                </button>
+              )}
             </div>
           </div>
         ) : view === "grid" ? (
