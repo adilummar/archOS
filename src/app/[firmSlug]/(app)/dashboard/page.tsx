@@ -685,8 +685,8 @@ export default function DashboardPage() {
           {user.role === "staff" && <StaffCalendar firmSlug={params.firmSlug} className="col-span-1 md:col-span-2 lg:col-span-4" />}
         </section>
 
-        {/* Staff only: one My Tasks panel (today, to do, in review, client revisions, done) */}
-        {user.role === "staff" && <MyTasksPanel firmSlug={params.firmSlug} />}
+        {/* Staff and Team Lead: one My Tasks panel (today, to do, in review, client revisions, done; Team Lead also "To review") */}
+        {(user.role === "staff" || user.role === "team_lead") && <MyTasksPanel firmSlug={params.firmSlug} />}
       </div>
     </div>
   );

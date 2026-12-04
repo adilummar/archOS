@@ -6,7 +6,8 @@
  *  - To do:     tasks they can start / resume / rework (the old assigned-work queue, same start/pause/submit actions);
  *  - In review: tasks they submitted that wait for a reviewer;
  *  - Revisions: client revisions assigned to them;
- *  - Done:      their most recently completed tasks.
+ *  - Done:      their most recently completed tasks;
+ *  - To review: Team Lead only: other people's submitted tasks they can decide (GET /api/v1/tasks/review-queue, the Tasks → Approvals list).
  * Data: GET /api/v1/staff-workspace (startable tasks, revisions, the active session, actions) + GET /api/v1/tasks (every status, for
  * review / done / due dates). Both queries are already used elsewhere on the dashboard, so nothing new is fetched twice. Clicking a task opens
  * it in the Tasks drawer (/tasks?task=<id>).
@@ -17,14 +18,14 @@ import { useRouter } from "next/navigation";
 import { differenceInCalendarDays, format, parseISO } from "date-fns";
 import { ArrowRight, Pause, Play, CheckSquare } from "lucide-react";
 import { useAuthStore } from "@/lib/store/auth.store";
-import { useTasks } from "@/hooks/useTasks";
+import { useTasks, useReviewQueue } from "@/hooks/useTasks";
 import { useProjects } from "@/hooks/useProjects";
 import { useStaffWorkspace, useStaffWorkspaceMutations, type AssignedTaskItem } from "@/hooks/useStaffWorkspace";
 import { OVERVIEW_COMPLETED_STATUSES, OVERVIEW_IN_REVIEW_STATUSES } from "@/lib/task-overview";
 import { getTodayInTimezone } from "@/lib/timezone";
 import type { Task } from "@/lib/store/types";
 
-type TabId = "today" | "todo" | "review" | "revisions" | "done";
+type TabId = "today" | "todo" | "review" | "revisions" | "toReview" | "done";
 
 const isDone = (s: string) => (OVERVIEW_COMPLETED_STATUSES as readonly string[]).includes(s);
 const isInReview = (s: string) => (OVERVIEW_IN_REVIEW_STATUSES as readonly string[]).includes(s);
@@ -50,6 +51,14 @@ interface Row {
   /** Workspace item when the task can be started / paused / submitted from here. */
   startable?: AssignedTaskItem;
   revisionId?: string;
+  /** Someone else's submission waiting for this Team Lead's decision. */
+  toReview?: boolean;
+}
+
+function waited(seconds: number | null) {
+  if (seconds == null) return null;
+  const h = Math.floor(seconds / 3600);
+  return h >= 24 ? `waiting ${Math.floor(h / 24)}d` : h >= 1 ? `waiting ${h}h` : `waiting ${Math.max(1, Math.floor(seconds / 60))}m`;
 }
 
 function dueChip(dueDate: string | null | undefined, today: string, open: boolean) {
@@ -70,6 +79,8 @@ export function MyTasksPanel({ firmSlug }: { firmSlug: string }) {
   const m = useStaffWorkspaceMutations();
   const { data: allTasks = [] } = useTasks(firm?.id || "");
   const { data: projects = [] } = useProjects(firm?.id || "");
+  const isLead = user?.role === "team_lead";
+  const { data: reviewQueue } = useReviewQueue(firm?.id || "", { enabled: isLead });
   const [tab, setTab] = useState<TabId>("today");
 
   const active = ws?.activeTaskSession && !ws.activeTaskSession.isStale ? ws.activeTaskSession : null;
@@ -118,14 +129,23 @@ export function MyTasksPanel({ firmSlug }: { firmSlug: string }) {
         return fromTask(t, when ? `Completed ${format(parseISO(when), "d MMM")}` : undefined);
       });
 
+    const toReview: Row[] = (reviewQueue?.items ?? [])
+      .filter((r) => r.canDecide && r.assignee?.id !== user?.id)
+      .map((r) => ({
+        key: `review-${r.id}`, taskId: r.id, title: r.title, context: [r.project.name, r.stage?.name].filter(Boolean).join(" · "),
+        status: r.status, priority: r.priority, dueDate: r.dueDate, toReview: true,
+        note: [r.assignee ? `From ${r.assignee.name}` : null, waited(r.waitingSeconds), r.revisionCount > 0 ? `revision ${r.revisionCount}` : null].filter(Boolean).join(" · "),
+      }));
+
     return [
       { id: "today" as const, label: "Today", rows: todayRows, empty: "Nothing due today. Pick something from To do." },
       { id: "todo" as const, label: "To do", rows: todo, empty: "No tasks waiting to be started." },
-      { id: "review" as const, label: "In review", rows: review, empty: "Nothing waiting for review." },
+      { id: "review" as const, label: "In review", rows: review, empty: "Nothing of yours is waiting for review." },
       { id: "revisions" as const, label: "Revisions", rows: revisions, empty: "No client revisions assigned to you." },
+      ...(isLead ? [{ id: "toReview" as const, label: "To review", rows: toReview, empty: "No submissions waiting for your review." }] : []),
       { id: "done" as const, label: "Done", rows: done, empty: "No completed tasks yet." },
     ];
-  }, [allTasks, projects, ws, user?.id, today, active?.taskId]);
+  }, [allTasks, projects, ws, user?.id, today, active?.taskId, reviewQueue, isLead]);
 
   const current = tabs.find((t) => t.id === tab) ?? tabs[0];
 
@@ -149,6 +169,13 @@ export function MyTasksPanel({ firmSlug }: { firmSlug: string }) {
   });
 
   const actions = (row: Row) => {
+    if (row.toReview) {
+      return (
+        <button type="button" style={btn("start", "#8FB8FF")} onClick={() => openTask(row.taskId)} aria-label={`Review ${row.title}`}>
+          <CheckSquare size={12} aria-hidden /> Review
+        </button>
+      );
+    }
     if (row.revisionId) {
       const running = active?.clientRevisionId === row.revisionId;
       return running ? (
@@ -280,7 +307,7 @@ export function MyTasksPanel({ firmSlug }: { firmSlug: string }) {
                   </button>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                     {running && <span style={{ fontSize: 11, fontWeight: 600, color: "#6FDC95" }}>Running</span>}
-                    {!running && !row.revisionId && (
+                    {!running && !row.revisionId && !row.toReview && (
                       <span style={{ fontSize: 11, color: row.status === "revision_requested" ? "#FFA64D" : "#8A8580" }}>{STATUS_LABEL[row.status] ?? row.status}</span>
                     )}
                     {due && (
