@@ -165,15 +165,16 @@ export default function StaffDetailPage() {
     }
   };
 
+  // Two deliberate steps: "Deactivate account…" in the Danger zone, then the explicit confirm button below it.
+  const [confirmingDeactivate, setConfirmingDeactivate] = useState(false);
   const handleQuickDeactivate = async () => {
-    if (!confirm(`Are you sure you want to deactivate ${staffUser?.name}? They will be immediately signed out and cannot receive new project assignments.`)) {
-      return;
-    }
     try {
       await updateStaffMutation.mutateAsync({ staffId, data: { action: "deactivate" } });
       toast(`${staffUser?.name || "Team member"} deactivated`, "success");
     } catch (err: any) {
       toast(err.message || "Failed to deactivate account", "error");
+    } finally {
+      setConfirmingDeactivate(false);
     }
   };
 
@@ -657,29 +658,7 @@ export default function StaffDetailPage() {
                   <span>Reactivate</span>
                 </button>
               )}
-              {isAdmin && !isInactive && (
-                <button
-                  type="button"
-                  onClick={handleQuickDeactivate}
-                  className="staff-btn-secondary"
-                  style={{
-                    padding: "4px 14px",
-                    minHeight: 32,
-                    fontSize: 12,
-                    borderRadius: 99,
-                    borderColor: "rgba(255, 154, 143, 0.35)",
-                    color: "#FF9A8F",
-                    background: "rgba(255, 154, 143, 0.08)",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    cursor: "pointer",
-                  }}
-                >
-                  <X size={13} />
-                  <span>Deactivate</span>
-                </button>
-              )}
+              {/* Deactivate lives in Credentials & Access → Danger zone (not here: too easy to click by accident). */}
             </div>
             <div style={{ marginTop: 4, fontSize: 13, color: "#8C877D" }}>
               <span style={{ textTransform: "capitalize", color: "#CFCAC4" }}>
@@ -1967,6 +1946,59 @@ export default function StaffDetailPage() {
                   </p>
                 </div>
               </div>
+
+              {/* Danger zone — deliberately tucked away here and two clicks deep */}
+              {!isInactive && (
+                <div
+                  className="staff-card"
+                  style={{ padding: "22px 24px", borderColor: "rgba(255, 107, 94, 0.25)", background: "rgba(255, 107, 94, 0.03)" }}
+                >
+                  <div className="staff-label-caps" style={{ color: "#FF9A8F", marginBottom: 10 }}>
+                    Danger zone
+                  </div>
+                  <p style={{ margin: "0 0 14px", fontSize: 13, color: "#CFCAC4", lineHeight: 1.6 }}>
+                    Deactivating {staffUser?.name || "this team member"} signs them out immediately and stops new project
+                    assignments. Attendance, timesheets and project history are kept, and you can reactivate the account later.
+                  </p>
+                  {staffId === currentUser?.id ? (
+                    <p style={{ margin: 0, fontSize: 12, color: "#8C877D" }}>You can&apos;t deactivate your own account.</p>
+                  ) : !confirmingDeactivate ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingDeactivate(true)}
+                      className="staff-btn-secondary"
+                      style={{ borderColor: "rgba(255, 154, 143, 0.35)", color: "#FF9A8F", background: "rgba(255, 154, 143, 0.08)" }}
+                    >
+                      Deactivate account…
+                    </button>
+                  ) : (
+                    <div role="alertdialog" aria-label="Confirm deactivation" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                      <span style={{ fontSize: 13, color: "#F5F2EB", fontWeight: 600 }}>
+                        Deactivate {staffUser?.name}?
+                      </span>
+                      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          autoFocus
+                          onClick={() => setConfirmingDeactivate(false)}
+                          className="staff-btn-secondary"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleQuickDeactivate}
+                          disabled={updateStaffMutation.isPending}
+                          className="staff-btn-secondary"
+                          style={{ borderColor: "rgba(255, 107, 94, 0.5)", color: "#FF9A8F", background: "rgba(255, 107, 94, 0.14)", fontWeight: 600 }}
+                        >
+                          {updateStaffMutation.isPending ? "Deactivating…" : "Yes, deactivate"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}
