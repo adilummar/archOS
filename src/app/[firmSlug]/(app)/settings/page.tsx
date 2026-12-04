@@ -1293,6 +1293,10 @@ interface StaffRowState {
   costRatePerHour: string;
 }
 
+// One column template for the header AND every row, with fixed avatar/actions widths: `auto` columns collapsed to 0
+// in the header (its avatar/actions cells are empty), which pushed every heading one column to the left.
+const STAFF_GRID_COLUMNS = "32px minmax(200px, 1.6fr) minmax(110px, 1fr) 150px 110px 172px";
+
 function StaffRow({
   user,
   onSave,
@@ -1309,6 +1313,10 @@ function StaffRow({
     onEdit?: (user: User) => void;
 }) {
   const isDiscontinued = user.status === "discontinued";
+  const [confirmDiscontinue, setConfirmDiscontinue] = useState(false);
+  // A designation that just repeats the role key ("team_lead", "admin") adds nothing next to the Role column.
+  const designation = (user.designation || "").trim();
+  const showDesignation = designation !== "" && designation.toLowerCase().replace(/\s+/g, "_") !== String(user.role).toLowerCase();
   const [row, setRow] = useState<StaffRowState>({
     role: user.role,
     costRatePerHour: String(user.costRatePerHour),
@@ -1325,7 +1333,7 @@ function StaffRow({
     <div
       style={{
         display: "grid",
-        gridTemplateColumns: "auto minmax(220px, 1.5fr) minmax(150px, 1fr) 140px 120px auto",
+        gridTemplateColumns: STAFF_GRID_COLUMNS,
         alignItems: "center",
         gap: 12,
         padding: "12px 16px",
@@ -1374,16 +1382,17 @@ function StaffRow({
 
       {/* Designation */}
       <p
+        title={showDesignation ? designation : "No designation set"}
         style={{
-          fontSize: "var(--text-xs)",
-          color: "var(--color-text-muted)",
+          fontSize: "var(--text-sm)",
+          color: showDesignation ? "var(--color-text-secondary)" : "var(--color-text-muted)",
           margin: 0,
           overflow: "hidden",
           textOverflow: "ellipsis",
           whiteSpace: "nowrap",
         }}
       >
-        {user.designation}
+        {showDesignation ? designation : "—"}
       </p>
 
       {/* Role dropdown */}
@@ -1408,8 +1417,27 @@ function StaffRow({
       />
 
       {/* Actions */}
-      <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-        {isDiscontinued ? (
+      <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", alignItems: "center" }}>
+        {!isDiscontinued && confirmDiscontinue ? (
+          // Cancel sits where the red icon was (rightmost), so a double-click lands on Cancel, never on Discontinue.
+          <div role="alertdialog" aria-label={`Discontinue ${user.name}?`} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <button
+              type="button"
+              onClick={() => { setConfirmDiscontinue(false); onDiscontinue(user.id); }}
+              style={{ padding: "6px 10px", fontSize: "var(--text-xs)", fontWeight: 600, borderRadius: "var(--radius-sm)", border: "1px solid rgba(255, 107, 94, 0.5)", background: "rgba(255, 107, 94, 0.14)", color: "#FF9A8F", cursor: "pointer" }}
+            >
+              Discontinue
+            </button>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setConfirmDiscontinue(false)}
+              style={{ padding: "6px 10px", fontSize: "var(--text-xs)", fontWeight: 600, borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "transparent", color: "var(--color-text-primary)", cursor: "pointer" }}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : isDiscontinued ? (
           <PrimaryButton
             onClick={() => onReactivate(user.id)}
             icon={<RotateCcw size={12} strokeWidth={2} />}
@@ -1440,7 +1468,7 @@ function StaffRow({
                   iconOnly title="Edit Team Member"></PrimaryButton>
             )}
             <PrimaryButton
-              onClick={() => onDiscontinue(user.id)}
+              onClick={() => setConfirmDiscontinue(true)}
               icon={<Ban size={12} strokeWidth={2} />}
               variant="danger"
               iconOnly title="Discontinue Team Member"></PrimaryButton>
@@ -1586,15 +1614,17 @@ function StaffRolesSection() {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "auto minmax(220px, 1.5fr) minmax(150px, 1fr) 140px 120px auto",
+            gridTemplateColumns: STAFF_GRID_COLUMNS,
             gap: 12,
-            padding: "0 16px 8px",
+            // rows have a 1px border + 16px padding; match it so every heading sits over its column
+            padding: "0 17px 8px",
           }}
         >
-          {["", "Name / Email", "Designation", "Role", "Cost (â‚¹/hr)", ""].map((h, i) => (
+          {["", "Name / Email", "Designation", "Role", "Cost (₹/hr)", "Actions"].map((h, i) => (
             <span
               key={i}
               style={{
+                textAlign: i === 5 ? "right" : "left",
                 fontSize: "var(--text-xs)",
                 fontWeight: 600,
                 color: "var(--color-text-muted)",
@@ -1711,7 +1741,7 @@ function StaffRolesSection() {
               <div><FieldLabel>Password</FieldLabel><Input name="password" type="text" value={undefined as any} onChange={() => {}} placeholder="Temporary Password" required /></div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div><FieldLabel>Role</FieldLabel><select name="role" style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}><option value="staff">Team</option><option value="team_lead">Team Lead</option><option value="admin">Admin</option><option value="accounts">Accounts</option></select></div>
-                <div><FieldLabel>Cost / Hr</FieldLabel><Input name="costRatePerHour" type="number" value={undefined as any} onChange={() => {}} placeholder="â‚¹" /></div>
+                <div><FieldLabel>Cost / Hr</FieldLabel><Input name="costRatePerHour" type="number" value={undefined as any} onChange={() => {}} placeholder="₹" /></div>
               </div>
               <div><FieldLabel>Designation</FieldLabel><Input name="designation" value={undefined as any} onChange={() => {}} placeholder="e.g. Senior Architect" /></div>
               <details data-testid="settings-add-more-details">
@@ -1797,7 +1827,7 @@ function StaffRolesSection() {
                     <option value="accounts">Accounts</option>
                   </select>
                 </div>
-                <div><FieldLabel>Cost / Hr</FieldLabel><Input name="costRatePerHour" type="number" value={editUser.costRatePerHour || 0} onChange={(v) => setEditUser({...editUser, costRatePerHour: Number(v)})} placeholder="â‚¹" /></div>
+                <div><FieldLabel>Cost / Hr</FieldLabel><Input name="costRatePerHour" type="number" value={editUser.costRatePerHour || 0} onChange={(v) => setEditUser({...editUser, costRatePerHour: Number(v)})} placeholder="₹" /></div>
               </div>
               <div><FieldLabel>Designation</FieldLabel><Input name="designation" value={editUser.designation || ""} onChange={(v) => setEditUser({...editUser, designation: v})} placeholder="e.g. Senior Architect" /></div>
               <div style={{ marginTop: 8, display: "flex", gap: 12, justifyContent: "flex-end" }}>
