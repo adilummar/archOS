@@ -36,6 +36,16 @@ interface TaskDrawerProps {
   readonly?: boolean;
 }
 
+/**
+ * The persisted priority vocabulary is low / normal / high. Older rows and templates may carry
+ * "medium" (= normal) or "urgent" (= high); show those as the level they are treated as everywhere else.
+ */
+function normalizePriority(p: string | null | undefined): "low" | "normal" | "high" {
+  if (p === "low") return "low";
+  if (p === "high" || p === "urgent") return "high";
+  return "normal";
+}
+
 // ─── Reassign dropdown ──────────────────────────────────────────────────────
 
 function ReassignControl({
@@ -254,6 +264,18 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
   const [reviewFeedback, setReviewFeedback] = useState("");
   const hasPendingChanges = pendingDate !== null || pendingPriority !== null || pendingAssigneeId !== null || titleEdit !== (task?.title || '') || descEdit !== (task?.description || '');
 
+  // Closing (X, Esc, backdrop) with unsaved edits asks first — title/description/date/priority/assignee are only
+  // saved by the Apply button, so a stray Esc or backdrop click would silently discard them.
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const showDiscardConfirm = confirmDiscard && hasPendingChanges && !readonly;
+  const requestClose = () => {
+    if (hasPendingChanges && !readonly && !isSaving) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  };
+
   const { data: holidaysData } = useHolidays(firmId);
   const calendar = React.useMemo(() => {
     return holidaysData?.calendar || {
@@ -344,7 +366,8 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
   };
 
   const handlePriorityChange = (e: ChangeEvent<HTMLSelectElement>) => {
-    setPendingPriority(e.target.value);
+    // Picking the task's current (normalized) level is not a change.
+    setPendingPriority(e.target.value === normalizePriority(task.priority) ? null : e.target.value);
   };
 
   const handleDateChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -504,6 +527,7 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
   const handleSubtaskKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") handleAddSubtask();
     if (e.key === "Escape") {
+      e.preventDefault(); // cancel only the inline subtask input, not the whole drawer
       setIsAddingSubtask(false);
       setNewSubtask("");
     }
@@ -531,7 +555,38 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
   const hasPendingCR = !!task.pendingChangeRequestId;
 
   return (
-    <Drawer open={!!taskId} onClose={onClose} width={480}>
+    <Drawer
+      open={!!taskId}
+      onClose={requestClose}
+      width={480}
+      ariaLabel={task.title ? `Task: ${task.title}` : "Task details"}
+      footer={showDiscardConfirm ? (
+        <div
+          role="alertdialog"
+          aria-label="Discard unsaved changes"
+          onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setConfirmDiscard(false); } }}
+          style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <span style={{ flex: 1, minWidth: 160, fontSize: 13, color: "var(--color-text-primary)" }}>
+            Discard your unsaved changes?
+          </span>
+          <button
+            type="button"
+            autoFocus
+            onClick={() => setConfirmDiscard(false)}
+            style={{ padding: "8px 14px", background: "transparent", border: "1px solid var(--color-border)", borderRadius: "var(--radius-sm)", color: "var(--color-text-primary)", fontSize: 13, cursor: "pointer" }}
+          >
+            Keep editing
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{ padding: "8px 14px", background: "rgba(255, 107, 94, 0.14)", border: "1px solid rgba(255, 107, 94, 0.4)", borderRadius: "var(--radius-sm)", color: "#FF9A8F", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+          >
+            Discard
+          </button>
+        </div>
+      ) : undefined}
+    >
       <div style={{ display: "flex", flexDirection: "column", gap: "24px", margin: "-4px" }}>
 
         {/* Header section */}
@@ -541,11 +596,13 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
             <span>&gt;</span>
             <span>{stage?.name || "Unknown Stage"}</span>
             <div style={{ marginLeft: "auto" }}>
-              <StatusBadge status={task.priority} size="sm" />
+              <StatusBadge status={normalizePriority(task.priority)} size="sm" />
             </div>
           </div>
           <input
+            id="task-drawer-title"
             type="text"
+            aria-label="Task title"
             value={titleEdit}
             onChange={(e) => setTitleEdit(e.target.value)}
             disabled={readonly}
@@ -711,9 +768,12 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
 
           <div style={{ display: "flex", gap: 16 }}>
             <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "8px" }}>
-              <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)" }}>
+              <label
+                htmlFor="task-drawer-due-date"
+                style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)" }}
+              >
                 Due Date
-              </span>
+              </label>
               <div
                 style={{
                   display: "flex",
@@ -727,6 +787,7 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
               >
                 <Calendar size={14} color="var(--color-text-muted)" strokeWidth={1.5} />
                 <input
+                  id="task-drawer-due-date"
                   type="date"
                   value={pendingDate !== null ? pendingDate : (task.dueDate ? task.dueDate.split('T')[0] : '')}
                   onChange={handleDateChange}
@@ -774,11 +835,15 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
             </div>
 
             <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "8px" }}>
-              <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)" }}>
+              <label
+                htmlFor="task-drawer-priority"
+                style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)" }}
+              >
                 Priority
-              </span>
+              </label>
               <select
-                value={pendingPriority !== null ? pendingPriority : task.priority}
+                id="task-drawer-priority"
+                value={pendingPriority !== null ? pendingPriority : normalizePriority(task.priority)}
                 onChange={handlePriorityChange}
                 disabled={readonly || !isAdminOrLead}
                 style={{
@@ -792,9 +857,8 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
                 }}
               >
                 <option value="low">Low</option>
-                <option value="medium">Medium</option>
+                <option value="normal">Normal</option>
                 <option value="high">High</option>
-                <option value="urgent">Urgent</option>
               </select>
             </div>
           </div>
@@ -858,10 +922,14 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
 
         {/* Description */}
         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-          <span style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)" }}>
+          <label
+            htmlFor="task-drawer-description"
+            style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)" }}
+          >
             Description
-          </span>
+          </label>
           <textarea
+            id="task-drawer-description"
             value={descEdit}
             onChange={(e) => setDescEdit(e.target.value)}
             onBlur={handleDescBlur}

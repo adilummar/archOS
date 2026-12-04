@@ -63,6 +63,9 @@ export function ArchiveTaskDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="archive-task-title"
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && !isSubmitting) { e.preventDefault(); onClose(); }
+        }}
         style={{
           width: "100%",
           maxWidth: "480px",

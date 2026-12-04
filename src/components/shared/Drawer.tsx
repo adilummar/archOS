@@ -5,7 +5,7 @@
  * Reduced motion: duration collapses to 0ms via CSS @media.
  */
 
-import { useEffect, useCallback } from "react";
+import { useEffect, useCallback, useRef } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { X } from "lucide-react";
 
@@ -13,19 +13,29 @@ interface DrawerProps {
   open: boolean;
   onClose: () => void;
   title?: string;
+  /** Accessible name for the dialog when no visible `title` is given. */
+  ariaLabel?: string;
   /** Width in px. Defaults to 440. */
   width?: number;
   children: React.ReactNode;
   footer?: React.ReactNode;
 }
 
-export function Drawer({ open, onClose, title, width = 440, children, footer }: DrawerProps) {
-  const shouldReduceMotion = useReducedMotion();
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-  // ESC to close
+export function Drawer({ open, onClose, title, ariaLabel, width = 440, children, footer }: DrawerProps) {
+  const shouldReduceMotion = useReducedMotion();
+  const panelRef = useRef<HTMLElement | null>(null);
+
+  // ESC to close. A handler deeper in the tree (e.g. an inline input cancelling its own edit, or a nested
+  // confirm dialog) calls preventDefault() on the event to claim the key; the drawer then stays open.
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key === "Escape" && open) onClose();
+      if (e.key !== "Escape" || !open || e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('[role="alertdialog"], [role="dialog"]:not([data-drawer-panel])')) return;
+      onClose();
     },
     [open, onClose]
   );
@@ -34,6 +44,43 @@ export function Drawer({ open, onClose, title, width = 440, children, footer }: 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [handleKeyDown]);
+
+  // Focus management: move focus into the panel on open, restore it to the opener on close.
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement as HTMLElement | null;
+    const raf = requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [open]);
+
+  // Keep Tab / Shift+Tab inside the panel while it is open (the backdrop makes the page behind inert visually).
+  const handlePanelKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key !== "Tab") return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null);
+    if (items.length === 0) {
+      e.preventDefault();
+      panel.focus();
+      return;
+    }
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || active === panel)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
 
   // Prevent body scroll when open without layout shifts from disappearing scrollbar
   useEffect(() => {
@@ -83,6 +130,13 @@ export function Drawer({ open, onClose, title, width = 440, children, footer }: 
           {/* Panel */}
           <motion.aside
             key="drawer-panel"
+            ref={panelRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={title ?? ariaLabel ?? "Details"}
+            data-drawer-panel=""
+            tabIndex={-1}
+            onKeyDown={handlePanelKeyDown}
             initial={{ x: shouldReduceMotion ? 0 : width }}
             animate={{ x: 0 }}
             exit={{ x: shouldReduceMotion ? 0 : width }}
@@ -106,16 +160,17 @@ export function Drawer({ open, onClose, title, width = 440, children, footer }: 
               willChange: "transform",
               contain: "paint layout",
               transform: "translate3d(0, 0, 0)",
+              outline: "none",
             }}
           >
-            {/* Header */}
-            {(title !== undefined) && (
+            {/* Header — always rendered so there is always a visible close control (title-less drawers get a slim bar) */}
+            {(
               <div
                 style={{
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  padding: "16px 20px",
+                  padding: title !== undefined ? "16px 20px" : "8px 12px",
                   borderBottom: "1px solid #2B2B2B",
                   flexShrink: 0,
                 }}
@@ -136,13 +191,15 @@ export function Drawer({ open, onClose, title, width = 440, children, footer }: 
                 <button
                   id="drawer-close"
                   onClick={onClose}
-                  aria-label="Close drawer"
+                  type="button"
+                  aria-label="Close"
+                  title="Close (Esc)"
                   style={{
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    width: 28,
-                    height: 28,
+                    width: 32,
+                    height: 32,
                     borderRadius: "var(--radius-sm)",
                     background: "transparent",
                     border: "none",
