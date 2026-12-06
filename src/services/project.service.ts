@@ -8,6 +8,16 @@ import { randomUUID } from "crypto";
 import { createManyChunked, createdAtSequence } from "@/lib/batch-writes";
 import { seedDefaultCategoriesIfEmpty } from "./category.service";
 import { canViewProjectFinance, redactProjectFinance, redactTemplateFinance, stripProjectFinanceInput } from "@/lib/project-finance";
+import {
+  CREATE_STATUSES,
+  PROJECT_CODE_PREFIX,
+  formatProjectCode,
+  normalizeContractors,
+  normalizeMapsLink,
+  normalizeShortText,
+  projectCodeSeq,
+  type CreateStatus,
+} from "@/lib/project-setup";
 
 async function validateTeamLead(tx: any, firmId: string, teamLeadId: string) {
   const lead = await tx.user.findFirst({
@@ -392,9 +402,25 @@ export async function updateProject(ctx: AuthContext, projectId: string, input: 
           plotArea: _plotArea,
           projectArea: _projectArea,
           keyConstraints: _keyConstraints,
+          // Set only on create (code is the permanent project number; on-hold details come from the create form).
+          code: _code,
+          contractors: _contractors,
+          statusReason: _statusReason,
+          statusEffectiveDate: _statusEffectiveDate,
+          expectedResumeDate: _expectedResumeDate,
+          statusNote: _statusNote,
           ...rest
         } = data;
         const updateData = { ...rest };
+        if (rest.mapsLink !== undefined) updateData.mapsLink = normalizeMapsLink(rest.mapsLink) ?? null;
+        if (rest.floors !== undefined) updateData.floors = normalizeShortText(rest.floors, "Floors", 20) ?? null;
+        // Leaving "on hold" clears the hold details so they never describe a project that is no longer paused.
+        if (rest.status !== undefined && rest.status !== "on_hold") {
+          updateData.statusReason = null;
+          updateData.statusEffectiveDate = null;
+          updateData.expectedResumeDate = null;
+          updateData.statusNote = null;
+        }
 
         if (
           plotAreaVal !== undefined ||
@@ -1164,6 +1190,126 @@ export async function updateStageStatus(ctx: AuthContext, stageId: string, statu
 }
 
 // â”€â”€â”€ INSTANTIATE PROJECT FROM TEMPLATE â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+/** Validate the optional "Complete setup" inputs of a new project. Throws a plain Error with a user-facing message. */
+function normalizeSetupInput(data: {
+  mapsLink?: unknown;
+  floors?: unknown;
+  status?: unknown;
+  statusReason?: unknown;
+  statusEffectiveDate?: unknown;
+  expectedResumeDate?: unknown;
+  statusNote?: unknown;
+  contractors?: unknown;
+}) {
+  const status = data.status === undefined || data.status === null || data.status === "" ? "active" : data.status;
+  if (!CREATE_STATUSES.includes(status as CreateStatus)) {
+    throw new Error("A new project can only be created as Active or On hold.");
+  }
+  const parseDay = (v: unknown, label: string): Date | undefined => {
+    if (v === undefined || v === null || v === "") return undefined;
+    if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(v)) throw new Error(`${label} must be a date.`);
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) throw new Error(`${label} must be a date.`);
+    return d;
+  };
+  const out = {
+    status: status as CreateStatus,
+    mapsLink: normalizeMapsLink(data.mapsLink),
+    floors: normalizeShortText(data.floors, "Floors", 20),
+    contractors: normalizeContractors(data.contractors),
+    statusReason: undefined as string | undefined,
+    statusEffectiveDate: undefined as Date | undefined,
+    expectedResumeDate: undefined as Date | undefined,
+    statusNote: undefined as string | undefined,
+  };
+  if (out.status === "on_hold") {
+    out.statusReason = normalizeShortText(data.statusReason, "Reason", 120);
+    if (!out.statusReason) throw new Error("Choose a reason for putting the project on hold.");
+    out.statusEffectiveDate = parseDay(data.statusEffectiveDate, "Effective date") ?? new Date();
+    out.expectedResumeDate = parseDay(data.expectedResumeDate, "Expected resume date");
+    if (out.expectedResumeDate && out.expectedResumeDate < out.statusEffectiveDate) {
+      throw new Error("Expected resume date cannot be before the effective date.");
+    }
+    out.statusNote = normalizeShortText(data.statusNote, "Note", 500);
+  }
+  return out;
+}
+
+/** Next free ARC-<year>-<nnn> for the firm. Serialised per firm with a transaction-scoped advisory lock. */
+async function allocateProjectCodeTx(tx: any, firmId: string): Promise<string> {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${"project_code:" + firmId}))::text AS locked`;
+  return peekNextProjectCodeTx(tx, firmId);
+}
+
+async function peekNextProjectCodeTx(tx: any, firmId: string): Promise<string> {
+  const year = new Date().getFullYear();
+  const rows: { code: string | null }[] = await tx.project.findMany({
+    where: { firmId, code: { startsWith: `${PROJECT_CODE_PREFIX}-${year}-` } },
+    select: { code: true },
+  });
+  const max = rows.reduce((m, r) => Math.max(m, projectCodeSeq(r.code, year)), 0);
+  return formatProjectCode(year, max + 1);
+}
+
+/**
+ * Everything the New project form needs besides the lists it already loads: the code the next project will most
+ * likely get (a preview; the real one is assigned on create), live-project counts per person for the workload
+ * badges, and the caller's saved draft.
+ */
+export async function getProjectSetupContext(ctx: AuthContext) {
+  if (ctx.role !== "admin" && ctx.role !== "team_lead") {
+    throw Object.assign(new Error("Forbidden: Only Admin and Team Lead can create projects"), { statusCode: 403 });
+  }
+  return withAuthTx(ctx, async (tx) => {
+    const nextCode = await peekNextProjectCodeTx(tx, ctx.firmId);
+    const live = await tx.project.findMany({
+      where: { firmId: ctx.firmId, status: "active" },
+      select: { teamLeadId: true, staffMembers: { where: { status: "active" }, select: { userId: true } } },
+    });
+    const workload: Record<string, number> = {};
+    for (const p of live) {
+      const people = new Set<string>(p.staffMembers.map((s: { userId: string }) => s.userId));
+      if (p.teamLeadId) people.add(p.teamLeadId);
+      for (const id of people) workload[id] = (workload[id] ?? 0) + 1;
+    }
+    const draft = await tx.projectDraft.findFirst({
+      where: { firmId: ctx.firmId, userId: ctx.userId },
+      select: { data: true, updatedAt: true },
+    });
+    return { nextCode, workload, draft: draft ? { data: draft.data, updatedAt: draft.updatedAt.toISOString() } : null };
+  });
+}
+
+/** Save (replace) the caller's New project draft. */
+export async function saveProjectDraft(ctx: AuthContext, data: unknown) {
+  if (ctx.role !== "admin" && ctx.role !== "team_lead") {
+    throw Object.assign(new Error("Forbidden: Only Admin and Team Lead can create projects"), { statusCode: 403 });
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw Object.assign(new Error("Draft must be an object"), { statusCode: 400 });
+  }
+  if (JSON.stringify(data).length > 60_000) {
+    throw Object.assign(new Error("Draft is too large"), { statusCode: 400 });
+  }
+  return withAuthTx(ctx, async (tx) => {
+    const saved = await tx.projectDraft.upsert({
+      where: { firmId_userId: { firmId: ctx.firmId, userId: ctx.userId } },
+      create: { firmId: ctx.firmId, userId: ctx.userId, data: data as Prisma.InputJsonValue },
+      update: { data: data as Prisma.InputJsonValue },
+      select: { updatedAt: true },
+    });
+    return { updatedAt: saved.updatedAt.toISOString() };
+  });
+}
+
+/** Discard the caller's New project draft (no-op when there is none). */
+export async function deleteProjectDraft(ctx: AuthContext) {
+  return withAuthTx(ctx, async (tx) => {
+    await tx.projectDraft.deleteMany({ where: { firmId: ctx.firmId, userId: ctx.userId } });
+    return { ok: true };
+  });
+}
+
 export async function instantiateProjectFromTemplate(ctx: AuthContext, data: {
   templateId: string;
   name: string;
@@ -1181,9 +1327,25 @@ export async function instantiateProjectFromTemplate(ctx: AuthContext, data: {
   expectedEndDate?: Date | string;
   feeAgreed?: number;
   projectValue?: number;
+  mapsLink?: string;
+  floors?: string;
+  status?: string;
+  statusReason?: string;
+  statusEffectiveDate?: string;
+  expectedResumeDate?: string;
+  statusNote?: string;
+  contractors?: { name: string; discipline: string }[];
 }) {
   if (ctx.role !== "admin" && ctx.role !== "team_lead") {
     throw Object.assign(new Error("Forbidden: Only Admin and Team Lead can create projects"), { statusCode: 403 });
+  }
+  const bad = (msg: string) => Object.assign(new Error(msg), { statusCode: 400 });
+  // "Complete setup" fields (all optional; validated before the transaction opens).
+  let setup: ReturnType<typeof normalizeSetupInput>;
+  try {
+    setup = normalizeSetupInput(data);
+  } catch (e: any) {
+    throw bad(e?.message || "Invalid project setup details");
   }
   // Every new project must come from a template. This is the single creation path, so it is enforced here
   // (not only in the UI): the id must be a non-empty string, and the template must exist, belong to this firm
@@ -1258,11 +1420,24 @@ export async function instantiateProjectFromTemplate(ctx: AuthContext, data: {
     const staffIds = data.staffIds ?? [];
     if (staffIds.length > 0) { await validateStaffIds(tx, ctx.firmId, staffIds); }
 
+    const code = await allocateProjectCodeTx(tx, ctx.firmId);
+
     const project = await tx.project.create({
       data: {
         firmId: ctx.firmId,
         templateId: template.id,
         categoryId: finalCategoryId,
+        code,
+        mapsLink: setup.mapsLink,
+        floors: setup.floors,
+        status: setup.status,
+        statusReason: setup.statusReason,
+        statusEffectiveDate: setup.statusEffectiveDate,
+        expectedResumeDate: setup.expectedResumeDate,
+        statusNote: setup.statusNote,
+        contractors: setup.contractors.length
+          ? { create: setup.contractors.map((c) => ({ firmId: ctx.firmId, name: c.name, discipline: c.discipline, createdById: ctx.userId })) }
+          : undefined,
         name: data.name.trim(),
         clientId: data.clientId,
         clientName: data.clientName,
@@ -1304,7 +1479,9 @@ export async function instantiateProjectFromTemplate(ctx: AuthContext, data: {
         entity: "project",
         entityId: project.id,
         action: "created",
-        description: `Project "${project.name}" was instantiated from template "${template.name}"`,
+        description:
+          `Project "${project.name}" was instantiated from template "${template.name}"` +
+          (setup.status === "on_hold" ? ` and put on hold (${setup.statusReason})` : ""),
       },
     });
 
@@ -1745,6 +1922,20 @@ export async function deleteTemplate(ctx: AuthContext, templateId: string): Prom
     return mapTemplateRecord(toTemplateRecord(archived));
   });
 }
+/** Firm clients for the project client picker (Admin / Team Lead): id and display names only. */
+export async function listClientsForPicker(ctx: AuthContext) {
+  if (ctx.role !== "admin" && ctx.role !== "team_lead") {
+    throw Object.assign(new Error("Forbidden"), { statusCode: 403 });
+  }
+  return withAuthTx(ctx, async (tx) =>
+    tx.client.findMany({
+      where: { firmId: ctx.firmId },
+      select: { id: true, firmId: true, name: true, company: true, createdAt: true },
+      orderBy: { name: "asc" },
+    })
+  );
+}
+
 export async function createClient(ctx: AuthContext, data: {
   name: string;
   email: string;

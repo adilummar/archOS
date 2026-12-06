@@ -89,6 +89,7 @@ model User {
   siteVisitAttendances          SiteVisitAttendee[]           @relation("SiteVisitAttendeeUser")
   siteReports                   SiteReport[]                  @relation("SiteReportAuthor")
   profile                       UserProfile?                  @relation("ProfileOwner")
+  projectDrafts                 ProjectDraft[]                @relation("ProjectDraftOwner")
 
   @@index([firmId])
 }
@@ -156,6 +157,13 @@ model Project {
   feeAgreed             Float?
   feeStructure          String? // lump_sum, percentage, per_stage
   description           String?
+  code                  String? // firm-unique project number, e.g. ARC-2026-015 (assigned on create)
+  mapsLink              String? // Google Maps pin link for the site
+  floors                String? // free text, e.g. "2" or "G+2"
+  statusReason          String? // on-hold reason (set while status = on_hold)
+  statusEffectiveDate   DateTime?
+  expectedResumeDate    DateTime?
+  statusNote            String?
   fileRequestWindowDays Int       @default(7)
   chatEnabled           Boolean   @default(true)
   createdAt             DateTime  @default(now())
@@ -176,10 +184,39 @@ model Project {
   meetings    Meeting[]
   siteVisits  SiteVisit[]
   siteReports SiteReport[]
+  contractors ProjectContractor[]
 
+  @@unique([firmId, code])
   @@index([firmId])
   @@index([status])
   @@index([categoryId])
+}
+
+/// A contractor or consultant attached to a project (free text name + discipline), entered in New project setup.
+model ProjectContractor {
+  id          String   @id @default(uuid())
+  firmId      String
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  discipline  String // structural | architectural | mep | electrical | plumbing | hvac | landscape | interior | civil | other
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([firmId, projectId])
+}
+
+/// One saved (unsubmitted) New project form per user per firm. `data` is the form state; only its owner can read it.
+model ProjectDraft {
+  id        String   @id @default(uuid())
+  firmId    String
+  userId    String
+  user      User     @relation("ProjectDraftOwner", fields: [userId], references: [id], onDelete: Cascade)
+  data      Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([firmId, userId])
 }
 
 // ─── PROJECT CATEGORIES ───────────────────────────────────────────────────

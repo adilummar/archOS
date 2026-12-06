@@ -18,6 +18,54 @@ export function useProjects(firmId: string, options?: { enabled?: boolean }) {
   });
 }
 
+export interface ProjectSetupContext {
+  nextCode: string;
+  workload: Record<string, number>;
+  draft: { data: Record<string, unknown>; updatedAt: string } | null;
+}
+
+/** New project form context (next code preview, live-project counts per person, the caller's saved draft). */
+export function useProjectSetupContext(firmId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['project-setup-context', firmId] as const,
+    queryFn: () => api.get<ProjectSetupContext>('/api/v1/projects/setup-context', { firmId }),
+    enabled: enabled && !!firmId,
+    staleTime: 0,
+  });
+}
+
+export interface ClientOption {
+  id: string;
+  firmId: string;
+  name: string;
+  company?: string | null;
+}
+
+/** Firm clients for the project client picker. */
+export function useClientOptions(firmId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['client-options', firmId] as const,
+    queryFn: () => api.get<ClientOption[]>('/api/v1/clients', { firmId }),
+    enabled: enabled && !!firmId,
+  });
+}
+
+export function useSaveProjectDraft(firmId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: Record<string, unknown>) => api.put<{ updatedAt: string }>('/api/v1/projects/draft', { data }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['project-setup-context', firmId] }),
+  });
+}
+
+export function useDeleteProjectDraft(firmId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.delete<{ ok: boolean }>('/api/v1/projects/draft'),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['project-setup-context', firmId] }),
+  });
+}
+
 export function useProjectStages(firmId: string, projectId: string) {
   return useQuery({
     queryKey: projectKeys.stages(firmId, projectId),
@@ -97,7 +145,7 @@ export function useCreateClient(firmId: string) {
   return useMutation({
     mutationFn: (data: any) => api.post<any>('/api/v1/clients', { ...data, firmId }),
     onSuccess: () => {
-      // Typically you'd invalidate a clients query here if one existed
+      queryClient.invalidateQueries({ queryKey: ['client-options', firmId] });
       queryClient.invalidateQueries({ queryKey: projectKeys.all(firmId) });
     },
   });

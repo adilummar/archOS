@@ -142,6 +142,15 @@ export interface Project {
   plotArea?: string
   projectArea?: string
   keyConstraints?: string
+  /** Firm-unique project number, e.g. ARC-2026-015 (assigned on create). */
+  code?: string | null
+  mapsLink?: string | null
+  floors?: string | null
+  /** On-hold details (only while status = on_hold). */
+  statusReason?: string | null
+  statusEffectiveDate?: string | null
+  expectedResumeDate?: string | null
+  statusNote?: string | null
   tasks?: Task[]
   /** Server-computed progress (dashboard-stats.projectProgressFromCounts): done / total counted tasks, pct null when none. Present on GET /api/v1/projects. */
   taskStats?: { done: number; total: number; pct: number | null }

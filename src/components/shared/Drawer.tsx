@@ -13,6 +13,8 @@ interface DrawerProps {
   open: boolean;
   onClose: () => void;
   title?: string;
+  /** Rendered right after the visible title (e.g. a code badge). */
+  titleAdornment?: React.ReactNode;
   /** Accessible name for the dialog when no visible `title` is given. */
   ariaLabel?: string;
   /** Pinned region under the top bar that does not scroll with the body (e.g. title + tabs). */
@@ -26,7 +28,7 @@ interface DrawerProps {
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function Drawer({ open, onClose, title, ariaLabel, header, width = 440, children, footer }: DrawerProps) {
+export function Drawer({ open, onClose, title, titleAdornment, ariaLabel, header, width = 440, children, footer }: DrawerProps) {
   const shouldReduceMotion = useReducedMotion();
   const panelRef = useRef<HTMLElement | null>(null);
 
@@ -152,6 +154,7 @@ export function Drawer({ open, onClose, title, ariaLabel, header, width = 440, c
               right: 0,
               bottom: 0,
               width: "min(100vw, " + width + "px)",
+              transition: shouldReduceMotion ? undefined : "width 0.22s cubic-bezier(0.16, 1, 0.3, 1)",
               background: "#161616",
               borderLeft: "1px solid #2B2B2B",
               boxShadow: "-12px 0 40px rgba(0, 0, 0, 0.7)",
@@ -178,6 +181,7 @@ export function Drawer({ open, onClose, title, ariaLabel, header, width = 440, c
                 }}
               >
                 {title && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                   <h2
                     style={{
                       fontSize: 16,
@@ -189,6 +193,8 @@ export function Drawer({ open, onClose, title, ariaLabel, header, width = 440, c
                   >
                     {title}
                   </h2>
+                  {titleAdornment}
+                  </div>
                 )}
                 <button
                   id="drawer-close"
