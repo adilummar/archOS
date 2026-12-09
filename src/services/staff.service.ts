@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { withEffectiveMinutesTx } from "./attendance-correction.service";
 import { getProfileTx } from "./staff-profile.service";
 import { getTodayInTimezone } from "@/lib/timezone";
+import { addDays as addDaysToKey } from "@/lib/staff-calendar";
 import { openAndOverdue } from "@/lib/dashboard-stats";
 
 import { platformPrisma } from "@/lib/platform-db";
@@ -449,9 +450,6 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
     const scopeIds = leadScopeIds;
     const taskProjectScope = scopeIds ? { projectId: { in: scopeIds } } : {};
 
-    const today = new Date().toISOString().slice(0, 10);
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
     const oneYearAgo = new Date();
     oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
 
@@ -527,12 +525,6 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
     // Approved accidental-checkout corrections are a ledger on top of the stored totals (the stored record is never edited).
     const attendance = await withEffectiveMinutesTx(tx, ctx.firmId, attendanceRaw);
 
-    // Calculate attendance stats (using last 30 days)
-    const thirtyDaysSessions = attendance.filter(a => a.date >= thirtyDaysAgo.toISOString().slice(0, 10));
-    const presentDays = thirtyDaysSessions.filter(a => a.checkOutTime).length;
-    const totalWorkMinutes = thirtyDaysSessions.reduce((s, a) => s + a.effectiveWorkMinutes, 0);
-    const avgDailyMinutes = presentDays > 0 ? Math.round(totalWorkMinutes / presentDays) : 0;
-
     // Task and leave stats
     const [totalDone, totalPending, allLeaveRequests, firm] = await Promise.all([
       tx.task.count({
@@ -569,7 +561,18 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
       })
     ]);
 
-    const approvedLeaves = allLeaveRequests.filter(l => l.status === "approved" && l.startDate >= `${new Date().getFullYear()}-01-01`);
+    // "today", the 30-day window and the leave year are the FIRM's calendar days (attendance sessions are keyed by firm-local
+    // date), not the UTC day: between 00:00 and 05:30 IST the UTC date is still yesterday and today's session was missed.
+    const today = getTodayInTimezone(firm?.timezone || "Asia/Kolkata");
+    const thirtyDaysAgoKey = addDaysToKey(today, -30);
+
+    // Calculate attendance stats (using last 30 days)
+    const thirtyDaysSessions = attendance.filter(a => a.date >= thirtyDaysAgoKey);
+    const presentDays = thirtyDaysSessions.filter(a => a.checkOutTime).length;
+    const totalWorkMinutes = thirtyDaysSessions.reduce((s, a) => s + a.effectiveWorkMinutes, 0);
+    const avgDailyMinutes = presentDays > 0 ? Math.round(totalWorkMinutes / presentDays) : 0;
+
+    const approvedLeaves = allLeaveRequests.filter(l => l.status === "approved" && l.startDate >= `${today.slice(0, 4)}-01-01`);
     const totalLeaveDaysThisYear = approvedLeaves.reduce((sum, l) => sum + l.days, 0);
     const annualQuota = firm?.annualLeaveQuota ?? 21;
     const leaveBalance = Math.max(0, annualQuota - totalLeaveDaysThisYear);
