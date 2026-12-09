@@ -88,6 +88,7 @@ model User {
   createdSiteVisits             SiteVisit[]                   @relation("SiteVisitCreator")
   siteVisitAttendances          SiteVisitAttendee[]           @relation("SiteVisitAttendeeUser")
   siteReports                   SiteReport[]                  @relation("SiteReportAuthor")
+  assignedSiteVisits            SiteVisit[]                   @relation("SiteVisitAssignee")
   profile                       UserProfile?                  @relation("ProfileOwner")
   projectDrafts                 ProjectDraft[]                @relation("ProjectDraftOwner")
 
@@ -1026,15 +1027,26 @@ model SiteVisit {
   createdById     String
   createdBy       User      @relation("SiteVisitCreator", fields: [createdById], references: [id], onDelete: Restrict)
   sourceRef       String?
+  code            String? // SV-YYYY-NNN, per firm and creation year
+  visitTypeId     String?
+  visitType       SiteVisitType? @relation(fields: [visitTypeId], references: [id], onDelete: Restrict)
+  assigneeId      String?
+  assignee        User?          @relation("SiteVisitAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  locationLink    String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
   attendees       SiteVisitAttendee[]
   scheduleChanges SiteVisitScheduleChange[]
   reports         SiteReport[]
+  followUpOf      SiteReport[]              @relation("SiteReportNextVisit")
+  issuesRaised    SiteIssue[]
+  issueChecks     SiteIssueCheck[]
 
+  @@unique([firmId, code])
   @@index([firmId, projectId, date])
   @@index([firmId, status, date])
+  @@index([assigneeId])
 }
 
 model SiteVisitAttendee {
@@ -1085,11 +1097,71 @@ model SiteReport {
   mistakesOrIssues String?
   materialsReceived String?
   workersPresent   Int?
+  arrivedTime       String? // HH:MM, firm-local
+  leftTime          String? // HH:MM, after arrivedTime
+  decisions         String?
+  followUpPriority  String? // low | medium | high
+  nextVisitDate     String? // YYYY-MM-DD
+  nextVisitId       String? // the follow-up visit this report created (unique when set)
+  nextVisit         SiteVisit? @relation("SiteReportNextVisit", fields: [nextVisitId], references: [id], onDelete: SetNull)
   sourceRef        String?
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
   @@index([firmId, projectId, date])
+  @@index([siteVisitId])
+}
+
+// Firm-wide list of site visit types (anyone in the firm may add one; nameKey blocks near-duplicates).
+model SiteVisitType {
+  id          String      @id @default(uuid())
+  firmId      String
+  name        String
+  nameKey     String
+  createdById String?
+  archivedAt  DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  visits      SiteVisit[]
+
+  @@unique([firmId, nameKey])
+}
+
+// An issue found on site (optionally raised on a visit) and the visits that re-checked it.
+model SiteIssue {
+  id              String           @id @default(uuid())
+  firmId          String
+  projectId       String
+  raisedOnVisitId String?
+  raisedOnVisit   SiteVisit?       @relation(fields: [raisedOnVisitId], references: [id], onDelete: SetNull)
+  title           String
+  description     String?
+  priority        String           @default("medium") // low | medium | high
+  status          String           @default("open") // open | resolved
+  assigneeId      String?
+  dueDate         String? // YYYY-MM-DD
+  raisedById      String
+  resolvedAt      DateTime?
+  resolvedById    String?
+  resolutionNote  String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  checks          SiteIssueCheck[]
+
+  @@index([firmId, projectId, status])
+  @@index([raisedOnVisitId])
+}
+
+model SiteIssueCheck {
+  issueId     String
+  issue       SiteIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  siteVisitId String
+  siteVisit   SiteVisit @relation(fields: [siteVisitId], references: [id], onDelete: Cascade)
+  firmId      String
+  checkedById String
+  checkedAt   DateTime  @default(now())
+
+  @@id([issueId, siteVisitId])
   @@index([siteVisitId])
 }
 
