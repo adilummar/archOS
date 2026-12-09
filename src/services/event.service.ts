@@ -132,6 +132,48 @@ async function assertAttendees(tx: AuthTx, ctx: AuthContext, project: Awaited<Re
   if (bad.length) throw httpError("Attendees must be active members of the project (or an Admin)", 422);
 }
 
+// ─── Site visit extras (number, type, assignee, map link) ───────────────────────────────────────────────────────────
+/**
+ * Next SV-YYYY-NNN code for the firm. A transaction-scoped advisory lock serialises allocation per firm, so two visits
+ * created at the same moment never get the same number (the unique (firmId, code) index is the backstop).
+ */
+export async function allocateSiteVisitCodeTx(tx: AuthTx, firmId: string): Promise<string> {
+  await tx.$queryRawUnsafe(`SELECT pg_advisory_xact_lock(hashtext($1))::text`, `site-visit-code:${firmId}`);
+  const year = new Date().getUTCFullYear();
+  const prefix = `SV-${year}-`;
+  const rows = await tx.siteVisit.findMany({ where: { firmId, code: { startsWith: prefix } }, select: { code: true } });
+  const max = rows.reduce((m, r) => Math.max(m, Number((r.code ?? "").slice(prefix.length)) || 0), 0);
+  return `${prefix}${String(max + 1).padStart(3, "0")}`;
+}
+
+/** Validates visitTypeId / assigneeId / locationLink from input (undefined = not sent). The assignee must be a project member or an Admin. */
+async function siteVisitExtras(tx: AuthTx, ctx: AuthContext, project: Awaited<ReturnType<typeof loadProject>>, input: Record<string, any>, current?: { visitTypeId: string | null }) {
+  const data: Record<string, unknown> = {};
+  if (input.visitTypeId !== undefined) {
+    if (input.visitTypeId === null || input.visitTypeId === "") data.visitTypeId = null;
+    else {
+      if (typeof input.visitTypeId !== "string") throw httpError("Invalid visit type", 422);
+      const t = await tx.siteVisitType.findFirst({ where: { id: input.visitTypeId, firmId: ctx.firmId }, select: { id: true, archivedAt: true } });
+      if (!t || (t.archivedAt && current?.visitTypeId !== t.id)) throw httpError("Unknown or archived visit type", 422);
+      data.visitTypeId = t.id;
+    }
+  }
+  if (input.assigneeId !== undefined) {
+    if (input.assigneeId === null || input.assigneeId === "") data.assigneeId = null;
+    else {
+      if (typeof input.assigneeId !== "string") throw httpError("Invalid assignee", 422);
+      try { await assertAttendees(tx, ctx, project, [input.assigneeId]); } catch { throw httpError("The assignee must be an active member of the project (or an Admin)", 422); }
+      data.assigneeId = input.assigneeId;
+    }
+  }
+  if (input.locationLink !== undefined) {
+    const t = optText(input.locationLink, "Site location link", 1000);
+    if (t && !isHttpUrl(t)) throw httpError("Site location link must be a web address starting with http:// or https://", 422);
+    data.locationLink = t ?? null;
+  }
+  return data;
+}
+
 // ─── Serialisation ───────────────────────────────────────────────────────────────────────────────────────────────────
 /** Expense notes are finance-flavoured free text: only Admin and Team Lead payloads carry them (Staff get the field removed). */
 const mayReadExpenseNote = (ctx: AuthContext) => isAdminRole(ctx) || ctx.role === "team_lead";
@@ -149,8 +191,17 @@ async function present(tx: AuthTx, cfg: KindConfig, rows: any[], scope: Scope, n
   const changers = changerIds.length ? await tx.user.findMany({ where: { id: { in: changerIds as string[] } }, select: { id: true, name: true } }) : [];
   const cname = new Map(changers.map((u) => [u.id, u.name]));
   const seeExpense = mayReadExpenseNote(ctx);
+  const typeIds = cfg.model === "siteVisit" ? Array.from(new Set(rows.map((r) => r.visitTypeId).filter(Boolean))) as string[] : [];
+  const assigneeIds = cfg.model === "siteVisit" ? Array.from(new Set(rows.map((r) => r.assigneeId).filter(Boolean))) as string[] : [];
+  const [types, assignees] = await Promise.all([
+    typeIds.length ? tx.siteVisitType.findMany({ where: { id: { in: typeIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
+    assigneeIds.length ? tx.user.findMany({ where: { id: { in: assigneeIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
+  ]);
+  const tname = new Map(types.map((t) => [t.id, t.name]));
+  const aname = new Map(assignees.map((u) => [u.id, u.name]));
   return rows.map((r) => ({
     ...r,
+    ...(cfg.model === "siteVisit" ? { visitTypeName: r.visitTypeId ? tname.get(r.visitTypeId) ?? null : null, assigneeName: r.assigneeId ? aname.get(r.assigneeId) ?? null : null } : {}),
     ...(seeExpense ? {} : { expenseNote: undefined }),
     projectName: pname.get(r.projectId) ?? null,
     attendees: attendees.filter((a: any) => a[cfg.fk] === r.id).map((a: any) => ({ userId: a.userId, name: a.user.name, avatarInitials: a.user.avatarInitials, avatarColor: a.user.avatarColor, attended: a.attended })),
@@ -229,6 +280,9 @@ export function makeEventService(kind: EventKind) {
         if (!MEETING_MODES.includes(input.mode)) throw httpError("Invalid meeting mode", 422);
         data.mode = input.mode;
         data.meetingLink = linkText(input.meetingLink) ?? null;
+      } else {
+        Object.assign(data, await siteVisitExtras(tx, ctx, project, input));
+        data.code = await allocateSiteVisitCodeTx(tx, ctx.firmId);
       }
       const row = await d(tx, cfg).create({ data });
       if (attendeeIds.length) await (tx as any)[cfg.attendee].createMany({ data: attendeeIds.map((userId) => ({ [cfg.fk]: row.id, userId })) });
@@ -259,6 +313,8 @@ export function makeEventService(kind: EventKind) {
       if (kind === "meeting") {
         if (input.mode !== undefined) { if (!MEETING_MODES.includes(input.mode)) throw httpError("Invalid meeting mode", 422); data.mode = input.mode; }
         const l = linkText(input.meetingLink); if (l !== undefined) data.meetingLink = l;
+      } else {
+        Object.assign(data, await siteVisitExtras(tx, ctx, await loadProject(tx, ctx, row.projectId), input, row));
       }
       const attendeeIds = idList(input.attendeeIds);
       if (attendeeIds) {
@@ -427,6 +483,6 @@ export async function cancelScheduledEventsForProjectTx(tx: AuthTx, ctx: AuthCon
 
 /** True when the project still owns meetings, site visits or site reports (blocks a hard delete; cancel the project instead). */
 export async function projectHasEventRecordsTx(tx: AuthTx, projectId: string): Promise<boolean> {
-  const [m, v, r] = await Promise.all([tx.meeting.count({ where: { projectId } }), tx.siteVisit.count({ where: { projectId } }), tx.siteReport.count({ where: { projectId } })]);
-  return m + v + r > 0;
+  const [m, v, r, i] = await Promise.all([tx.meeting.count({ where: { projectId } }), tx.siteVisit.count({ where: { projectId } }), tx.siteReport.count({ where: { projectId } }), tx.siteIssue.count({ where: { projectId } })]);
+  return m + v + r + i > 0;
 }
