@@ -40,7 +40,7 @@ export interface AlertCentre {
   upcoming: UpcomingItem[];
   /** Names for avatars and the activity feed (active people of the firm). */
   people: Array<{ id: string; name: string }>;
-  counts: { unread: number; unreadToMe: number; snoozed: number; critical: number; byArea: Record<AlertArea, { total: number; critical: number }> };
+  counts: { unread: number; unreadToMe: number; snoozed: number; critical: number; /** of critical: only because left open (escalation) */ escalated: number; byArea: Record<AlertArea, { total: number; critical: number }> };
 }
 
 // ── Snapshot ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -243,6 +243,7 @@ export async function getAlertCentre(ctx: AuthContext, now = new Date()): Promis
         unreadToMe: shown.filter((a) => !a.read && a.toMe).length,
         snoozed: alerts.length - shown.length,
         critical: shown.filter((a) => a.severity === "critical").length,
+        escalated: shown.filter((a) => a.escalated).length,
         byArea,
       },
     };

@@ -114,12 +114,21 @@ console.log("\n[project inactive + escalation]");
   const p = of(run(i).alerts, "project_inactive");
   check(p.length === 1 && p[0].projectId === "P2", "P2 idle 15 days fires; P1 (own limit 30 days, idle 20) and on-hold P3 do not");
   check(p[0]?.title === "Bimin Residence has had no activity for 15 days" && p[0]?.detail.endsWith("The limit for this project is 7 days."), "title and limit");
-  check(p[0]?.daysOpen === 8 && p[0]?.severity === "critical" && p[0]?.escalated, "open 8 days: warning moved up to critical (escalation after 3 days)");
+  check(p[0]?.daysOpen === 8 && p[0]?.severity === "critical" && p[0]?.escalated, "open 8 days: warning moved up to critical (escalation after 7 days)");
   i.rules = mergeRules([{ ruleKey: "escalation", enabled: false }]);
   const q = of(run(i).alerts, "project_inactive")[0];
   check(q?.severity === "warning" && !q?.escalated, "escalation off: stays a warning");
   i.rules = mergeRules([{ ruleKey: "escalation", days: 10 }]);
   check(of(run(i).alerts, "project_inactive")[0]?.severity === "warning", "escalation after 10 days: not yet");
+}
+{
+  const i = base();
+  i.tasks = [...i.tasks, task({ id: "oz", assigneeId: S2, title: "Late drawing", dueDate: ist("2026-12-01T18:00") })];
+  const all = run(i).alerts;
+  const crit = all.filter((x) => x.severity === "critical");
+  const firstEsc = crit.findIndex((x) => x.escalated);
+  check(firstEsc === -1 || crit.slice(firstEsc).every((x) => x.escalated), "within critical, genuine (overdue) alerts come before escalated ones");
+  check(crit.some((x) => !x.escalated) && crit.some((x) => x.escalated), "the fixture has both kinds (so the order check means something)");
 }
 
 console.log("\n[milestone at risk]");
@@ -254,6 +263,7 @@ console.log("\n[rules merge]");
   check(r.task_overdue.days === 9 && r.task_overdue.severity === "critical" && same(r.task_overdue.sentTo, ["admin"]), "stored values over defaults; bad severity / recipient ignored");
   check(r.task_submitted.days === null, "a rule without a day setting keeps none");
   check(Object.keys(r).length === Object.keys(ALERT_RULE_DEFAULTS).length, "unknown rules ignored");
+  check(ALERT_RULE_DEFAULTS.escalation.days === 7, "escalation default is 7 days (owner 2026-12-10)");
 }
 
 console.log(`\n=== alerts engine: ${pass} passed, ${fail} failed ===`);

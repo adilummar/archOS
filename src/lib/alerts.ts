@@ -90,7 +90,8 @@ export const ALERT_RULE_DEFAULTS: Record<AlertRuleKey, AlertRuleSetting> = {
   late_checkins: rule("late_checkins", null, 3, "warning", ["admin"]),
   visit_report_missing: rule("visit_report_missing", 1, null, "warning", ["assignee"]),
   minutes_missing: rule("minutes_missing", 1, null, "warning", ["creator"]),
-  escalation: rule("escalation", 3, null, "critical", []),
+  // 7 days (owner 2026-12-10; the mockups said 3, which turned almost every alert critical on real data).
+  escalation: rule("escalation", 7, null, "critical", []),
 };
 
 /** How far back update alerts (submitted / returned / approved) and the activity feed look. */
@@ -609,7 +610,8 @@ export function computeAlerts(input: AlertInput): AlertOutput {
   activity.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 
   const rank: Record<AlertSeverity, number> = { critical: 0, warning: 1, update: 2, done: 3 };
-  alerts.sort((a, b) => rank[a.severity] - rank[b.severity] || (a.firedAt < b.firedAt ? 1 : a.firedAt > b.firedAt ? -1 : 0));
+  // Within a severity, genuine deadline problems come before alerts that are only critical because they were left open.
+  alerts.sort((a, b) => rank[a.severity] - rank[b.severity] || Number(a.escalated) - Number(b.escalated) || (a.firedAt < b.firedAt ? 1 : a.firedAt > b.firedAt ? -1 : 0));
   load.sort((a, b) => (b.perDay ?? Infinity) - (a.perDay ?? Infinity) || a.name.localeCompare(b.name));
   return { today, alerts, load, activity };
 }
