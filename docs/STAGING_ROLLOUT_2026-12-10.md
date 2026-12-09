@@ -1,4 +1,4 @@
-# Staging rollout plan, 2026-12-10: Alert Centre + firm-day fixes (Gates A-B DONE; Gates C-D not run)
+# Staging rollout plan, 2026-12-10: Alert Centre + firm-day fixes (Gates A-C DONE: staging at 206903e with migration 20261211; Gate D not run)
 
 Each gate needs the owner's go in the session. Production is not part of it.
 
@@ -97,6 +97,23 @@ Additive and idempotent. Applied to the local `archos_cr_test` only (owner OK, 2
   Second run: still 3 policies and 8 constraints.
 - After ROLLBACK: no AlertRule / AlertState, no Project column or check, 0 policies; _prisma_migrations still 23 rows
   (last 20261210_site_visit_details); no waiting locks; Project 30 rows; health 200; RELEASE_COMMIT 6dc2e31.
+
+## 4c. Gate C record (server time 2026-12-09 ~20:00-20:05 UTC; owner said "Yes, run Gate C")
+
+- Package archos_staging_206903e.tgz: `git archive HEAD src prisma/schema.prisma prisma/migrations/20261211_alert_centre`,
+  437 files, 785,359 B, sha256 2e466938896812ed…3e2166 equal on both sides; no .env / key files. src and prisma at 206903e are
+  identical to the last code commit 019391d (later commits are docs only).
+- Dry run first: 10 files added, 9 changed, 416 timestamp-only, no deletions. Then `rsync -a --delete` src; src byte-identical to the
+  package; schema.prisma and the 20261211 migration folder copied.
+- `prisma migrate deploy` (migrate URL in-process, never printed): 24 migrations found, applied 20261211_alert_centre, exit 0;
+  _prisma_migrations row finished, not rolled back (24 rows); AlertRule / AlertState RLS on, 3 policies, 48 grants, Project
+  column present, 30 projects (same as the rehearsal).
+- `prisma generate` ok; `npm run build` exit 0, BUILD_ID in-hSfrJOaw0RvbtrxKVg -> WZX32nnRND3ZjczLEp8tP;
+  `pm2 restart archos-staging --update-env` only (restarts 3 -> 4); RELEASE_COMMIT 206903e.
+- Checks: health 200 ×3; /archdemo/login 200; /archdemo/dashboard 307; /api/v1/alerts and /alerts/count unauthenticated 401;
+  x-test-user-id probe 401; alert routes (alerts, count, state, rules, project-limit) in the build; error log 41,521 B before and
+  after (no new lines); archos-prod online, restarts 0, not touched (health 200). No firm has ALERTS yet.
+- /tmp: package and build log kept for reference; unpacked copy and the Gate B file removed.
 
 ## 5. Rollback
 
