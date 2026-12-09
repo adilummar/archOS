@@ -13,7 +13,7 @@ import { ApiError } from "@/lib/api-client";
 import { C, input } from "@/components/events/EventDialogs";
 
 const linkBtn: React.CSSProperties = { background: "none", border: 0, padding: 0, color: C.green, fontSize: 12, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 };
-const chip: React.CSSProperties = { padding: "4px 10px", borderRadius: 99, fontSize: 12, border: `1px solid ${C.line}`, background: "transparent", color: C.text, cursor: "pointer" };
+const chip: React.CSSProperties = { padding: "4px 10px", borderRadius: 99, fontSize: 12, borderWidth: 1, borderStyle: "solid", borderColor: C.line, background: "transparent", color: C.text, cursor: "pointer" };
 
 export function VisitTypePicker({ id, value, onChange, disabled }: { id?: string; value: string; onChange: (id: string) => void; disabled?: boolean }) {
   const firmId = useAuthStore((s) => s.firm?.id ?? "");

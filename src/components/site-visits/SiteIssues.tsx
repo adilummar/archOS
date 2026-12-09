@@ -34,7 +34,7 @@ export function PriorityPill({ p }: { p: IssuePriority }) {
   return <span style={{ padding: "2px 10px", borderRadius: 99, fontSize: 11, fontWeight: 600, color: c, border: `1px solid ${c}66`, background: `${c}14`, whiteSpace: "nowrap" }}>{PRIORITY_LABEL[p]}</span>;
 }
 
-const actBtn = (color: string = C.text): React.CSSProperties => ({ fontSize: 11, padding: "3px 8px", borderRadius: 6, border: `1px solid ${C.line}`, background: "transparent", color, cursor: "pointer" });
+const actBtn = (color: string = C.text): React.CSSProperties => ({ fontSize: 11, padding: "3px 8px", borderRadius: 6, borderWidth: 1, borderStyle: "solid", borderColor: C.line, background: "transparent", color, cursor: "pointer" });
 
 /**
  * One issue. `recheck` adds the "re-checked on this visit" tick; `actions` shows Edit / Mark resolved / Reopen; `members` feeds the
@@ -50,6 +50,8 @@ export function IssueCard({ issue, recheck, actions = true, today, members }: {
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState(false);
   const [showMore, setShowMore] = useState(false);
+  // set once resolved: keeps the buttons hidden until the refreshed list moves the card to "Previously solved"
+  const [resolvedLocally, setResolvedLocally] = useState(false);
   const checked = !!recheck && issue.checks.some((c) => c.siteVisitId === recheck.visitId);
   const overdue = isOverdue(issue, today);
   const run = async (fn: () => Promise<unknown>, ok: string) => {
@@ -57,12 +59,12 @@ export function IssueCard({ issue, recheck, actions = true, today, members }: {
     setBusy(true);
     try { await fn(); toast(ok, "success"); return true; } catch (e) { toast((e instanceof Error && e.message) || "Something went wrong", "error"); return false; } finally { setBusy(false); }
   };
-  const resolve = async () => { if (await run(() => m.resolve.mutateAsync({ id: issue.id, note: note.trim() || null }), "Issue resolved")) { setResolving(false); setNote(""); } };
+  const resolve = async () => { if (await run(() => m.resolve.mutateAsync({ id: issue.id, note: note.trim() || null }), "Issue resolved")) { setResolvedLocally(true); setResolving(false); setNote(""); } };
   const meta = [issue.raisedOnVisitTitle ? `From: ${issue.raisedOnVisitTitle}` : "Raised separately", issue.raisedByName ? `by ${issue.raisedByName}` : null, issue.assigneeName ? `→ ${issue.assigneeName}` : null].filter(Boolean).join(" · ");
   const longText = (issue.description ?? "").length > 140;
   return (
     <div data-testid="issue-card" data-status={issue.status} data-overdue={overdue || undefined}
-      style={{ border: `1px solid ${overdue ? "rgba(255,154,143,0.45)" : C.line}`, borderLeft: `3px solid ${issue.status === "resolved" ? C.muted : PRIORITY_COLOR[issue.priority]}`, borderRadius: 10, padding: "10px 12px", display: "flex", gap: 10, alignItems: "flex-start", opacity: issue.status === "resolved" ? 0.8 : 1 }}>
+      style={{ borderTop: `1px solid ${overdue ? "rgba(255,154,143,0.45)" : C.line}`, borderRight: `1px solid ${overdue ? "rgba(255,154,143,0.45)" : C.line}`, borderBottom: `1px solid ${overdue ? "rgba(255,154,143,0.45)" : C.line}`, borderLeft: `3px solid ${issue.status === "resolved" ? C.muted : PRIORITY_COLOR[issue.priority]}`, borderRadius: 10, padding: "10px 12px", display: "flex", gap: 10, alignItems: "flex-start", opacity: issue.status === "resolved" ? 0.8 : 1 }}>
       {recheck && (
         <input type="checkbox" aria-label={`Re-checked on this visit: ${issue.title}`} checked={checked} disabled={busy || recheck.disabled} style={{ marginTop: 3 }} data-testid="issue-recheck"
           onChange={(e) => run(() => m.check.mutateAsync({ id: issue.id, siteVisitId: recheck.visitId, checked: e.target.checked }), e.target.checked ? "Marked as re-checked" : "Re-check removed")} />
@@ -86,7 +88,7 @@ export function IssueCard({ issue, recheck, actions = true, today, members }: {
         </div>
         {issue.checks.length > 0 && <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>Re-checked {issue.checks.length}× · last by {issue.checks[issue.checks.length - 1].checkedByName ?? "—"} on {shortDay(issue.checks[issue.checks.length - 1].checkedAt.slice(0, 10))}</div>}
         {issue.status === "resolved" && <div style={{ fontSize: 11, color: C.green, marginTop: 2, overflowWrap: "anywhere" }}>Resolved{issue.resolvedByName ? ` by ${issue.resolvedByName}` : ""}{issue.resolvedAt ? ` · ${shortDay(issue.resolvedAt.slice(0, 10))}` : ""}{issue.resolutionNote ? `: ${issue.resolutionNote}` : ""}</div>}
-        {actions && !resolving && (
+        {actions && !resolving && !(resolvedLocally && issue.status === "open") && (
           <div style={{ marginTop: 6, display: "flex", gap: 6, flexWrap: "wrap" }}>
             {issue.status === "open"
               ? <>
