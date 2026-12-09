@@ -44,6 +44,8 @@ model Firm {
   activityLogs     ActivityLog[]
   leaveRequests    LeaveRequest[]
   holidays         FirmHoliday[]
+  alertRules       AlertRule[]
+  alertStates      AlertState[]
 }
 
 // ─── USERS (STAFF) ─────────────────────────────────────────────────────────
@@ -91,6 +93,7 @@ model User {
   assignedSiteVisits            SiteVisit[]                   @relation("SiteVisitAssignee")
   profile                       UserProfile?                  @relation("ProfileOwner")
   projectDrafts                 ProjectDraft[]                @relation("ProjectDraftOwner")
+  alertStates                   AlertState[]
 
   @@index([firmId])
 }
@@ -165,6 +168,7 @@ model Project {
   statusEffectiveDate   DateTime?
   expectedResumeDate    DateTime?
   statusNote            String?
+  alertInactiveDays     Int? // Alert Centre: days without activity before "Project inactive" fires (NULL = firm rule default)
   fileRequestWindowDays Int       @default(7)
   chatEnabled           Boolean   @default(true)
   createdAt             DateTime  @default(now())
@@ -1175,4 +1179,41 @@ model PlatformAdmin {
   active       Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+}
+
+// ─── ALERT CENTRE ─────────────────────────────────────────────────────────────────────────────────────────────────────
+// Alerts are computed from live data when read (src/lib/alerts.ts); only rule settings and per-person read / snooze state
+// are stored. RLS: firm_isolation on both; AlertState also has a restrictive own_rows policy (app.current_user_id).
+
+model AlertRule {
+  id          String   @id @default(uuid())
+  firmId      String
+  firm        Firm     @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  ruleKey     String // see ALERT_RULE_KEYS in src/lib/alerts.ts
+  enabled     Boolean  @default(true)
+  days        Int? // "fires after" (meaning depends on the rule)
+  threshold   Int? // a count limit (staff load per working day, late check-ins per month, milestone % done)
+  severity    String // update | warning | critical | done
+  sentTo      String[] @default([]) // assignee | team_lead | admin | creator
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([firmId, ruleKey])
+}
+
+model AlertState {
+  id           String    @id @default(uuid())
+  firmId       String
+  firm         Firm      @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  alertKey     String
+  readAt       DateTime?
+  snoozedUntil String? // YYYY-MM-DD (firm day): hidden until this day starts
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([firmId, userId, alertKey])
+  @@index([userId])
 }
