@@ -86,8 +86,8 @@ export function IssueCard({ issue, recheck, actions = true, today, members }: {
         <div style={{ fontSize: 11, color: C.muted, marginTop: 3 }}>
           {meta}{issue.dueDate ? <> · <span style={{ color: overdue ? C.red : C.muted }}>due {shortDay(issue.dueDate)}</span></> : null}
         </div>
-        {issue.checks.length > 0 && <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>Re-checked {issue.checks.length}× · last by {issue.checks[issue.checks.length - 1].checkedByName ?? "—"} on {shortDay(issue.checks[issue.checks.length - 1].checkedAt.slice(0, 10))}</div>}
-        {issue.status === "resolved" && <div style={{ fontSize: 11, color: C.green, marginTop: 2, overflowWrap: "anywhere" }}>Resolved{issue.resolvedByName ? ` by ${issue.resolvedByName}` : ""}{issue.resolvedAt ? ` · ${shortDay(issue.resolvedAt.slice(0, 10))}` : ""}{issue.resolutionNote ? `: ${issue.resolutionNote}` : ""}</div>}
+        {issue.checks.length > 0 && <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>Re-checked {issue.checks.length}× · last by {issue.checks[issue.checks.length - 1].checkedByName ?? "—"} on {shortDay(issue.checks[issue.checks.length - 1].checkedAt)}</div>}
+        {issue.status === "resolved" && <div style={{ fontSize: 11, color: C.green, marginTop: 2, overflowWrap: "anywhere" }}>Resolved{issue.resolvedByName ? ` by ${issue.resolvedByName}` : ""}{issue.resolvedAt ? ` · ${shortDay(issue.resolvedAt)}` : ""}{issue.resolutionNote ? `: ${issue.resolutionNote}` : ""}</div>}
         {actions && !resolving && !(resolvedLocally && issue.status === "open") && (
           <div style={{ marginTop: 6, display: "flex", gap: 6, flexWrap: "wrap" }}>
             {issue.status === "open"
