@@ -113,3 +113,19 @@ export function useSiteReportMutations() {
     remove: useMutation({ mutationFn: (id: string) => api.delete<{ success: boolean }>(`/api/v1/site-reports/${id}`), ...opts }),
   };
 }
+
+// ─── Site visit clash check (warn only) ──────────────────────────────────────────────────────────────────────────────
+export interface ClashBooking { kind: "meeting" | "siteVisit"; time: string; durationMinutes: number; title: string | null }
+export interface ClashPerson { userId: string; name: string; leave: "approved" | "pending" | null; deadlines: number; bookings: ClashBooking[] }
+export interface SiteVisitClashes { date: string; people: ClashPerson[] }
+
+/** Leave, task deadlines and other bookings of the project's members on one day. Admin / the project's Team Lead only. */
+export function useSiteVisitClashes(projectId: string, date: string, excludeId?: string, enabled = true) {
+  return useQuery({
+    queryKey: ["site-visit-clashes", projectId, date, excludeId ?? ""] as const,
+    queryFn: () => api.get<SiteVisitClashes>(`/api/v1/projects/${projectId}/site-visit-clashes`, { date, ...(excludeId ? { excludeId } : {}) }),
+    enabled: enabled && !!projectId && /^\d{4}-\d{2}-\d{2}$/.test(date),
+    staleTime: 30_000,
+    retry: false,
+  });
+}

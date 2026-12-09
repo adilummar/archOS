@@ -106,7 +106,7 @@ const CALENDAR_VIEWS = [
 ] as const;
 
 /** Meetings, site visits and site reports. */
-const EVENT_VIEWS = ["events", "event-counts", "site-reports", "project-logs", "dashboard-summary"] as const;
+const EVENT_VIEWS = ["events", "event-counts", "site-reports", "site-visit-clashes", "project-logs", "dashboard-summary"] as const;
 
 /** Client revisions on a task. */
 const CLIENT_REVISION_VIEWS = [
