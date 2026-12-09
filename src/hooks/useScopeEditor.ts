@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
-import { invalidateProjectData, invalidateTaskData } from "@/lib/query-invalidation";
+import { invalidateProjectAndTaskData } from "@/lib/query-invalidation";
 import { templateKeys } from "./useTemplates";
 import type { ProjectStage, Task, ProjectTemplate } from "@/lib/store/types";
 
@@ -10,8 +10,7 @@ export function useScopeEditor(projectId: string, firmId: string) {
   // Scope edits change stages AND tasks. The old list refreshed ["tasks", firmId], which (prefix match) missed the
   // project's own task list ["tasks", "project", firmId, projectId], so the Tasks tab stayed stale.
   const invalidateScope = () => {
-    invalidateProjectData(queryClient);
-    invalidateTaskData(queryClient);
+    invalidateProjectAndTaskData(queryClient);
   };
 
   const createStage = useMutation({

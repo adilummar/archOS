@@ -125,3 +125,8 @@ export const invalidateAttendanceData = (qc: QueryClient) => invalidateRoots(qc,
 export const invalidateCalendarData = (qc: QueryClient) => invalidateRoots(qc, CALENDAR_VIEWS);
 export const invalidateEventData = (qc: QueryClient) => invalidateRoots(qc, EVENT_VIEWS);
 export const invalidateClientRevisionData = (qc: QueryClient) => invalidateRoots(qc, CLIENT_REVISION_VIEWS);
+/**
+ * Project AND task data in one pass (project create / delete / cancel, scope edits, new milestone). Calling the two
+ * helpers back to back invalidated the shared keys twice, and the second call cancelled and restarted the first fetch.
+ */
+export const invalidateProjectAndTaskData = (qc: QueryClient) => invalidateRoots(qc, [...PROJECT_VIEWS, ...TASK_VIEWS]);

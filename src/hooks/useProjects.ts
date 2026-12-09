@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
-import { invalidateProjectData, invalidateTaskData } from '@/lib/query-invalidation';
+import { invalidateProjectData, invalidateProjectAndTaskData } from '@/lib/query-invalidation';
 import type { Project, ActivityLog, ProjectStage } from '@/lib/store/types';
 
 export const projectKeys = {
@@ -97,12 +97,12 @@ export function useInstantiateProject(firmId: string) {
     mutationFn: (data: any) => api.post<any>('/api/v1/projects/instantiate', { ...data, firmId }),
     // Creates the project AND its stages/tasks.
     onSuccess: () => {
-      invalidateProjectData(queryClient);
-      invalidateTaskData(queryClient);
+      invalidateProjectAndTaskData(queryClient);
     },
   });
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- signature kept for callers; invalidation is firm-agnostic
 export function useUpdateProject(firmId: string) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -118,12 +118,12 @@ export function useDeleteProject(firmId: string) {
     mutationFn: (projectId: string) => api.delete<any>(`/api/v1/projects/${projectId}?firmId=${firmId}`),
     // Deleting / archiving a project also removes its tasks from every list.
     onSuccess: () => {
-      invalidateProjectData(queryClient);
-      invalidateTaskData(queryClient);
+      invalidateProjectAndTaskData(queryClient);
     },
   });
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- signature kept for callers; invalidation is firm-agnostic
 export function useCancelProject(firmId: string) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -131,8 +131,7 @@ export function useCancelProject(firmId: string) {
       api.post<any>(`/api/v1/projects/${projectId}/cancel`, { reason }),
     // Cancelling a project cancels its open tasks too.
     onSuccess: () => {
-      invalidateProjectData(queryClient);
-      invalidateTaskData(queryClient);
+      invalidateProjectAndTaskData(queryClient);
     },
   });
 }

@@ -4,7 +4,7 @@ import { Drawer } from "../shared/Drawer";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useQueryClient } from "@tanstack/react-query";
 import { useProject } from "@/hooks/useProjects";
-import { invalidateProjectData, invalidateTaskData } from "@/lib/query-invalidation";
+import { invalidateProjectAndTaskData } from "@/lib/query-invalidation";
 import { createProjectStage } from "@/app/actions/project.actions";
 import { toast } from "@/lib/store/toast.store";
 
@@ -46,8 +46,7 @@ export function NewStageDrawer({ open, onClose, projectId }: Props) {
 
       // The server action's revalidatePath does not touch the client cache: refresh the project, its stages and the
       // task lists so the new milestone appears without a page reload.
-      invalidateProjectData(queryClient);
-      invalidateTaskData(queryClient);
+      invalidateProjectAndTaskData(queryClient);
 
       toast("Milestone added successfully", "success");
       onClose();
