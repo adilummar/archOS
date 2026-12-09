@@ -15,7 +15,7 @@ import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } fro
 import { format, parseISO } from "date-fns";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, ExternalLink, Loader2, Maximize2, Minimize2, RefreshCw } from "lucide-react";
 import { VisitTypePicker } from "./VisitTypePicker";
-import { IssueCard } from "./SiteIssues";
+import { IssueCard, isOverdue, sortIssues } from "./SiteIssues";
 import { Drawer } from "@/components/shared/Drawer";
 import { toast } from "@/lib/store/toast.store";
 import { C, CancelDialog, RescheduleDialog, input, label, type Person } from "@/components/events/EventDialogs";
@@ -191,12 +191,14 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
   const valid = missing.length === 0;
 
   // ── Section states and progress ───────────────────────────────────────────────────────────────────────────────────
-  const openIssues = issues.filter((i) => i.status === "open");
+  // issues to re-check on this visit = open ones not raised on this very visit
+  const toRecheck = issues.filter((i) => i.status === "open" && (!visit || i.raisedOnVisitId !== visit.id));
+  const recheckedHere = visit ? toRecheck.filter((i) => i.checks.some((c) => c.siteVisitId === visit.id)).length : 0;
   const state: Record<SectionId, SectionState> = {
     details: location.trim() && agenda.trim() ? "completed" : location.trim() || agenda.trim() ? "in_progress" : "not_started",
     team: chosen.length > 0 ? "completed" : "not_started",
     report: report && !reportDirty ? "completed" : reportDirty ? "in_progress" : "not_started",
-    issues: openIssues.length === 0 ? "not_started" : !visit || openIssues.every((i) => i.checks.some((c) => c.siteVisitId === visit.id)) ? (visit ? "completed" : "not_started") : openIssues.some((i) => i.checks.some((c) => c.siteVisitId === visit.id)) ? "in_progress" : "not_started",
+    issues: !visit || toRecheck.length === 0 ? "not_started" : recheckedHere === toRecheck.length ? "completed" : recheckedHere > 0 ? "in_progress" : "not_started",
     photos: "soon",
     status: (isNew ? "scheduled" : target) === "scheduled" ? "not_started" : "completed",
   };
@@ -204,7 +206,7 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
     details: state.details === "completed" ? "Completed" : state.details === "in_progress" ? "In progress" : "Not started",
     team: chosen.length > 0 ? `${chosen.length} invited` : "Nobody invited",
     report: report && !reportDirty ? (linked.length > 1 ? `Filed (${linked.length})` : "Filed") : reportDirty ? "In progress" : "Not started",
-    issues: openIssues.length ? `${openIssues.length} open` : "None open",
+    issues: !toRecheck.length ? "None to re-check" : visit && visit.status !== "cancelled" ? `${recheckedHere} of ${toRecheck.length} re-checked` : `${toRecheck.length} open`,
     photos: "Coming soon",
     status: { scheduled: "Scheduled", held: "Completed", cancelled: "Cancelled" }[isNew ? "scheduled" : target],
   };
@@ -403,7 +405,7 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
         </div>
       );
     })(),
-    issues: <IssuesBody projectId={projectId} visit={visit} isNew={isNew} issues={issues} />,
+    issues: <IssuesBody projectId={projectId} visit={visit} isNew={isNew} issues={issues} today={today} members={people} />,
     photos: <div style={soonNote}>Photo uploads are coming later.</div>,
     status: (() => {
       if (isNew) return <div style={{ fontSize: 12, color: C.muted }}>New visits start as <b style={{ color: C.text }}>Scheduled</b>.</div>;
@@ -596,14 +598,16 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
   );
 }
 
-function IssuesBody({ projectId, visit, isNew, issues }: { projectId: string; visit?: EventRecord; isNew: boolean; issues: SiteIssueRecord[] }) {
+function IssuesBody({ projectId, visit, isNew, issues, today, members }: { projectId: string; visit?: EventRecord; isNew: boolean; issues: SiteIssueRecord[]; today: string; members: Person[] }) {
   const im = useSiteIssueMutations();
-  const openIssues = issues.filter((i) => i.status === "open");
   const [newTitle, setNewTitle] = useState("");
   const [newPri, setNewPri] = useState<IssuePriority>("medium");
   const [adding, setAdding] = useState(false);
   const canRecheck = !!visit && visit.status !== "cancelled";
-  const resolvedCount = issues.length - openIssues.length;
+  const open = sortIssues(issues.filter((i) => i.status === "open"));
+  const raisedHere = visit ? sortIssues(issues.filter((i) => i.raisedOnVisitId === visit.id)) : [];
+  const earlier = open.filter((i) => !visit || i.raisedOnVisitId !== visit.id);
+  const overdue = earlier.filter((i) => isOverdue(i, today)).length;
   const raise = async () => {
     if (!newTitle.trim() || adding) return;
     setAdding(true);
@@ -615,10 +619,15 @@ function IssuesBody({ projectId, visit, isNew, issues }: { projectId: string; vi
   };
   return (
     <div style={{ display: "grid", gap: 10 }} data-testid="issues-body">
-      <span style={label}>Open issues{canRecheck ? " · tick those re-checked on this visit" : ""}</span>
-      {openIssues.length === 0 ? <div style={{ fontSize: 12, color: C.muted }}>No open issues on this project.</div>
-        : <div style={{ display: "grid", gap: 8 }}>{openIssues.map((i) => <IssueCard key={i.id} issue={i} recheck={canRecheck && visit ? { visitId: visit.id } : undefined} actions={false} />)}</div>}
-      {resolvedCount > 0 && <div style={{ fontSize: 11, color: C.muted }}>{resolvedCount} solved issue{resolvedCount > 1 ? "s" : ""}: see Site issues on the tab.</div>}
+      <span style={label}>{visit ? "Open issues from earlier" : "Open issues"}{canRecheck && earlier.length ? " · tick those re-checked on this visit" : ""}{overdue ? ` · ${overdue} overdue` : ""}</span>
+      {earlier.length === 0 ? <div style={{ fontSize: 12, color: C.muted }}>Nothing to re-check.</div>
+        : <div style={{ display: "grid", gap: 8 }} data-testid="issues-earlier">{earlier.map((i) => <IssueCard key={i.id} issue={i} today={today} members={members} recheck={canRecheck && visit ? { visitId: visit.id } : undefined} />)}</div>}
+      {raisedHere.length > 0 && (
+        <>
+          <span style={label}>Raised on this visit</span>
+          <div style={{ display: "grid", gap: 8 }} data-testid="issues-raised-here">{raisedHere.map((i) => <IssueCard key={i.id} issue={i} today={today} members={members} />)}</div>
+        </>
+      )}
       {visit?.status !== "cancelled" && (
         <div>
           <span style={label}>Raise a new issue</span>
@@ -631,12 +640,12 @@ function IssuesBody({ projectId, visit, isNew, issues }: { projectId: string; vi
             <button type="button" onClick={raise} disabled={!newTitle.trim() || adding} style={{ ...smallBtn, minHeight: 38, opacity: newTitle.trim() ? 1 : 0.5 }} data-testid="issue-add">{adding ? <Loader2 size={12} className="animate-spin" /> : null}Add</button>
           </div>
           {isNew && <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>Issues raised before the visit is saved are not linked to it.</div>}
+          {!isNew && <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>Issues save straight away; use Edit on an issue to add an assignee, due date or details.</div>}
         </div>
       )}
     </div>
   );
 }
-
 
 function StateIcon({ state }: { state: SectionState }) {
   const color = STATE_COLOR[state];

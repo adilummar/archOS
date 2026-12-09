@@ -16,7 +16,7 @@ import { CalendarDays, ChevronDown, ChevronUp, Download, Plus } from "lucide-rea
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useProjects } from "@/hooks/useProjects";
 import { useEvents, useSiteIssues, useSiteReports, type EventRecord, type SiteReportRecord } from "@/hooks/useEvents";
-import { IssueCard, RaiseIssueDialog } from "@/components/site-visits/SiteIssues";
+import { IssueCard, RaiseIssueDialog, isOverdue, sortIssues } from "@/components/site-visits/SiteIssues";
 import { getTodayInTimezone } from "@/lib/timezone";
 import { EventPanel } from "@/components/events/EventPanel";
 import { LinkedReports, SiteReportsPanel } from "@/components/events/SiteReportsPanel";
@@ -139,8 +139,9 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
   const timedCount = timed.filter((x) => x !== null).length;
   const onSite = held.reduce((s, v, i) => s + (timed[i] ?? v.durationMinutes), 0);
   const issues = useMemo(() => issuesQ.data ?? [], [issuesQ.data]);
-  const openIssues = issues.filter((i) => i.status === "open");
-  const solvedIssues = issues.filter((i) => i.status === "resolved");
+  const openIssues = sortIssues(issues.filter((i) => i.status === "open"));
+  const solvedIssues = sortIssues(issues.filter((i) => i.status === "resolved"));
+  const overdueIssues = openIssues.filter((i) => isOverdue(i, today)).length;
   const lastHeld = held[0];
   const lastIssue = lastHeld ? openIssues.filter((i) => i.raisedOnVisitId === lastHeld.id).length : 0;
   const minutesOf = (v: EventRecord) => actualMinutes(v, reports);
@@ -194,7 +195,7 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
         {tile("This month", visits.filter((v) => v.status === "scheduled" && inMonth(v.date)).length, "scheduled", "tile-month")}
         {tile("Visits done", held.length, "all time", "tile-done")}
         {tile("Time on site", held.length ? hm(onSite) : "—", !held.length ? "total" : timedCount === held.length ? "total" : `${timedCount} of ${held.length} timed, rest planned`, "tile-time", "From the arrived / left times in each held visit's report; visits without them count their planned duration.")}
-        {tile("Open issues", openIssues.length, "to resolve", "tile-issues")}
+        {tile("Open issues", openIssues.length, overdueIssues ? `${overdueIssues} overdue` : "to resolve", "tile-issues")}
         <div style={{ display: "grid", gap: 8, alignContent: "stretch" }}>
           {canCreate && <button type="button" onClick={() => setDrawer({})} data-testid="schedule-visit" style={{ ...smallBtn(true), minHeight: 0, height: "100%", fontSize: 13, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}><Plus size={14} /> Schedule site visit</button>}
           {canReport && project?.status !== "cancelled" && <button type="button" onClick={() => setRaising(true)} data-testid="raise-issue" style={{ ...smallBtn(), minHeight: 0, height: "100%", fontSize: 13, color: C.red, borderColor: "rgba(255,154,143,0.45)" }}>+ Raise issue</button>}
@@ -319,7 +320,7 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
               : issuesQ.isLoading ? <div style={{ fontSize: 12, color: C.muted }}>Loading issues…</div>
               : (issueTab === "open" ? openIssues : solvedIssues).length === 0
                 ? <div style={{ fontSize: 12, color: C.muted, padding: "6px 2px" }}>{issueTab === "open" ? "Nothing to solve." : "No solved issues yet."}</div>
-                : <div style={{ display: "grid", gap: 8 }}>{(issueTab === "open" ? openIssues : solvedIssues).map((i) => <IssueCard key={i.id} issue={i} actions={canReport && project?.status !== "cancelled"} />)}</div>}
+                : <div style={{ display: "grid", gap: 8 }}>{(issueTab === "open" ? openIssues : solvedIssues).map((i) => <IssueCard key={i.id} issue={i} today={today} members={members} actions={canReport && project?.status !== "cancelled"} />)}</div>}
           </div>
 
           <div style={card} data-testid="reports-summary">
