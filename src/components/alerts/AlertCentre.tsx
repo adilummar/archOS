@@ -47,9 +47,10 @@ function whenLabel(a: AlertView): string {
   if (a.dueDay) return `Due ${dayFmt(a.dueDay)}`;
   return a.daysOpen === 0 ? "Today" : `${a.daysOpen} day${a.daysOpen === 1 ? "" : "s"}`;
 }
-/** Today = new today or critical; this week = up to 6 days open; earlier = the rest. */
+/** Today = new today or genuinely critical (overdue, deadlines); this week = up to 6 days open; earlier = the rest.
+ *  Escalated alerts (critical only because left open) stay in their age group so they cannot flood "today". */
 function groupOf(a: AlertView): "today" | "week" | "earlier" {
-  if (a.daysOpen === 0 || a.severity === "critical") return "today";
+  if (a.daysOpen === 0 || (a.severity === "critical" && !a.escalated)) return "today";
   return a.daysOpen <= 6 ? "week" : "earlier";
 }
 const GROUP_LABEL = { today: "Needs action today", week: "This week", earlier: "Earlier" } as const;
@@ -82,7 +83,11 @@ function Tile({ title, value, sub, color, children, testid }: { title: string; v
     </div>
   );
 }
-const tiles: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 };
+const tiles: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 };
+/** Phone layout: an alert row's date, recipients and buttons move under the text instead of squeezing it. */
+const RESPONSIVE_CSS = `@media (max-width: 600px) {
+  [data-testid="alert-centre"] .ac-side { flex-basis: 100% !important; flex-direction: row !important; flex-wrap: wrap; align-items: center !important; justify-content: space-between; padding-left: 42px; }
+}`;
 
 // ── Alert row ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -93,10 +98,10 @@ function AlertRow({ a, slug, names, onState, onOpen }: {
   const href = linkFor(slug, a);
   const sev = SEV_COLOR[a.severity];
   return (
-    <div data-testid="alert-row" data-rule={a.rule} data-read={a.read ? "1" : "0"}
-      style={{ display: "flex", gap: 12, padding: "12px 16px", borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: C.line, alignItems: "flex-start", opacity: a.snoozed ? 0.55 : 1 }}>
+    <div data-testid="alert-row" data-rule={a.rule} data-read={a.read ? "1" : "0"} className="ac-row"
+      style={{ display: "flex", flexWrap: "wrap", gap: 12, padding: "12px 16px", borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: C.line, alignItems: "flex-start", opacity: a.snoozed ? 0.55 : 1 }}>
       <Avatar name={a.subjectUserId ? names.get(a.subjectUserId) : a.projectName} />
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ flex: "1 1 0", minWidth: 0 }}>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
           <span style={tag(sev)}>{RULE_TAG[a.rule]}</span>
           {a.escalated && <span style={tag(C.red)} title="Unresolved for a while: moved up to critical">Escalated</span>}
@@ -109,7 +114,7 @@ function AlertRow({ a, slug, names, onState, onOpen }: {
           {a.projectName ? <>{a.projectName} › </> : null}{a.detail}
         </div>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6, flex: "none" }}>
+      <div className="ac-side" style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6, flex: "none" }}>
         <span style={{ fontSize: 12, color: C.muted, whiteSpace: "nowrap" }}>{whenLabel(a)}</span>
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
           {a.badge && <span style={tag(C.amber)}>{a.badge}</span>}
@@ -280,6 +285,7 @@ function Overview({ data, slug, names, goTab, onOpen }: { data: AlertCentreData;
   const live = data.alerts.filter((a) => !a.snoozed);
   const imp = live.filter(important);
   const critical = live.filter((a) => a.severity === "critical");
+  const escalatedN = critical.filter((a) => a.escalated).length;
   const next = data.upcoming[0];
   const urgent = imp.slice(0, 5);
   const [range, setRange] = useState<"week" | "month">("week");
@@ -292,8 +298,9 @@ function Overview({ data, slug, names, goTab, onOpen }: { data: AlertCentreData;
         <Tile title="Needs action" value={<>{imp.length}<span style={{ fontSize: 16, color: C.muted, fontWeight: 500 }}> / {live.length}</span></>} sub="Important alerts that are still open" testid="tile-needs-action">
           <div style={{ height: 5, borderRadius: 3, background: "#2A2A2A", marginTop: 8, overflow: "hidden" }}><div style={{ width: `${live.length ? (imp.length / live.length) * 100 : 0}%`, height: "100%", background: C.amber }} /></div>
         </Tile>
-        <Tile title="Critical" value={critical.length} color={critical.length ? C.red : undefined} sub="Deadlines and overdue work" testid="tile-critical">
-          {critical.length > 0 && <div style={{ marginTop: 6 }}><span style={tag(C.red)}>Act today</span></div>}
+        <Tile title="Critical" value={critical.length} color={critical.length ? C.red : undefined} testid="tile-critical"
+          sub={escalatedN ? <>{critical.length - escalatedN} overdue or due · {escalatedN} left open too long</> : "Deadlines and overdue work"}>
+          {critical.length - escalatedN > 0 && <div style={{ marginTop: 6 }}><span style={tag(C.red)}>Act today</span></div>}
         </Tile>
         <Tile title="Next visit or meeting" value={next ? <>{daysTo(next.date)}<span style={{ fontSize: 16, color: C.muted, fontWeight: 500 }}> {daysTo(next.date) === 1 ? "day" : "days"}</span></> : "—"}
           sub={next ? `${next.title} · ${next.projectName ?? ""}` : "Nothing scheduled in the next 30 days"} />
@@ -422,6 +429,7 @@ export function AlertCentre({ firmId, firmSlug }: { firmId: string; firmSlug: st
 
   return (
     <div style={{ padding: "24px clamp(16px, 3vw, 40px)", maxWidth: 1180, margin: "0 auto", display: "grid", gap: 16 }} data-testid="alert-centre">
+      <style>{RESPONSIVE_CSS}</style>
       <nav aria-label="Breadcrumb" style={{ fontSize: 13, color: C.muted }}>Alerts <span aria-hidden="true">/</span> <span style={{ color: C.text, fontWeight: 600 }}>{current.label}</span></nav>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
         <h1 style={{ fontSize: 28, fontWeight: 700, color: C.text, margin: 0, letterSpacing: "0.02em" }}>ALERT CENTRE</h1>

@@ -31,12 +31,12 @@ function ComingSoon({ firmSlug }: { firmSlug: string }) {
   return (
     <div style={{ padding: "24px clamp(16px, 3vw, 40px)", maxWidth: 760, margin: "0 auto" }} data-testid="notification-center">
       <div style={{ marginBottom: 20 }}>
-        <h1 style={{ fontSize: 22, fontWeight: 700, color: C.text, margin: 0 }}>Notification Center</h1>
+        <h1 style={{ fontSize: 22, fontWeight: 700, color: C.text, margin: 0 }}>Alert Centre</h1>
         <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>Approvals, assignments and reminders in one place.</div>
       </div>
 
       <section
-        aria-label="Notification Center is coming soon"
+        aria-label="Alert Centre is coming soon"
         data-testid="notification-center-coming-soon"
         style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: "36px clamp(18px, 4vw, 40px)", textAlign: "center" }}
       >
@@ -50,9 +50,9 @@ function ComingSoon({ firmSlug }: { firmSlug: string }) {
           </span>
         </div>
 
-        <h2 style={{ margin: "14px 0 0", fontSize: 18, fontWeight: 600, color: C.text }}>We are building your notification center</h2>
+        <h2 style={{ margin: "14px 0 0", fontSize: 18, fontWeight: 600, color: C.text }}>We are building your Alert Centre</h2>
         <p style={{ margin: "8px auto 0", maxWidth: 480, fontSize: 13.5, lineHeight: 1.55, color: C.muted }}>
-          This page is under development and does not show any notifications yet. Nothing is lost in the meantime: approvals and tasks stay available in Tasks.
+          This page is under development and does not show any alerts yet. Nothing is lost in the meantime: approvals and tasks stay available in Tasks.
         </p>
 
         <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", marginTop: 22 }}>
