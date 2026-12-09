@@ -4,14 +4,14 @@ import type { DashboardSummary } from "@/services/dashboard.service";
 
 export type { DashboardSummary };
 
-/** Dashboard numbers for the signed-in role (server computed). One query, refreshed at most once a minute, no refetch on focus. */
+/** Dashboard numbers for the signed-in role (server computed). One query, re-checked on tab focus at most once a minute. */
 export function useDashboardSummary(firmId: string) {
   return useQuery({
     queryKey: ["dashboard-summary", firmId] as const,
     queryFn: () => api.get<DashboardSummary>("/api/v1/dashboard/summary"),
     enabled: !!firmId,
     staleTime: 60_000,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true,
     retry: false,
   });
 }

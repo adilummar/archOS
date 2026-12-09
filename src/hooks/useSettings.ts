@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
+import { invalidateCalendarData } from "@/lib/query-invalidation";
 import type { FirmSettingsData, UpdateFirmSettingsInput } from "@/services/settings.service";
 
 export const settingsKeys = {
@@ -21,7 +22,8 @@ export function useUpdateFirmSettings(firmId: string) {
       api.patch<FirmSettingsData>("/api/v1/settings", data),
     onSuccess: (updated) => {
       queryClient.setQueryData(settingsKeys.all(firmId), updated);
-      queryClient.invalidateQueries({ queryKey: settingsKeys.all(firmId) });
+      // Working days / hours / timezone feed due dates, lateness and the dashboards.
+      invalidateCalendarData(queryClient);
     },
   });
 }

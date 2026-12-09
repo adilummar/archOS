@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
+import { invalidateCalendarData } from "@/lib/query-invalidation";
 
 export const leaveKeys = {
   all: (firmId: string) => ["leave", firmId] as const,
@@ -24,10 +25,8 @@ export function useLeaveRequests(firmId: string, filter?: { status?: string; mon
 export function useLeaveMutations(firmId: string) {
   const queryClient = useQueryClient();
 
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: leaveKeys.all(firmId) });
-    queryClient.invalidateQueries({ queryKey: ["staff", firmId] });
-  };
+  // Leave changes availability: staff status, weekly attendance, dashboards and lead overview.
+  const invalidate = () => invalidateCalendarData(queryClient);
 
   return {
     createLeave: useMutation({

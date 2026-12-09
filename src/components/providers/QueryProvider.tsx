@@ -8,8 +8,12 @@ export default function QueryProvider({ children }: { children: React.ReactNode 
   const [queryClient] = useState(() => new QueryClient({
     defaultOptions: {
       queries: {
-        staleTime: 1000 * 60 * 5,
-        refetchOnWindowFocus: false,
+        // Cached data is still painted instantly; it is only re-checked in the background when older than this.
+        // Was 5 min with no focus refetch, which left screens showing old data until a full page reload
+        // whenever a save forgot to invalidate them or another user changed something.
+        staleTime: 30_000,
+        // Returning to the tab re-checks the screen's (stale) queries, so other users' changes appear without a reload.
+        refetchOnWindowFocus: true,
         retry: (failureCount, error: any) => {
           // Do not retry authorization or feature disabled errors
           if (error?.status === 401 || error?.status === 403) return false;

@@ -2,7 +2,9 @@
 import { useState } from "react";
 import { Drawer } from "../shared/Drawer";
 import { useAuthStore } from "@/lib/store/auth.store";
-import { useProjectStore } from "@/lib/store/project.store";
+import { useQueryClient } from "@tanstack/react-query";
+import { useProject } from "@/hooks/useProjects";
+import { invalidateProjectData, invalidateTaskData } from "@/lib/query-invalidation";
 import { createProjectStage } from "@/app/actions/project.actions";
 import { toast } from "@/lib/store/toast.store";
 
@@ -15,10 +17,11 @@ interface Props {
 export function NewStageDrawer({ open, onClose, projectId }: Props) {
   const user = useAuthStore((s) => s.user);
   const firm = useAuthStore((s) => s.firm);
-  const projects = useProjectStore((s) => s.projects);
-  
-  const project = projects.find((p) => p.id === projectId);
-  
+  const queryClient = useQueryClient();
+  // The project comes from the server (already cached by the project page). It used to be read from the mock
+  // Zustand store, which is empty in the firm portal, so submitting silently did nothing.
+  const { data: project } = useProject(firm?.id || "", projectId);
+
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [error, setError] = useState("");
@@ -30,35 +33,22 @@ export function NewStageDrawer({ open, onClose, projectId }: Props) {
 
     setIsSubmitting(true);
     try {
-      const newOrder = project.stages.length > 0 
-        ? Math.max(...project.stages.map(s => s.order)) + 1 
-        : 1;
+      const stages = project.stages ?? [];
+      const newOrder = stages.length > 0 ? Math.max(...stages.map((s) => s.order)) + 1 : 1;
 
-      const newStage = await createProjectStage({
+      await createProjectStage({
         projectId,
         name: name.trim(),
         description: description.trim(),
         order: newOrder,
         isClientApprovalRequired: false,
       });
-      
-      const updatedStages = [...project.stages, {
-        id: newStage.id,
-        projectId: newStage.projectId,
-        name: newStage.name,
-        description: newStage.description || "",
-        status: newStage.status as any,
-        order: newStage.order,
-        isClientApprovalRequired: newStage.isClientApprovalRequired,
-        clientApprovalStatus: newStage.clientApprovalStatus as any,
-        plannedEndDate: newStage.plannedEndDate?.toISOString() || undefined,
-        actualEndDate: newStage.actualEndDate?.toISOString() || undefined,
-        drawingTypesExpected: [],
-        isCustom: newStage.isCustom,
-      }];
-      
-      useProjectStore.getState().updateProject(projectId, { stages: updatedStages });
-      
+
+      // The server action's revalidatePath does not touch the client cache: refresh the project, its stages and the
+      // task lists so the new milestone appears without a page reload.
+      invalidateProjectData(queryClient);
+      invalidateTaskData(queryClient);
+
       toast("Milestone added successfully", "success");
       onClose();
     } catch (err: any) {

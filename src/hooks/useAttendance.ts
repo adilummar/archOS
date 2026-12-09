@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
+import { invalidateAttendanceData } from '@/lib/query-invalidation';
 
 export const attendanceKeys = {
   all: (firmId: string) => ['attendance', firmId] as const,
@@ -85,15 +86,7 @@ export function useSweepMissedCheckouts(firmId: string, enabled: boolean) {
 
 export function useAttendanceMutations(firmId: string, userId: string) {
   const queryClient = useQueryClient();
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: attendanceKeys.mine(firmId, userId) });
-    queryClient.invalidateQueries({ queryKey: attendanceKeys.history(firmId, userId) });
-    queryClient.invalidateQueries({ queryKey: ['attendance-breakdown'] });
-    queryClient.invalidateQueries({ queryKey: ['tasks'] });
-    queryClient.invalidateQueries({ queryKey: attendanceKeys.weekly(firmId) });
-    queryClient.invalidateQueries({ queryKey: ['staff', firmId] });
-    queryClient.invalidateQueries({ queryKey: attendanceKeys.missedCheckouts(firmId) });
-  };
+  const invalidate = () => invalidateAttendanceData(queryClient);
 
   return {
     checkIn: useMutation({

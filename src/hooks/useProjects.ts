@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
+import { invalidateProjectData, invalidateTaskData } from '@/lib/query-invalidation';
 import type { Project, ActivityLog, ProjectStage } from '@/lib/store/types';
 
 export const projectKeys = {
@@ -94,9 +95,10 @@ export function useInstantiateProject(firmId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data: any) => api.post<any>('/api/v1/projects/instantiate', { ...data, firmId }),
+    // Creates the project AND its stages/tasks.
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: projectKeys.all(firmId) });
-      queryClient.invalidateQueries({ queryKey: ["categories", firmId] });
+      invalidateProjectData(queryClient);
+      invalidateTaskData(queryClient);
     },
   });
 }
@@ -106,12 +108,7 @@ export function useUpdateProject(firmId: string) {
   return useMutation({
     mutationFn: ({ projectId, data }: { projectId: string; data: any }) => 
       api.patch<any>(`/api/v1/projects/${projectId}`, data),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: projectKeys.all(firmId) });
-      queryClient.invalidateQueries({ queryKey: projectKeys.detail(firmId, variables.projectId) });
-      queryClient.invalidateQueries({ queryKey: projectKeys.logs(firmId, variables.projectId) });
-      queryClient.invalidateQueries({ queryKey: ["categories", firmId] });
-    },
+    onSuccess: () => invalidateProjectData(queryClient),
   });
 }
 
@@ -119,9 +116,10 @@ export function useDeleteProject(firmId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (projectId: string) => api.delete<any>(`/api/v1/projects/${projectId}?firmId=${firmId}`),
+    // Deleting / archiving a project also removes its tasks from every list.
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: projectKeys.all(firmId) });
-      queryClient.invalidateQueries({ queryKey: ["categories", firmId] });
+      invalidateProjectData(queryClient);
+      invalidateTaskData(queryClient);
     },
   });
 }
@@ -131,11 +129,10 @@ export function useCancelProject(firmId: string) {
   return useMutation({
     mutationFn: ({ projectId, reason }: { projectId: string; reason: string }) =>
       api.post<any>(`/api/v1/projects/${projectId}/cancel`, { reason }),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: projectKeys.all(firmId) });
-      queryClient.invalidateQueries({ queryKey: projectKeys.detail(firmId, variables.projectId) });
-      queryClient.invalidateQueries({ queryKey: projectKeys.logs(firmId, variables.projectId) });
-      queryClient.invalidateQueries({ queryKey: ["categories", firmId] });
+    // Cancelling a project cancels its open tasks too.
+    onSuccess: () => {
+      invalidateProjectData(queryClient);
+      invalidateTaskData(queryClient);
     },
   });
 }
@@ -153,11 +150,8 @@ export function useCreateClient(firmId: string) {
 
 export function useProjectMemberMutations(firmId: string, projectId: string) {
   const queryClient = useQueryClient();
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: projectKeys.all(firmId) });
-    queryClient.invalidateQueries({ queryKey: projectKeys.detail(firmId, projectId) });
-    queryClient.invalidateQueries({ queryKey: projectKeys.logs(firmId, projectId) });
-  };
+  // Team changes affect who can see/assign the project's tasks and the staff profiles' project lists.
+  const invalidate = () => invalidateProjectData(queryClient);
 
   const addMember = useMutation({
     mutationFn: (userId: string) => api.post<any>(`/api/v1/projects/${projectId}/members`, { userId }),

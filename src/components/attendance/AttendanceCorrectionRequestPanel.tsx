@@ -8,6 +8,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { api } from "@/lib/api-client";
+import { invalidateAttendanceData } from "@/lib/query-invalidation";
 import { toast } from "@/lib/store/toast.store";
 
 type SessionRow = { id: string; date: string; status: string; checkInTime: string; checkOutTime: string | null; totalWorkMinutes: number; resolvedById?: string | null };
@@ -34,7 +35,7 @@ export function AttendanceCorrectionRequestPanel({ firmId, userId }: { firmId: s
   const [endAt, setEndAt] = useState("");
   const [reason, setReason] = useState("");
 
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["attendance-corrections"] }); qc.invalidateQueries({ queryKey: ["staff-workspace"] }); };
+  const refresh = () => invalidateAttendanceData(qc);
   const submit = useMutation({
     mutationFn: (s: SessionRow) => api.post("/api/v1/attendance/corrections", { sessionId: s.id, declaredEndTime: new Date(endAt).toISOString(), reason: reason.trim() }),
     onSuccess: () => { toast("Correction request sent for approval", "success"); setOpen(null); setEndAt(""); setReason(""); refresh(); },

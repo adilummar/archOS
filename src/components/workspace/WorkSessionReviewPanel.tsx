@@ -16,6 +16,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { AlertTriangle, Check, X } from "lucide-react";
 import { api } from "@/lib/api-client";
+import { invalidateAttendanceData } from "@/lib/query-invalidation";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useStaff } from "@/hooks/useStaff";
 import { toast } from "@/lib/store/toast.store";
@@ -78,7 +79,7 @@ export function WorkSessionReviewPanel({ firmId }: { firmId: string }) {
   const nameOf = (id: string) => (staff as any[]).find((s) => s.id === id)?.name ?? "Team member";
 
   const rows = (data ?? []).filter((r) => r.classification === "stale" || r.classification === "ambiguous");
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["work-sessions"] }); qc.invalidateQueries({ queryKey: ["staff-workspace"] }); qc.invalidateQueries({ queryKey: ["attendance"] }); };
+  const refresh = () => invalidateAttendanceData(qc);
   const isAdmin = user?.role === "admin";
   if (!isLoading && !isError && rows.length === 0) return null; // nothing to review: keep the page clean
 

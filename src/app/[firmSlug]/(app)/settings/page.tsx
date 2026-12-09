@@ -65,10 +65,11 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { DEFAULT_RESIDENTIAL_TEMPLATE_STAGES } from "@/lib/project-template";
 import { Avatar } from "@/components/shared/Avatar";
 import { addStaffMember, changeStaffPassword, editStaffMember, suspendStaffMember, unsuspendStaffMember } from "@/app/actions/staff.actions";
-import { useAddStaff, useStaff, staffKeys } from "@/hooks/useStaff";
+import { useAddStaff, useStaff } from "@/hooks/useStaff";
 import { EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_LABEL } from "@/lib/staff-profile-shared";
 import { DEPARTMENT_SUGGESTIONS } from "@/components/staff/StaffDetailFields";
 import { useQueryClient } from "@tanstack/react-query";
+import { invalidateStaffData } from "@/lib/query-invalidation";
 import { Key } from "lucide-react";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import type { User, Role, ProjectTemplate, TemplateStage, TemplateTask } from "@/lib/store/types";
@@ -1498,7 +1499,7 @@ function StaffRolesSection() {
   const handleSave = async (id: string, patch: { role?: Role; costRatePerHour?: number }) => {
     try {
       await editStaffMember(id, patch);
-      queryClient.invalidateQueries({ queryKey: staffKeys.all(authFirm?.id || "") });
+      invalidateStaffData(queryClient);
       toast("Team member updated", "success");
     } catch (e: any) {
       toast(e.message || "Failed to update", "error");
@@ -1508,7 +1509,7 @@ function StaffRolesSection() {
   const handleDiscontinue = async (id: string) => {
     try {
       await suspendStaffMember(id);
-      queryClient.invalidateQueries({ queryKey: staffKeys.all(authFirm?.id || "") });
+      invalidateStaffData(queryClient);
       toast("Team member discontinued", "warning");
     } catch (e: any) {
       toast(e.message || "Failed to discontinue", "error");
@@ -1518,7 +1519,7 @@ function StaffRolesSection() {
   const handleReactivate = async (id: string) => {
     try {
       await unsuspendStaffMember(id);
-      queryClient.invalidateQueries({ queryKey: staffKeys.all(authFirm?.id || "") });
+      invalidateStaffData(queryClient);
       toast("Team member reactivated", "success");
     } catch (e: any) {
       toast(e.message || "Failed to reactivate", "error");
@@ -1539,7 +1540,7 @@ function StaffRolesSection() {
         costRatePerHour: Number(fd.get("costRatePerHour")) || 0
       };
       await editStaffMember(editUser.id, patch);
-      queryClient.invalidateQueries({ queryKey: staffKeys.all(authFirm?.id || "") });
+      invalidateStaffData(queryClient);
       toast("Profile updated successfully", "success");
       setEditUser(null);
     } catch (err: any) {

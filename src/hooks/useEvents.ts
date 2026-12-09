@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
+import { invalidateEventData } from "@/lib/query-invalidation";
 
 /**
  * Meetings and site visits (two separate records with the same lifecycle), over the /api/v1 endpoints.
@@ -67,11 +68,7 @@ export function useEventCounts(firmId: string, projectId?: string, enabled = tru
 export function useEventMutations(kind: EventKind) {
   const qc = useQueryClient();
   const base = EVENT_PATH[kind];
-  const refresh = () => {
-    qc.invalidateQueries({ queryKey: eventKeys.all(kind) });
-    qc.invalidateQueries({ queryKey: ["event-counts"] });
-    qc.invalidateQueries({ queryKey: ["project-logs"] });
-  };
+  const refresh = () => invalidateEventData(qc);
   const opts = { onSuccess: refresh, onError: refresh }; // on a conflict the list is stale: reload it either way
   return {
     create: useMutation({ mutationFn: (v: { projectId: string; data: Record<string, unknown> }) => api.post<EventRecord>(`/api/v1/projects/${v.projectId}/${base}`, v.data), ...opts }),
@@ -108,12 +105,7 @@ export function useSiteReports(firmId: string, projectId?: string, enabled = tru
 
 export function useSiteReportMutations() {
   const qc = useQueryClient();
-  const refresh = () => {
-    qc.invalidateQueries({ queryKey: reportKeys.all });
-    qc.invalidateQueries({ queryKey: ["event-counts"] });
-    qc.invalidateQueries({ queryKey: ["events"] });
-    qc.invalidateQueries({ queryKey: ["project-logs"] });
-  };
+  const refresh = () => invalidateEventData(qc);
   const opts = { onSuccess: refresh, onError: refresh };
   return {
     create: useMutation({ mutationFn: (v: { projectId: string; data: Record<string, unknown> }) => api.post<SiteReportRecord>(`/api/v1/projects/${v.projectId}/site-reports`, v.data), ...opts }),

@@ -8,6 +8,8 @@
  * The timers themselves stay in StaffHeroTimers (the only timer implementation).
  */
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { invalidateAttendanceData } from "@/lib/query-invalidation";
 import { AlertTriangle, Clock } from "lucide-react";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useStaffWorkspace, useStaffWorkspaceMutations, type StaleSessionNotice } from "@/hooks/useStaffWorkspace";
@@ -15,7 +17,8 @@ import { StaffTaskQueue } from "@/components/workspace/StaffTaskQueue";
 import { DeclarationDialog } from "@/components/attendance/DeclarationDialog";
 
 export function StaleSessionBanner() {
-  const { data, refetch } = useStaffWorkspace();
+  const { data } = useStaffWorkspace();
+  const qc = useQueryClient();
   const [selected, setSelected] = useState<StaleSessionNotice | null>(null);
   const firm = useAuthStore((s) => s.firm);
   const isLead = useAuthStore((s) => s.user?.role) === "team_lead";
@@ -61,7 +64,7 @@ export function StaleSessionBanner() {
           ))}
         </div>
       </div>
-      {declarationsAllowed && selected && <DeclarationDialog session={selected} isOpen onClose={() => setSelected(null)} onSuccess={() => refetch()} />}
+      {declarationsAllowed && selected && <DeclarationDialog session={selected} isOpen onClose={() => setSelected(null)} onSuccess={() => invalidateAttendanceData(qc)} />}
     </>
   );
 }

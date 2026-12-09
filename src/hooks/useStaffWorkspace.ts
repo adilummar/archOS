@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
+import { invalidateAttendanceData } from "@/lib/query-invalidation";
 import { toast } from "@/lib/store/toast.store";
 
 export interface WorkdayState {
@@ -144,11 +145,9 @@ export function useStaffWorkspace(options?: { refetchInterval?: number }) {
 export function useStaffWorkspaceMutations() {
   const queryClient = useQueryClient();
 
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: staffWorkspaceKeys.all });
-    queryClient.invalidateQueries({ queryKey: ["attendance"] });
-    queryClient.invalidateQueries({ queryKey: ["tasks"] });
-  };
+  // Check-in/out, breaks and task/revision timers: the old list missed weekly attendance, task drawers,
+  // work-time totals, the dashboard and the lead overview.
+  const invalidate = () => invalidateAttendanceData(queryClient);
 
   // 1. Workday check-in. With a taskId the server starts that task in the SAME transaction (project derived server-side;
   //    all-or-nothing). Without one it starts the workday only.

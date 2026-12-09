@@ -10,6 +10,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { Check, X } from "lucide-react";
 import { api } from "@/lib/api-client";
+import { invalidateAttendanceData } from "@/lib/query-invalidation";
 import { toast } from "@/lib/store/toast.store";
 
 type Row = {
@@ -69,7 +70,8 @@ export function AttendanceCorrectionReviewPanel() {
     queryFn: () => api.get<Row[]>("/api/v1/attendance/corrections/review?status=pending"),
   });
   const rows = data ?? [];
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["attendance-corrections"] }); qc.invalidateQueries({ queryKey: ["attendance"] }); };
+  // An approved correction changes the session's end time: history, weekly view, work-time totals and dashboards.
+  const refresh = () => invalidateAttendanceData(qc);
   if (!isLoading && !isError && rows.length === 0) return null;
   return (
     <section aria-label="Attendance correction requests" className="staff-card" style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: 10, marginBottom: 24 }}>

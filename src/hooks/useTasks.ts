@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import type { Task } from '@/lib/store/types';
 import type { SequenceBlocker } from '@/lib/task-sequence';
+import { invalidateTaskData } from '@/lib/query-invalidation';
 
 export function useTasks(firmId: string, options?: { enabled?: boolean }) {
   return useQuery({
@@ -81,13 +82,7 @@ export function useCreateTask(firmId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data: any) => api.post<any>('/api/v1/tasks', { ...data, firmId }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['task'] });
-      queryClient.invalidateQueries({ queryKey: ['task-history'] });
-      queryClient.invalidateQueries({ queryKey: ['project-logs', firmId] });
-      queryClient.invalidateQueries({ queryKey: ['projects'] });
-    },
+    onSuccess: () => invalidateTaskData(queryClient),
   });
 }
 
@@ -133,13 +128,7 @@ export function useUpdateTask(firmId: string, actorId: string) {
         queryClient.setQueryData(key as readonly unknown[], old);
       }
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['task'] });
-      queryClient.invalidateQueries({ queryKey: ['task-history'] });
-      queryClient.invalidateQueries({ queryKey: ['project-logs', firmId] });
-      queryClient.invalidateQueries({ queryKey: ['projects'] });
-    },
+    onSuccess: () => invalidateTaskData(queryClient),
   });
 }
 
@@ -151,13 +140,7 @@ export function useDeleteTask(firmId: string, actorId: string) {
       const mode = typeof args === "string" ? "archive" : args.mode || "archive";
       return api.delete<any>(`/api/v1/tasks/${taskId}?firmId=${firmId}&actorId=${actorId}&mode=${mode}`);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['task'] });
-      queryClient.invalidateQueries({ queryKey: ['task-history'] });
-      queryClient.invalidateQueries({ queryKey: ['projects'] });
-      queryClient.invalidateQueries({ queryKey: ['project'] });
-    },
+    onSuccess: () => invalidateTaskData(queryClient),
   });
 }
 
@@ -166,14 +149,7 @@ export function useCancelTask(firmId: string) {
   return useMutation({
     mutationFn: ({ taskId, reason }: { taskId: string; reason: string }) =>
       api.post<any>(`/api/v1/tasks/${taskId}/cancel?firmId=${firmId}`, { reason }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['task'] });
-      queryClient.invalidateQueries({ queryKey: ['task-history'] });
-      queryClient.invalidateQueries({ queryKey: ['projects'] });
-      queryClient.invalidateQueries({ queryKey: ['project'] });
-      queryClient.invalidateQueries({ queryKey: ['project-logs'] });
-    },
+    onSuccess: () => invalidateTaskData(queryClient),
   });
 }
 
@@ -182,11 +158,7 @@ export function useReviewTask(firmId: string, reviewerId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ taskId, data }: { taskId: string; data: any }) => api.post<any>(`/api/v1/tasks/${taskId}/review?firmId=${firmId}&reviewerId=${reviewerId}`, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks', firmId] });
-      queryClient.invalidateQueries({ queryKey: ['task'] });
-      queryClient.invalidateQueries({ queryKey: ['task-history'] });
-    },
+    onSuccess: () => invalidateTaskData(queryClient),
   });
 }
 
@@ -194,11 +166,7 @@ export function useOverrideTask(firmId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ taskId, data }: { taskId: string; data: any }) => api.post<any>(`/api/v1/tasks/${taskId}/override?firmId=${firmId}`, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks', firmId] });
-      queryClient.invalidateQueries({ queryKey: ['task'] });
-      queryClient.invalidateQueries({ queryKey: ['task-history'] });
-    },
+    onSuccess: () => invalidateTaskData(queryClient),
   });
 }
 
@@ -206,11 +174,7 @@ export function useAddSubtask(firmId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ taskId, data }: { taskId: string; data: any }) => api.post<any>(`/api/v1/tasks/${taskId}/subtasks`, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks', firmId] });
-      queryClient.invalidateQueries({ queryKey: ['task'] });
-      queryClient.invalidateQueries({ queryKey: ['task-history'] });
-    },
+    onSuccess: () => invalidateTaskData(queryClient),
   });
 }
 
@@ -218,11 +182,7 @@ export function useToggleSubtask(firmId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ subtaskId, data }: { subtaskId: string; data: any }) => api.patch<any>(`/api/v1/subtasks/${subtaskId}`, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks', firmId] });
-      queryClient.invalidateQueries({ queryKey: ['task'] });
-      queryClient.invalidateQueries({ queryKey: ['task-history'] });
-    },
+    onSuccess: () => invalidateTaskData(queryClient),
   });
 }
 
@@ -255,22 +215,12 @@ export function useAssignTaskSequence(firmId: string) {
   return useMutation({
     mutationFn: ({ taskId, dueDate, assigneeId, priority }: { taskId: string, dueDate: string | null, assigneeId?: string, priority?: string }) => 
       api.post<any>(`/api/v1/tasks/${taskId}/assign?firmId=${firmId}`, { dueDate, assigneeId, priority }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['task'] });
-      queryClient.invalidateQueries({ queryKey: ['task-history'] });
-      queryClient.invalidateQueries({ queryKey: ['projects'] });
-    },
+    onSuccess: () => invalidateTaskData(queryClient),
   });
 }
 
-const invalidateAfterAssignment = (queryClient: ReturnType<typeof useQueryClient>, firmId: string) => {
-  queryClient.invalidateQueries({ queryKey: ['tasks'] });
-  queryClient.invalidateQueries({ queryKey: ['task'] });
-      queryClient.invalidateQueries({ queryKey: ['task-history'] });
-  queryClient.invalidateQueries({ queryKey: ['projects'] });
-  queryClient.invalidateQueries({ queryKey: ['project-logs', firmId] });
-};
+const invalidateAfterAssignment = (queryClient: ReturnType<typeof useQueryClient>, _firmId: string) =>
+  invalidateTaskData(queryClient);
 
 /** Flexible assignment: assign/reassign one task of any milestone. Changes only the assignee. */
 export function useAssignTaskAssignee(firmId: string) {
@@ -317,12 +267,7 @@ export function useStartTaskSequence(firmId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ taskId }: { taskId: string }) => api.post<any>(`/api/v1/tasks/${taskId}/start?firmId=${firmId}`, {}),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['task'] });
-      queryClient.invalidateQueries({ queryKey: ['task-history'] });
-      queryClient.invalidateQueries({ queryKey: ['projects'] });
-    },
+    onSuccess: () => invalidateTaskData(queryClient),
   });
 }
 
@@ -330,12 +275,7 @@ export function useSubmitTaskForReviewSequence(firmId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ taskId }: { taskId: string }) => api.post<any>(`/api/v1/tasks/${taskId}/submit-review?firmId=${firmId}`, {}),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['task'] });
-      queryClient.invalidateQueries({ queryKey: ['task-history'] });
-      queryClient.invalidateQueries({ queryKey: ['projects'] });
-    },
+    onSuccess: () => invalidateTaskData(queryClient),
   });
 }
 
@@ -343,12 +283,7 @@ export function useApproveTaskSequence(firmId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ taskId }: { taskId: string }) => api.post<any>(`/api/v1/tasks/${taskId}/approve?firmId=${firmId}`, {}),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['task'] });
-      queryClient.invalidateQueries({ queryKey: ['task-history'] });
-      queryClient.invalidateQueries({ queryKey: ['projects'] });
-    },
+    onSuccess: () => invalidateTaskData(queryClient),
   });
 }
 
@@ -357,12 +292,7 @@ export function useRequestTaskRevisionSequence(firmId: string) {
   return useMutation({
     mutationFn: ({ taskId, remark, newDueDate }: { taskId: string, remark: string, newDueDate?: string }) => 
       api.post<any>(`/api/v1/tasks/${taskId}/request-revision?firmId=${firmId}`, { remark, newDueDate }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['task'] });
-      queryClient.invalidateQueries({ queryKey: ['task-history'] });
-      queryClient.invalidateQueries({ queryKey: ['projects'] });
-    },
+    onSuccess: () => invalidateTaskData(queryClient),
   });
 }
 

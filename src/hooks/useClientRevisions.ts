@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
+import { invalidateClientRevisionData } from "@/lib/query-invalidation";
 import type { ClientRevisionBucket, ClientRevisionStatus, RevisionCapabilities } from "@/lib/client-revision-utils";
 
 /**
@@ -102,12 +103,9 @@ export function useClientRevisionMetrics(firmId: string, options?: { enabled?: b
 
 function useInvalidateAfterRevisionChange() {
   const queryClient = useQueryClient();
-  return () => {
-    queryClient.invalidateQueries({ queryKey: ["client-revisions"] });
-    // The original task is untouched, but history/activity (and its timing split) changed.
-    queryClient.invalidateQueries({ queryKey: ["task-history"] });
-    queryClient.invalidateQueries({ queryKey: ["project-logs"] });
-  };
+  // The original task is untouched, but history/activity (and its timing split), the task drawer's revision panel and
+  // the staff workspace's revision list changed.
+  return () => invalidateClientRevisionData(queryClient);
 }
 
 export type CreateClientRevisionInput = {

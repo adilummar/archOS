@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
+import { invalidateStaffData } from '@/lib/query-invalidation';
 
 export const staffKeys = {
   all: (firmId: string) => ['staff', firmId] as const,
@@ -26,7 +27,7 @@ export function useAddStaff(firmId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data: any) => api.post<any>('/api/v1/staff', { ...data, firmId }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: staffKeys.all(firmId) }),
+    onSuccess: () => invalidateStaffData(queryClient),
   });
 }
 
@@ -35,9 +36,7 @@ export function useUpdateStaff(firmId: string) {
   return useMutation({
     mutationFn: ({ staffId, data }: { staffId: string; data: any }) => 
       api.patch<any>(`/api/v1/staff/${staffId}?firmId=${firmId}`, data),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: staffKeys.all(firmId) });
-      queryClient.invalidateQueries({ queryKey: staffKeys.detail(firmId, variables.staffId) });
-    },
+    // Name / role / status changes show up on tasks, projects, attendance and the dashboards too.
+    onSuccess: () => invalidateStaffData(queryClient),
   });
 }

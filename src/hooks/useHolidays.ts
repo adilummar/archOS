@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
+import { invalidateCalendarData } from "@/lib/query-invalidation";
 import type { FirmCalendar } from "@/lib/working-days";
 
 export interface FirmHolidayItem {
@@ -62,11 +63,8 @@ export function useReconcilePreview(firmId: string, enabled = true) {
 export function useHolidayMutations(firmId: string) {
   const queryClient = useQueryClient();
 
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: holidayKeys.all(firmId) });
-    queryClient.invalidateQueries({ queryKey: ["tasks", firmId] });
-    queryClient.invalidateQueries({ queryKey: ["projects", firmId] });
-  };
+  // Holidays shift working days / due dates. The old ["tasks", firmId] key missed the per-project task lists.
+  const invalidate = () => invalidateCalendarData(queryClient);
 
   return {
     createHoliday: useMutation({
