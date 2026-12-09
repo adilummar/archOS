@@ -5,6 +5,7 @@
  */
 import { prisma, check, expectError, summary, ctxOf, mkFirm, mkUser, mkProject, mkTask, uid } from "./test_ws_kit";
 import { getStaffProfile } from "./src/services/staff.service";
+import { getTodayInTimezone } from "./src/lib/timezone";
 
 async function main() {
   const F = await mkFirm();
@@ -33,7 +34,8 @@ async function main() {
   await log(P2.id, "SECRET beta activity");
   await log(null, "no project activity");
 
-  const today = new Date().toISOString().slice(0, 10);
+  // The firm's calendar day (attendance sessions are keyed by it), not the UTC day: differs between 00:00 and 05:30 IST.
+  const today = getTodayInTimezone((await prisma.firm.findUnique({ where: { id: F.id }, select: { timezone: true } }))!.timezone);
   const att = await prisma.attendanceSession.create({ data: { id: uid("att"), firmId: F.id, userId: s.id, date: today, status: "working", checkInTime: new Date(), currentProjectId: P2.id, currentTaskId: s2open.id } });
   await prisma.taskTimeSegment.create({ data: { sessionId: att.id, projectId: P2.id, taskId: s2open.id, startTime: new Date(), status: "active" } });
   await prisma.taskTimeSegment.create({ data: { sessionId: att.id, projectId: P1.id, taskId: s1open.id, startTime: new Date(), status: "completed", endTime: new Date(), durationMinutes: 1 } });
