@@ -2,7 +2,7 @@
 /**
  * Alert Centre (owner mockups, docs/ALERT_CENTRE_PLAN.md step 2). Everything shown comes from GET /api/v1/alerts, which
  * computes alerts from live data and scopes them to the viewer. Read / snooze state is per person.
- * Tabs: Overview, Projects, Tasks, Staff, Meetings and visits, Activity, Settings (read-only rules here; the editor is step 3).
+ * Tabs: Overview, Projects, Tasks, Staff, Meetings and visits, Activity, Settings (AlertRulesSettings.tsx).
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -11,8 +11,9 @@ import { formatDistanceToNowStrict, format, parseISO } from "date-fns";
 import { Bell, BellOff, Check, Circle, Pencil, Search } from "lucide-react";
 import { C } from "@/components/events/EventDialogs";
 import { toast } from "@/lib/store/toast.store";
+import { AlertRulesSettings } from "./AlertRulesSettings";
 import {
-  useAlertCentre, useAlertRules, useAlertState,
+  useAlertCentre, useAlertState,
   type AlertCentre as AlertCentreData, type AlertView, type AlertArea, type AlertRuleKey, type ActivityItem, type PersonLoad, type UpcomingItem,
 } from "@/hooks/useAlerts";
 
@@ -29,7 +30,6 @@ export const RULE_TAG: Record<AlertRuleKey, string> = {
   late_checkins: "Attendance", visit_report_missing: "Report missing", minutes_missing: "Minutes", escalation: "Escalation",
 };
 const SEV_COLOR = { critical: C.red, warning: C.amber, update: C.blue, done: C.green } as const;
-const RECIPIENT_LABEL: Record<string, string> = { assignee: "Assignee", team_lead: "Team lead", admin: "Admin", creator: "Organiser" };
 
 const card: React.CSSProperties = { background: C.bg, borderWidth: 1, borderStyle: "solid", borderColor: C.line, borderRadius: 12 };
 const tag = (color: string): React.CSSProperties => ({ display: "inline-flex", alignItems: "center", padding: "1px 7px", borderRadius: 4, fontSize: 10, fontWeight: 700,
@@ -390,63 +390,6 @@ function ActivityTab({ items, names }: { items: ActivityItem[]; names: Map<strin
   );
 }
 
-// ── Settings (read-only in step 2) ──────────────────────────────────────────────────────────────────────────────────
-
-function SettingsTab({ firmId, snoozed }: { firmId: string; snoozed: number }) {
-  const { data, isLoading, error } = useAlertRules(firmId);
-  const rows = (data?.rules ?? []).filter((r) => r.kind !== "setting");
-  const esc = data?.rules.find((r) => r.key === "escalation");
-  const firesAfter = (r: NonNullable<typeof data>["rules"][number]) => {
-    if (r.kind === "update") return "Instant";
-    const parts = [r.days !== null ? `${r.days} ${r.daysLabel ?? "days"}` : "", r.threshold !== null ? `${r.threshold} ${r.thresholdLabel ?? ""}` : ""].filter(Boolean);
-    return parts.length ? parts.join(" · ") : "As it happens";
-  };
-  const DELIVERY = [["In-app updates and the header bell", true], ["Daily email digest", false], ["Instant email for critical alerts", false], ["Push to phone", false]] as const;
-  return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 14, alignItems: "start" }}>
-      <div style={{ ...card, padding: 16, gridColumn: "span 2", minWidth: 0 }} data-testid="rules-table">
-        <div style={label}>Alert rules</div>
-        {isLoading ? <div style={{ color: C.muted, fontSize: 13, marginTop: 10 }}>Loading…</div> : error ? <div style={{ color: C.red, fontSize: 13, marginTop: 10 }}>Could not load the rules.</div> : (
-          <div style={{ overflowX: "auto", marginTop: 8 }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, color: C.text }}>
-              <thead><tr>{["Trigger", "Fires after", "Sent to", "Severity", ""].map((h) => <th key={h} style={{ textAlign: "left", fontWeight: 500, color: C.muted, padding: "8px 10px", borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: C.line }}>{h}</th>)}</tr></thead>
-              <tbody>{rows.map((r) => (
-                <tr key={r.key} style={{ opacity: r.enabled ? 1 : 0.5 }}>
-                  <td style={{ padding: "9px 10px", borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: C.line }}>{r.label}</td>
-                  <td style={{ padding: "9px 10px", borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: C.line, color: C.muted }}>{firesAfter(r)}</td>
-                  <td style={{ padding: "9px 10px", borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: C.line }}>{r.sentTo.map((s) => RECIPIENT_LABEL[s] ?? s).join(", ")}</td>
-                  <td style={{ padding: "9px 10px", borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: C.line }}><span style={tag(SEV_COLOR[r.severity])}>{r.severity}</span></td>
-                  <td style={{ padding: "9px 10px", borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: C.line, color: C.muted, fontSize: 12 }}>{r.enabled ? "" : "Off"}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
-        )}
-        <div style={{ fontSize: 12, color: C.muted, marginTop: 12 }}>
-          {esc?.enabled ? `Unresolved warnings move up to critical after ${esc.days} days.` : "Unresolved alerts do not move up a level."} Day counts for untouched tasks skip weekends, holidays and office leave days.
-          {data?.canEdit ? " Editing these rules arrives in the next update." : " Only an Admin can change these rules."}
-        </div>
-      </div>
-      <div style={{ display: "grid", gap: 14 }}>
-        <div style={{ ...card, padding: 16 }} data-testid="delivery">
-          <div style={label}>Delivery</div>
-          {DELIVERY.map(([l, on]) => (
-            <div key={l} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 0", borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: C.line, opacity: on ? 1 : 0.5 }}>
-              <span style={{ fontSize: 13, color: C.text }}>{l}</span>
-              <span style={{ fontSize: 11, color: on ? C.green : C.muted, fontWeight: 600 }}>{on ? "On" : "Not available yet"}</span>
-            </div>
-          ))}
-        </div>
-        <div style={{ ...card, padding: 16 }}>
-          <div style={label}>Snoozed</div>
-          <div style={{ fontSize: 28, fontWeight: 700, color: C.text, marginTop: 6 }}>{snoozed}</div>
-          <div style={{ fontSize: 12, color: C.muted }}>Hidden until tomorrow</div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ── Page ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export function AlertCentre({ firmId, firmSlug }: { firmId: string; firmSlug: string }) {
@@ -511,7 +454,7 @@ export function AlertCentre({ firmId, firmSlug }: { firmId: string; firmSlug: st
           <div style={{ ...card, padding: 24, color: C.red }}>Could not load the alerts. <button type="button" style={btn} onClick={() => refetch()}>Try again</button></div>
         ) : tab === "overview" ? <Overview data={data} slug={firmSlug} names={names} goTab={goTab} onOpen={onOpen} />
         : tab === "activity" ? <ActivityTab items={data.activity} names={names} />
-        : tab === "settings" ? <SettingsTab firmId={firmId} snoozed={data.counts.snoozed} />
+        : tab === "settings" ? <AlertRulesSettings firmId={firmId} snoozed={data.counts.snoozed} />
         : <AreaTab key={tab} area={tab} data={data} slug={firmSlug} names={names} onState={onState} onOpen={onOpen} />}
     </div>
   );
