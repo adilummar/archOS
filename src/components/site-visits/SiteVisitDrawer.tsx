@@ -5,21 +5,23 @@
  *
  * Two modes (Quick schedule / Complete setup) and two sizes (single column / two columns). Complete setup shows six sections:
  * Details, Team & invitees (with a warn-only clash check), Site report, Issues, Photos and Visit status.
- * Everything saves through the existing endpoints: create / edit / reschedule / cancel / mark held / amend notes for the visit, and
- * the visit's linked site report. Issues, photos, visit type, assignee and arrived / left times need new data and are shown as
- * "coming soon" until they ship.
+ * Saves through the visit endpoints (create / edit / reschedule / cancel / mark held / amend notes) and the visit's linked site
+ * report (arrived / left, decisions, follow-up priority, next visit date: a date creates the follow-up visit). Issue re-check ticks
+ * and "raise a new issue" act immediately. Photos are still "coming soon".
  *
  * Roles mirror the API: Admin and the project's Team Lead manage the visit; Staff see it and may write the site report.
  */
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { format, parseISO } from "date-fns";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, ExternalLink, Loader2, Maximize2, Minimize2, RefreshCw } from "lucide-react";
+import { VisitTypePicker } from "./VisitTypePicker";
+import { IssueCard } from "./SiteIssues";
 import { Drawer } from "@/components/shared/Drawer";
 import { toast } from "@/lib/store/toast.store";
 import { C, CancelDialog, RescheduleDialog, input, label, type Person } from "@/components/events/EventDialogs";
 import {
-  useEventMutations, useSiteReportMutations, useSiteVisitClashes,
-  type ClashPerson, type EventRecord, type SiteReportRecord,
+  useEventMutations, useSiteIssueMutations, useSiteReportMutations, useSiteVisitClashes,
+  type ClashPerson, type EventRecord, type IssuePriority, type SiteIssueRecord, type SiteReportRecord,
 } from "@/hooks/useEvents";
 
 type Mode = "quick" | "complete";
@@ -40,6 +42,8 @@ const overlaps = (aTime: string, aDur: number, bTime: string, bDur: number) => {
   const a0 = addMinutes(aTime, 0), a1 = a0 + aDur, b0 = addMinutes(bTime, 0), b1 = b0 + bDur;
   return a0 < b1 && b0 < a1;
 };
+const minutesBetween = (a: string, b: string) => (TIME_RE.test(a) && TIME_RE.test(b) ? addMinutes(b, 0) - addMinutes(a, 0) : null);
+const hm = (mins: number) => { const h = Math.floor(mins / 60), m = mins % 60; return h && m ? `${h}h ${m}m` : h ? `${h}h` : `${m}m`; };
 const mapsLink = (place: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`;
 
 const WIDE_QUERY = "(min-width: 1100px)";
@@ -75,6 +79,10 @@ export interface SiteVisitDrawerProps {
   canReport: boolean;
   /** The project's site reports (to find the ones linked to this visit). */
   reports: SiteReportRecord[];
+  /** The project's site issues (open ones are offered for re-checking). */
+  issues: SiteIssueRecord[];
+  /** All the project's visits (to show the follow-up a report created). */
+  allVisits: EventRecord[];
   today: string;
 }
 
@@ -84,7 +92,7 @@ export function SiteVisitDrawer(props: SiteVisitDrawerProps) {
   return <DrawerBody key={props.visit?.id ?? "new"} {...props} />;
 }
 
-function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canReport, reports, today }: SiteVisitDrawerProps) {
+function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canReport, reports, issues, allVisits, today }: SiteVisitDrawerProps) {
   const isNew = !visit;
   const canManage = isNew ? canCreate : visit.canManage;
   const editableDetails = canManage && (isNew || visit.status === "scheduled");
@@ -109,6 +117,9 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
   const [agenda, setAgenda] = useState(visit?.agenda ?? "");
   const [client, setClient] = useState(visit?.clientAttending ?? false);
   const [chosen, setChosen] = useState<string[]>(visit?.attendees.map((a) => a.userId) ?? []);
+  const [visitTypeId, setVisitTypeId] = useState(visit?.visitTypeId ?? "");
+  const [assigneeId, setAssigneeId] = useState(visit?.assigneeId ?? "");
+  const [locationLink, setLocationLink] = useState(visit?.locationLink ?? "");
   const people = useMemo(() => {
     const map = new Map(members.map((p) => [p.id, p.name]));
     for (const a of visit?.attendees ?? []) if (!map.has(a.userId)) map.set(a.userId, a.name);
@@ -124,6 +135,13 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
   const [materials, setMaterials] = useState(report?.materialsReceived ?? "");
   const [weather, setWeather] = useState(report?.weather ?? "");
   const [workers, setWorkers] = useState(report?.workersPresent != null ? String(report.workersPresent) : "");
+  const [arrived, setArrived] = useState(report?.arrivedTime ?? "");
+  const [left, setLeft] = useState(report?.leftTime ?? "");
+  const [decisions, setDecisions] = useState(report?.decisions ?? "");
+  const [followUp, setFollowUp] = useState<string>(report?.followUpPriority ?? "");
+  const [nextDate, setNextDate] = useState(report?.nextVisitDate ?? "");
+  const [cancelFollowUp, setCancelFollowUp] = useState<boolean | null>(null);
+  const followUpVisit = report?.nextVisitId ? allVisits.find((v) => v.id === report.nextVisitId) : undefined;
   const reportAllowed = !isNew && visit.status !== "cancelled" && canReport && visit.date <= today;
   const reportEditable = reportAllowed && (!report || report.canManage);
 
@@ -147,29 +165,38 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
     if (!TIME_RE.test(time)) missing.push("Time");
     if (!Number.isInteger(dur) || dur < 5 || dur > 1440) missing.push("Duration (5–1440 min)");
   }
+  const clearingFollowUp = !!report?.nextVisitDate && !nextDate && followUpVisit?.status === "scheduled";
+  if (locationLink.trim() && !/^https?:\/\//i.test(locationLink.trim())) missing.push("Site location link (must start with http:// or https://)");
   const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
   const detailsDirty = !isNew && editableDetails && (
     title.trim() !== (visit.purpose ?? "") || (location.trim() || null) !== (visit.location ?? null) || (agenda.trim() || null) !== (visit.agenda ?? null)
-    || client !== visit.clientAttending || !sameIds(chosen, visit.attendees.map((a) => a.userId)));
+    || client !== visit.clientAttending || !sameIds(chosen, visit.attendees.map((a) => a.userId))
+    || (visitTypeId || null) !== (visit.visitTypeId ?? null) || (assigneeId || null) !== (visit.assigneeId ?? null) || (locationLink.trim() || null) !== (visit.locationLink ?? null));
   const reportDirty = reportEditable && (report
     ? rDate !== report.date || work.trim() !== report.workCompleted || (issuesText.trim() || null) !== report.mistakesOrIssues || (materials.trim() || null) !== report.materialsReceived
       || (weather.trim() || null) !== report.weather || w !== report.workersPresent
-    : !!(work.trim() || issuesText.trim() || materials.trim() || weather.trim() || workers.trim()));
+      || (arrived || null) !== (report.arrivedTime ?? null) || (left || null) !== (report.leftTime ?? null) || (decisions.trim() || null) !== (report.decisions ?? null)
+      || (followUp || null) !== (report.followUpPriority ?? null) || (nextDate || null) !== (report.nextVisitDate ?? null)
+    : !!(work.trim() || issuesText.trim() || materials.trim() || weather.trim() || workers.trim() || arrived || left || decisions.trim() || followUp || nextDate));
   if (reportDirty) {
     if (!work.trim()) missing.push("Work progress observed (site report)");
     if (!DATE_RE.test(rDate)) missing.push("Report date");
     if (w !== null && (!Number.isInteger(w) || w < 0)) missing.push("People on site (a whole number)");
+    if (arrived && left && left <= arrived) missing.push("Left must be later than arrived");
+    if (nextDate && nextDate < today && nextDate !== (report?.nextVisitDate ?? "")) missing.push("Next visit date cannot be in the past");
+    if (clearingFollowUp && cancelFollowUp === null) missing.push("Choose what happens to the follow-up visit");
   }
   const statusDirty = !isNew && canManage && (target !== visit.status || (visit.status === "held" && (observations.trim() || null) !== (visit.observations ?? null)));
   const dirty = isNew || detailsDirty || reportDirty || statusDirty;
   const valid = missing.length === 0;
 
   // ── Section states and progress ───────────────────────────────────────────────────────────────────────────────────
+  const openIssues = issues.filter((i) => i.status === "open");
   const state: Record<SectionId, SectionState> = {
     details: location.trim() && agenda.trim() ? "completed" : location.trim() || agenda.trim() ? "in_progress" : "not_started",
     team: chosen.length > 0 ? "completed" : "not_started",
     report: report && !reportDirty ? "completed" : reportDirty ? "in_progress" : "not_started",
-    issues: "soon",
+    issues: openIssues.length === 0 ? "not_started" : !visit || openIssues.every((i) => i.checks.some((c) => c.siteVisitId === visit.id)) ? (visit ? "completed" : "not_started") : openIssues.some((i) => i.checks.some((c) => c.siteVisitId === visit.id)) ? "in_progress" : "not_started",
     photos: "soon",
     status: (isNew ? "scheduled" : target) === "scheduled" ? "not_started" : "completed",
   };
@@ -177,7 +204,7 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
     details: state.details === "completed" ? "Completed" : state.details === "in_progress" ? "In progress" : "Not started",
     team: chosen.length > 0 ? `${chosen.length} invited` : "Nobody invited",
     report: report && !reportDirty ? (linked.length > 1 ? `Filed (${linked.length})` : "Filed") : reportDirty ? "In progress" : "Not started",
-    issues: "Coming soon",
+    issues: openIssues.length ? `${openIssues.length} open` : "None open",
     photos: "Coming soon",
     status: { scheduled: "Scheduled", held: "Completed", cancelled: "Cancelled" }[isNew ? "scheduled" : target],
   };
@@ -195,7 +222,7 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
   // ── Save ──────────────────────────────────────────────────────────────────────────────────────────────────────────
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const detailsPayload = () => ({ purpose: title.trim(), location: location.trim() || null, agenda: agenda.trim() || null, clientAttending: client, attendeeIds: chosen });
+  const detailsPayload = () => ({ purpose: title.trim(), location: location.trim() || null, agenda: agenda.trim() || null, clientAttending: client, attendeeIds: chosen, visitTypeId: visitTypeId || null, assigneeId: assigneeId || null, locationLink: locationLink.trim() || null });
   const save = async () => {
     if (busy || !valid || !dirty) return;
     setBusy(true); setError(null);
@@ -211,7 +238,8 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
       if (detailsDirty) { step = "save the visit details"; await m.update.mutateAsync({ id: visit.id, data: detailsPayload() }); }
       if (reportDirty) {
         step = "save the site report";
-        const data = { date: rDate, workCompleted: work.trim(), mistakesOrIssues: issuesText.trim() || null, materialsReceived: materials.trim() || null, weather: weather.trim() || null, workersPresent: w, siteVisitId: visit.id };
+        const data = { date: rDate, workCompleted: work.trim(), mistakesOrIssues: issuesText.trim() || null, materialsReceived: materials.trim() || null, weather: weather.trim() || null, workersPresent: w, siteVisitId: visit.id,
+          arrivedTime: arrived || null, leftTime: left || null, decisions: decisions.trim() || null, followUpPriority: followUp || null, nextVisitDate: nextDate || null, cancelNextVisit: cancelFollowUp === true };
         if (report) await rm.update.mutateAsync({ id: report.id, data });
         else await rm.create.mutateAsync({ projectId, data });
       }
@@ -224,7 +252,7 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
           await m.notes.mutateAsync({ id: visit.id, data: { observations: observations.trim() || null } });
         }
       }
-      toast("Site visit saved", "success");
+      toast(reportDirty && nextDate && nextDate !== (report?.nextVisitDate ?? "") ? `Site visit saved · follow-up visit ${report?.nextVisitId ? "moved to" : "scheduled for"} ${prettyDay(nextDate)}` : "Site visit saved", "success");
       onClose();
     } catch (e) {
       setError(`Could not ${step}: ${(e instanceof Error && e.message) || "something went wrong"}. Anything saved before this step is kept.`);
@@ -298,11 +326,13 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
             <input id="sv-loc" style={input} value={location} onChange={(e) => setLocation(e.target.value)} maxLength={500} disabled={!editableDetails || busy} placeholder="Site address or area" /></div>
         </div>
         <div>
-          {fieldLabel("Site location link")}
+          {fieldLabel("Site location link", "sv-link")}
           <div style={{ display: "flex", gap: 8 }}>
-            <input style={{ ...input, color: C.muted }} readOnly value={location.trim() ? mapsLink(location.trim()) : ""} placeholder="Fill in the location to get a map link" aria-label="Map link" />
-            <a href={location.trim() ? mapsLink(location.trim()) : undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!location.trim()}
-              style={{ ...smallBtn, minHeight: 38, textDecoration: "none", opacity: location.trim() ? 1 : 0.5, pointerEvents: location.trim() ? "auto" : "none" }}><ExternalLink size={12} /> Open</a>
+            <input id="sv-link" style={input} value={locationLink} onChange={(e) => setLocationLink(e.target.value)} maxLength={1000} disabled={!editableDetails || busy}
+              placeholder={location.trim() ? "Paste a Google Maps link, or leave empty to search the location" : "https://maps.google.com/…"} />
+            {(() => { const href = /^https?:\/\//i.test(locationLink.trim()) ? locationLink.trim() : location.trim() ? mapsLink(location.trim()) : ""; return (
+              <a href={href || undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!href}
+                style={{ ...smallBtn, minHeight: 38, textDecoration: "none", opacity: href ? 1 : 0.5, pointerEvents: href ? "auto" : "none" }}><ExternalLink size={12} /> Open</a>); })()}
           </div>
         </div>
         <div>{fieldLabel("Agenda / things to check", "sv-agenda")}
@@ -334,7 +364,11 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
       const ro = !reportEditable || busy;
       return (
         <div style={{ display: "grid", gap: 12 }}>
-          <div style={{ padding: "8px 10px", borderRadius: 8, background: "#0F0F0F", fontSize: 11, color: C.muted }}>Arrived / left times, decisions and the next visit date come with the next update.</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+            <div>{fieldLabel("Arrived", "sr-arr")}<input id="sr-arr" type="time" style={input} value={arrived} onChange={(e) => setArrived(e.target.value)} disabled={ro} /></div>
+            <div>{fieldLabel("Left", "sr-left")}<input id="sr-left" type="time" style={input} value={left} onChange={(e) => setLeft(e.target.value)} disabled={ro} /></div>
+            <div>{fieldLabel("Time on site")}<div data-testid="sr-onsite" style={{ ...input, display: "flex", alignItems: "center", color: C.green, fontWeight: 600 }}>{(() => { const mins = minutesBetween(arrived, left); return mins && mins > 0 ? hm(mins) : "–"; })()}</div></div>
+          </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
             <div>{fieldLabel("Report date", "sr-date", true)}<input id="sr-date" type="date" style={input} value={rDate} max={today} onChange={(e) => setRDate(e.target.value)} disabled={ro} /></div>
             <div>{fieldLabel("Weather", "sr-weather")}
@@ -345,6 +379,23 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
             <div>{fieldLabel("People on site", "sr-workers")}<input id="sr-workers" type="number" min={0} style={input} value={workers} onChange={(e) => setWorkers(e.target.value)} placeholder="0" disabled={ro} /></div>
           </div>
           <div>{fieldLabel("Work progress observed", "sr-work", true)}<textarea id="sr-work" style={{ ...input, minHeight: 70, resize: "vertical" }} value={work} onChange={(e) => setWork(e.target.value)} placeholder="What was done on site" disabled={ro} /></div>
+          <div>{fieldLabel("Decisions / instructions given", "sr-dec")}<textarea id="sr-dec" style={{ ...input, minHeight: 54, resize: "vertical" }} value={decisions} onChange={(e) => setDecisions(e.target.value)} disabled={ro} /></div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div>{fieldLabel("Follow-up priority", "sr-fu")}
+              <select id="sr-fu" style={input} value={followUp} onChange={(e) => setFollowUp(e.target.value)} disabled={ro}>
+                <option value="">—</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
+              </select></div>
+            <div>{fieldLabel("Next visit date", "sr-next")}<input id="sr-next" type="date" style={input} value={nextDate} min={today} onChange={(e) => { setNextDate(e.target.value); setCancelFollowUp(null); }} disabled={ro} /></div>
+          </div>
+          {followUpVisit && !clearingFollowUp && <div style={{ fontSize: 11, color: C.muted }} data-testid="sr-followup">Follow-up visit {followUpVisit.code ?? ""} · {prettyDay(followUpVisit.date)} · {followUpVisit.status}{nextDate && nextDate !== followUpVisit.date && followUpVisit.status === "scheduled" ? ` → will move to ${prettyDay(nextDate)}` : ""}</div>}
+          {!followUpVisit && nextDate && nextDate !== (report?.nextVisitDate ?? "") && <div style={{ fontSize: 11, color: C.green }} data-testid="sr-followup-new">Saving schedules a follow-up visit on {prettyDay(nextDate)} with the same team, place and time.</div>}
+          {clearingFollowUp && followUpVisit && (
+            <div role="group" aria-label="Follow-up visit" style={{ padding: "8px 10px", border: "1px solid rgba(255,195,138,0.45)", borderRadius: 8, fontSize: 12, color: C.amber, display: "grid", gap: 6 }} data-testid="sr-followup-clear">
+              The follow-up visit {followUpVisit.code ?? ""} on {prettyDay(followUpVisit.date)} is still scheduled. What should happen to it?
+              <label style={{ display: "flex", gap: 6, color: C.text }}><input type="radio" name="fu" checked={cancelFollowUp === false} onChange={() => setCancelFollowUp(false)} /> Keep the visit</label>
+              <label style={{ display: "flex", gap: 6, color: C.text }}><input type="radio" name="fu" checked={cancelFollowUp === true} onChange={() => setCancelFollowUp(true)} /> Cancel the visit</label>
+            </div>
+          )}
           <div>{fieldLabel("Issues / mistakes noted", "sr-issues")}<textarea id="sr-issues" style={{ ...input, minHeight: 54, resize: "vertical" }} value={issuesText} onChange={(e) => setIssuesText(e.target.value)} disabled={ro} /></div>
           <div>{fieldLabel("Materials received", "sr-mat")}<input id="sr-mat" style={input} value={materials} onChange={(e) => setMaterials(e.target.value)} disabled={ro} /></div>
           {report && !report.canManage && <div style={{ fontSize: 11, color: C.muted }}>Written by {report.reportedByName ?? "someone else"}: only they or a lead can change it.</div>}
@@ -352,7 +403,7 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
         </div>
       );
     })(),
-    issues: <div style={soonNote} data-testid="issues-soon">Re-checking open issues and raising new ones arrives with the next update.<br />Until then, note issues in the site report.</div>,
+    issues: <IssuesBody projectId={projectId} visit={visit} isNew={isNew} issues={issues} />,
     photos: <div style={soonNote}>Photo uploads are coming later.</div>,
     status: (() => {
       if (isNew) return <div style={{ fontSize: 12, color: C.muted }}>New visits start as <b style={{ color: C.text }}>Scheduled</b>.</div>;
@@ -458,8 +509,12 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
       )}
       {mode === "complete" && (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          <div>{fieldLabel("Visit type")}<select style={{ ...input, color: C.muted }} disabled aria-label="Visit type"><option>Coming with the next update</option></select></div>
-          <div>{fieldLabel("Assignee")}<select style={{ ...input, color: C.muted }} disabled aria-label="Assignee"><option>Coming with the next update</option></select></div>
+          <div>{fieldLabel("Visit type", "sv-type")}<VisitTypePicker id="sv-type" value={visitTypeId} onChange={setVisitTypeId} disabled={!editableDetails || busy} /></div>
+          <div>{fieldLabel("Assignee", "sv-assignee")}
+            <select id="sv-assignee" style={input} value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} disabled={!editableDetails || busy}>
+              <option value="">— Nobody —</option>
+              {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select></div>
         </div>
       )}
     </div>
@@ -516,8 +571,11 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
   );
 
   const statusPill = isNew ? null : (
+    <span style={{ display: "inline-flex", gap: 6 }}>
+    {visit.code && <span data-testid="sv-code" style={{ fontSize: 11, padding: "2px 8px", borderRadius: 6, border: `1px solid ${C.line}`, color: C.muted, fontFamily: "var(--font-mono, monospace)" }}>{visit.code}</span>}
     <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 6, border: `1px solid ${C.line}`, color: { scheduled: C.blue, held: C.green, cancelled: C.red }[visit.status], fontFamily: "var(--font-mono, monospace)" }}>
       {{ scheduled: "Scheduled", held: "Held", cancelled: "Cancelled" }[visit.status]}
+    </span>
     </span>
   );
 
@@ -537,6 +595,48 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
     </>
   );
 }
+
+function IssuesBody({ projectId, visit, isNew, issues }: { projectId: string; visit?: EventRecord; isNew: boolean; issues: SiteIssueRecord[] }) {
+  const im = useSiteIssueMutations();
+  const openIssues = issues.filter((i) => i.status === "open");
+  const [newTitle, setNewTitle] = useState("");
+  const [newPri, setNewPri] = useState<IssuePriority>("medium");
+  const [adding, setAdding] = useState(false);
+  const canRecheck = !!visit && visit.status !== "cancelled";
+  const resolvedCount = issues.length - openIssues.length;
+  const raise = async () => {
+    if (!newTitle.trim() || adding) return;
+    setAdding(true);
+    try {
+      await im.raise.mutateAsync({ projectId, data: { title: newTitle.trim(), priority: newPri, raisedOnVisitId: visit && visit.status !== "cancelled" ? visit.id : null } });
+      setNewTitle(""); setNewPri("medium");
+      toast("Issue raised", "success");
+    } catch (e) { toast((e instanceof Error && e.message) || "Could not raise the issue", "error"); } finally { setAdding(false); }
+  };
+  return (
+    <div style={{ display: "grid", gap: 10 }} data-testid="issues-body">
+      <span style={label}>Open issues{canRecheck ? " · tick those re-checked on this visit" : ""}</span>
+      {openIssues.length === 0 ? <div style={{ fontSize: 12, color: C.muted }}>No open issues on this project.</div>
+        : <div style={{ display: "grid", gap: 8 }}>{openIssues.map((i) => <IssueCard key={i.id} issue={i} recheck={canRecheck && visit ? { visitId: visit.id } : undefined} actions={false} />)}</div>}
+      {resolvedCount > 0 && <div style={{ fontSize: 11, color: C.muted }}>{resolvedCount} solved issue{resolvedCount > 1 ? "s" : ""}: see Site issues on the tab.</div>}
+      {visit?.status !== "cancelled" && (
+        <div>
+          <span style={label}>Raise a new issue</span>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: 8 }}>
+            <input style={input} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Describe the issue" maxLength={200} aria-label="New issue" disabled={adding}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void raise(); } }} />
+            <select style={{ ...input, width: 110 }} value={newPri} onChange={(e) => setNewPri(e.target.value as IssuePriority)} aria-label="New issue priority" disabled={adding}>
+              <option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
+            </select>
+            <button type="button" onClick={raise} disabled={!newTitle.trim() || adding} style={{ ...smallBtn, minHeight: 38, opacity: newTitle.trim() ? 1 : 0.5 }} data-testid="issue-add">{adding ? <Loader2 size={12} className="animate-spin" /> : null}Add</button>
+          </div>
+          {isNew && <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>Issues raised before the visit is saved are not linked to it.</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 
 function StateIcon({ state }: { state: SectionState }) {
   const color = STATE_COLOR[state];

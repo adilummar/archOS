@@ -1,12 +1,12 @@
 "use client";
 
 /**
- * Project Site Visits tab (redesign, step 1: built only on data we already store).
+ * Project Site Visits tab (owner's mockup; step 2 adds issues, visit types and real time on site).
  *
  * Summary tiles, the next visit (with Start / write report, Details, Reschedule), upcoming visits (this week / this month / all), the
  * visit history with each held visit's report Filed / Missing, a site-issues card and a site-reports summary. Every visit opens in the
- * SiteVisitDrawer (schedule, edit, report, status). Issue tracking and the actual time on site arrive with the next update; until then
- * "Time on site" adds up the planned duration of held visits and says so.
+ * SiteVisitDrawer (schedule, edit, report, issues, status). "Time on site" uses each held visit's report arrived / left times and
+ * falls back to the planned duration for visits without them (the tile says how many were timed).
  *
  * Feature off or the Accounts role: the existing panels, which already handle those states.
  */
@@ -15,7 +15,8 @@ import { addDays, endOfMonth, format, parseISO, startOfMonth, startOfWeek } from
 import { CalendarDays, ChevronDown, ChevronUp, Download, Plus } from "lucide-react";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useProjects } from "@/hooks/useProjects";
-import { useEvents, useSiteReports, type EventRecord } from "@/hooks/useEvents";
+import { useEvents, useSiteIssues, useSiteReports, type EventRecord, type SiteReportRecord } from "@/hooks/useEvents";
+import { IssueCard, RaiseIssueDialog } from "@/components/site-visits/SiteIssues";
 import { getTodayInTimezone } from "@/lib/timezone";
 import { EventPanel } from "@/components/events/EventPanel";
 import { LinkedReports, SiteReportsPanel } from "@/components/events/SiteReportsPanel";
@@ -43,6 +44,14 @@ const teamOf = (v: EventRecord) => {
   const list = v.status === "held" && v.attendees.some((a) => a.attended === true) ? v.attendees.filter((a) => a.attended === true) : v.attendees;
   return list.map((a) => a.name.split(/\s+/)[0]).join(", ") || "—";
 };
+/** Minutes on site from the visit's first report with arrived and left times, or null. */
+function actualMinutes(v: EventRecord, reports: SiteReportRecord[]): number | null {
+  const r = reports.find((x) => x.siteVisitId === v.id && x.arrivedTime && x.leftTime);
+  if (!r) return null;
+  const [ah, am] = r.arrivedTime!.split(":").map(Number), [lh, lm] = r.leftTime!.split(":").map(Number);
+  const d = lh * 60 + lm - (ah * 60 + am);
+  return d > 0 ? d : null;
+}
 function countdown(startsAt: string, now: number): string {
   const mins = Math.round((new Date(startsAt).getTime() - now) / 60000);
   if (mins < 60) return `in ${Math.max(mins, 1)} min`;
@@ -76,6 +85,7 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
   const today = getTodayInTimezone(firm?.timezone || "Asia/Kolkata");
   const visitsQ = useEvents("siteVisit", firmId, projectId);
   const reportsQ = useSiteReports(firmId, projectId);
+  const issuesQ = useSiteIssues(firmId, projectId);
   const projectsQ = useProjects(firmId);
   const m = useEventMutations("siteVisit");
 
@@ -84,6 +94,8 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
   const [rescheduleId, setRescheduleId] = useState<string | null>(null);
   const [showCancelled, setShowCancelled] = useState(false);
   const [showReports, setShowReports] = useState(false);
+  const [issueTab, setIssueTab] = useState<"open" | "resolved">("open");
+  const [raising, setRaising] = useState(false);
   const [now] = useState(() => Date.now());
 
   const project = (projectsQ.data ?? []).find((p) => p.id === projectId);
@@ -123,10 +135,15 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
   const cancelled = visits.filter((v) => v.status === "cancelled").sort((a, b) => b.startsAt.localeCompare(a.startsAt));
   const upcoming = upcomingAll.filter((v) => range === "all" || (range === "week" ? inWeek(v.date) : inMonth(v.date)));
   const filed = held.filter((v) => (reportCount.get(v.id) ?? 0) > 0).length;
-  const plannedOnSite = held.reduce((s, v) => s + v.durationMinutes, 0);
+  const timed = held.map((v) => actualMinutes(v, reports));
+  const timedCount = timed.filter((x) => x !== null).length;
+  const onSite = held.reduce((s, v, i) => s + (timed[i] ?? v.durationMinutes), 0);
+  const issues = useMemo(() => issuesQ.data ?? [], [issuesQ.data]);
+  const openIssues = issues.filter((i) => i.status === "open");
+  const solvedIssues = issues.filter((i) => i.status === "resolved");
   const lastHeld = held[0];
-  const lastIssue = lastHeld ? reports.filter((r) => r.siteVisitId === lastHeld.id && r.mistakesOrIssues).length : 0;
-  const noted = reports.filter((r) => r.mistakesOrIssues).sort((a, b) => b.date.localeCompare(a.date));
+  const lastIssue = lastHeld ? openIssues.filter((i) => i.raisedOnVisitId === lastHeld.id).length : 0;
+  const minutesOf = (v: EventRecord) => actualMinutes(v, reports);
 
   const visitById = (id?: string) => (id ? visits.find((v) => v.id === id) : undefined);
   const drawerVisit = visitById(drawer?.visitId);
@@ -136,9 +153,10 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
   const exportCsv = () => {
     const rows = [...held, ...(showCancelled ? cancelled : [])];
     const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
-    const lines = [["Date", "Time", "Visit", "Status", "Team", "Planned minutes", "Report", "Observations"].map(esc).join(",")];
+    const lines = [["Number", "Date", "Time", "Visit", "Type", "Status", "Team", "Minutes on site", "Timed", "Report", "Issues raised", "Observations"].map(esc).join(",")];
     for (const v of rows) {
-      lines.push([v.date, v.time, v.purpose ?? "", v.status, teamOf(v), String(v.durationMinutes), v.status === "held" ? ((reportCount.get(v.id) ?? 0) > 0 ? "Filed" : "Missing") : "", v.observations ?? ""].map(esc).join(","));
+      const mins = minutesOf(v);
+      lines.push([v.code ?? "", v.date, v.time, v.purpose ?? "", v.visitTypeName ?? "", v.status, teamOf(v), v.status === "held" ? String(mins ?? v.durationMinutes) : "", v.status === "held" ? (mins !== null ? "arrived/left" : "planned") : "", v.status === "held" ? ((reportCount.get(v.id) ?? 0) > 0 ? "Filed" : "Missing") : "", String(issues.filter((i) => i.raisedOnVisitId === v.id).length), v.observations ?? ""].map(esc).join(","));
     }
     const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -175,11 +193,11 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
         {tile("This week", visits.filter((v) => v.status !== "cancelled" && inWeek(v.date)).length, "site visits", "tile-week")}
         {tile("This month", visits.filter((v) => v.status === "scheduled" && inMonth(v.date)).length, "scheduled", "tile-month")}
         {tile("Visits done", held.length, "all time", "tile-done")}
-        {tile("Time on site", held.length ? hm(plannedOnSite) : "—", "planned, held visits", "tile-time", "Actual arrived / left times come with the next update; this adds up the planned duration of held visits.")}
-        {tile("Open issues", "—", "tracking coming soon", "tile-issues")}
+        {tile("Time on site", held.length ? hm(onSite) : "—", !held.length ? "total" : timedCount === held.length ? "total" : `${timedCount} of ${held.length} timed, rest planned`, "tile-time", "From the arrived / left times in each held visit's report; visits without them count their planned duration.")}
+        {tile("Open issues", openIssues.length, "to resolve", "tile-issues")}
         <div style={{ display: "grid", gap: 8, alignContent: "stretch" }}>
           {canCreate && <button type="button" onClick={() => setDrawer({})} data-testid="schedule-visit" style={{ ...smallBtn(true), minHeight: 0, height: "100%", fontSize: 13, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}><Plus size={14} /> Schedule site visit</button>}
-          <button type="button" disabled title="Issue tracking arrives with the next update" style={{ ...smallBtn(), minHeight: 0, height: "100%", fontSize: 13, color: C.red, borderColor: "rgba(255,154,143,0.45)", opacity: 0.5, cursor: "not-allowed" }}>+ Raise issue</button>
+          {canReport && project?.status !== "cancelled" && <button type="button" onClick={() => setRaising(true)} data-testid="raise-issue" style={{ ...smallBtn(), minHeight: 0, height: "100%", fontSize: 13, color: C.red, borderColor: "rgba(255,154,143,0.45)" }}>+ Raise issue</button>}
         </div>
       </div>
 
@@ -200,7 +218,7 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
                 <div style={{ fontSize: 11, color: C.muted, letterSpacing: "0.04em" }}>NEXT SITE VISIT · {countdown(next.startsAt, now)}</div>
                 <div style={{ fontSize: 18, fontWeight: 600, color: C.text, margin: "6px 0 4px" }}>{next.purpose}</div>
                 <div style={{ fontSize: 12, color: C.muted }}>{fmt(next.date, "EEE d MMM yyyy")} · {next.time} · {next.durationMinutes} min{next.attendees.length ? ` · ${teamOf(next)}` : ""}{next.location ? ` · ${next.location}` : ""}</div>
-                {lastIssue > 0 && <div style={{ marginTop: 10 }}><span style={pill(C.red)}>Issues were noted on the last visit: re-check them</span></div>}
+                {lastIssue > 0 && <div style={{ marginTop: 10 }}><span style={pill(C.red)} data-testid="next-recheck">{lastIssue} open issue{lastIssue > 1 ? "s" : ""} from last visit to re-check</span></div>}
                 <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
                   {canReport && <button type="button" style={smallBtn(true)} onClick={() => setDrawer({ visitId: next.id, focus: "report" })} data-testid="next-write-report">Start / write report</button>}
                   <button type="button" style={smallBtn()} onClick={() => setDrawer({ visitId: next.id })}>Details</button>
@@ -238,7 +256,7 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
                       <span style={{ display: "block", fontSize: 12, color: C.muted, marginTop: 2 }}>{v.time} · {v.durationMinutes} min · {teamOf(v)}</span>
                     </span>
                     {v.scheduleChanges.length > 0 && <span style={pill(C.muted)}>Rescheduled</span>}
-                    <span style={pill(C.blue)}>Site visit</span>
+                    <span style={pill(C.blue)}>{v.visitTypeName ?? "Site visit"}</span>
                   </button>
                 ))}
               </div>
@@ -265,17 +283,18 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
                   <tbody>
                     {[...held, ...(showCancelled ? cancelled : [])].map((v) => {
                       const n = reportCount.get(v.id) ?? 0;
-                      const issues = reports.filter((r) => r.siteVisitId === v.id && r.mistakesOrIssues).length;
+                      const raised = issues.filter((i) => i.raisedOnVisitId === v.id).length;
+                      const mins = minutesOf(v);
                       return (
                         <tr key={v.id} onClick={() => setDrawer({ visitId: v.id })} style={{ cursor: "pointer", color: C.text, opacity: v.status === "cancelled" ? 0.7 : 1 }} data-testid="history-row">
                           <td style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap", fontWeight: 600 }}>{fmt(v.date, "d MMM")}</td>
                           <td style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}`, textDecoration: v.status === "cancelled" ? "line-through" : "none" }}>{v.purpose}</td>
                           <td style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}`, color: C.muted }}>{teamOf(v)}</td>
-                          <td style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }} title="Planned duration">{v.status === "held" ? hm(v.durationMinutes) : "—"}</td>
+                          <td style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap", color: mins === null ? C.muted : C.text }} title={mins === null ? "Planned duration (no arrived / left times)" : "From arrived / left"}>{v.status === "held" ? `${hm(mins ?? v.durationMinutes)}${mins === null ? " (planned)" : ""}` : "—"}</td>
                           <td style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}` }}>
                             {v.status === "cancelled" ? <span style={pill(C.muted)}>Cancelled</span> : n > 0 ? <span style={pill(C.green)}>Filed</span> : <span style={pill(C.amber)} data-testid="report-missing">Missing</span>}
                           </td>
-                          <td style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}` }}>{issues > 0 ? issues : "–"}</td>
+                          <td style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}` }}>{raised > 0 ? raised : "–"}</td>
                         </tr>
                       );
                     })}
@@ -289,25 +308,18 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
         {/* Right column */}
         <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
           <div style={card} data-testid="site-issues">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
               <div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>Site issues</div>
-              <span style={pill(C.muted)}>Tracking soon</span>
-            </div>
-            <div style={{ fontSize: 12, color: C.muted, marginBottom: noted.length ? 10 : 0 }}>Raising, re-checking and resolving issues arrives with the next update. Issues noted in site reports so far:</div>
-            {noted.length === 0 ? <div style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>None noted.</div> : (
-              <div style={{ display: "grid", gap: 8 }}>
-                {noted.slice(0, 4).map((r) => {
-                  const v = visitById(r.siteVisitId ?? undefined);
-                  return (
-                    <div key={r.id} style={{ border: `1px solid ${C.line}`, borderLeft: `3px solid ${C.red}`, borderRadius: 10, padding: "10px 12px" }}>
-                      <div style={{ fontSize: 13, color: C.text, whiteSpace: "pre-wrap", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{r.mistakesOrIssues}</div>
-                      <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>From: {v?.purpose ?? "site report"} · {r.reportedByName ?? "—"} · {fmt(r.date, "MMM d")}</div>
-                    </div>
-                  );
-                })}
-                {noted.length > 4 && <div style={{ fontSize: 11, color: C.muted }}>+{noted.length - 4} more in the site reports.</div>}
+              <div role="tablist" aria-label="Issue status" style={{ display: "inline-flex", gap: 2, padding: 2, border: `1px solid ${C.line}`, borderRadius: 8 }}>
+                <button type="button" role="tab" aria-selected={issueTab === "open"} style={seg(issueTab === "open")} onClick={() => setIssueTab("open")}>To be solved {openIssues.length}</button>
+                <button type="button" role="tab" aria-selected={issueTab === "resolved"} style={seg(issueTab === "resolved")} onClick={() => setIssueTab("resolved")}>Previously solved {solvedIssues.length}</button>
               </div>
-            )}
+            </div>
+            {issuesQ.isError ? <div role="alert" style={{ fontSize: 12, color: C.red }}>Could not load the issues. <button type="button" style={{ background: "none", border: 0, color: C.green, cursor: "pointer" }} onClick={() => issuesQ.refetch()}>Retry</button></div>
+              : issuesQ.isLoading ? <div style={{ fontSize: 12, color: C.muted }}>Loading issues…</div>
+              : (issueTab === "open" ? openIssues : solvedIssues).length === 0
+                ? <div style={{ fontSize: 12, color: C.muted, padding: "6px 2px" }}>{issueTab === "open" ? "Nothing to solve." : "No solved issues yet."}</div>
+                : <div style={{ display: "grid", gap: 8 }}>{(issueTab === "open" ? openIssues : solvedIssues).map((i) => <IssueCard key={i.id} issue={i} actions={canReport && project?.status !== "cancelled"} />)}</div>}
           </div>
 
           <div style={card} data-testid="reports-summary">
@@ -329,7 +341,9 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
       <style>{`@media (max-width: 900px) { .sv-grid { grid-template-columns: minmax(0, 1fr) !important; } }`}</style>
 
       <SiteVisitDrawer open={!!drawer && (!drawer.visitId || !!drawerVisit)} onClose={() => setDrawer(null)} projectId={projectId} visit={drawerVisit} focus={drawer?.focus}
-        members={members} canCreate={canCreate} canReport={canReport} reports={reports} today={today} />
+        members={members} canCreate={canCreate} canReport={canReport} reports={reports} issues={issues} allVisits={visits} today={today} />
+      {raising && <RaiseIssueDialog projectId={projectId} members={members} onClose={() => setRaising(false)}
+        visits={visits.filter((v) => v.status !== "cancelled").map((v) => ({ id: v.id, label: `${v.code ? v.code + " · " : ""}${v.purpose} · ${fmt(v.date, "d MMM")}` }))} defaultVisitId={lastHeld?.id} />}
       {rescheduleVisit && (
         <RescheduleDialog kind="siteVisit" event={rescheduleVisit} onClose={() => setRescheduleId(null)}
           onSubmit={async (data) => { await m.reschedule.mutateAsync({ id: rescheduleVisit.id, data }); toast("Site visit rescheduled", "success"); }} />

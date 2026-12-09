@@ -30,6 +30,8 @@ export interface EventRecord {
   createdById: string; createdAt: string;
   attendees: EventAttendee[]; scheduleChanges: EventScheduleChange[];
   overdue: boolean; canManage: boolean;
+  /** site visits only (migration 20261210) */
+  code?: string | null; visitTypeId?: string | null; visitTypeName?: string | null; assigneeId?: string | null; assigneeName?: string | null; locationLink?: string | null;
 }
 
 export const eventKeys = {
@@ -86,6 +88,8 @@ export interface SiteReportRecord {
   id: string; firmId: string; projectId: string; siteVisitId: string | null; date: string;
   reportedById: string; reportedByName: string | null;
   weather: string | null; workCompleted: string; mistakesOrIssues: string | null; materialsReceived: string | null; workersPresent: number | null;
+  arrivedTime?: string | null; leftTime?: string | null; decisions?: string | null; followUpPriority?: "low" | "medium" | "high" | null;
+  nextVisitDate?: string | null; nextVisitId?: string | null;
   createdAt: string; canManage: boolean;
 }
 export const reportKeys = {
@@ -128,4 +132,49 @@ export function useSiteVisitClashes(projectId: string, date: string, excludeId?:
     staleTime: 30_000,
     retry: false,
   });
+}
+
+// ─── Site visit types (firm list) ────────────────────────────────────────────────────────────────────────────────────
+export interface VisitType { id: string; name: string; archived: boolean }
+export function useVisitTypes(firmId: string, enabled = true) {
+  return useQuery({ queryKey: ["site-visit-types", firmId] as const, queryFn: () => api.get<VisitType[]>("/api/v1/site-visit-types"), enabled: enabled && !!firmId, staleTime: 60_000, retry: false });
+}
+/** Add a type. A near-duplicate rejects with ApiError status 409 whose data.existing is the type already in the list. */
+export function useCreateVisitType(firmId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => api.post<VisitType>("/api/v1/site-visit-types", { name }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["site-visit-types", firmId] }),
+  });
+}
+
+// ─── Site issues ─────────────────────────────────────────────────────────────────────────────────────────────────────
+export type IssuePriority = "low" | "medium" | "high";
+export interface SiteIssueRecord {
+  id: string; projectId: string; title: string; description: string | null; priority: IssuePriority; status: "open" | "resolved";
+  raisedOnVisitId: string | null; raisedOnVisitTitle: string | null; assigneeId: string | null; assigneeName: string | null; dueDate: string | null;
+  raisedById: string; raisedByName: string | null; createdAt: string;
+  resolvedAt: string | null; resolvedById: string | null; resolvedByName: string | null; resolutionNote: string | null;
+  checks: Array<{ siteVisitId: string; checkedById: string; checkedByName: string | null; checkedAt: string }>;
+}
+export function useSiteIssues(firmId: string, projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["site-issues", firmId, projectId] as const,
+    queryFn: () => api.get<SiteIssueRecord[]>(`/api/v1/projects/${projectId}/site-issues`),
+    enabled: enabled && !!firmId && !!projectId,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+}
+export function useSiteIssueMutations() {
+  const qc = useQueryClient();
+  const refresh = () => invalidateEventData(qc);
+  const opts = { onSuccess: refresh, onError: refresh };
+  return {
+    raise: useMutation({ mutationFn: (v: { projectId: string; data: Record<string, unknown> }) => api.post<SiteIssueRecord>(`/api/v1/projects/${v.projectId}/site-issues`, v.data), ...opts }),
+    update: useMutation({ mutationFn: (v: { id: string; data: Record<string, unknown> }) => api.patch<SiteIssueRecord>(`/api/v1/site-issues/${v.id}`, v.data), ...opts }),
+    resolve: useMutation({ mutationFn: (v: { id: string; note?: string | null }) => api.post<SiteIssueRecord>(`/api/v1/site-issues/${v.id}/resolve`, { note: v.note ?? null }), ...opts }),
+    reopen: useMutation({ mutationFn: (id: string) => api.post<SiteIssueRecord>(`/api/v1/site-issues/${id}/reopen`, {}), ...opts }),
+    check: useMutation({ mutationFn: (v: { id: string; siteVisitId: string; checked: boolean }) => api.post<SiteIssueRecord>(`/api/v1/site-issues/${v.id}/checks`, { siteVisitId: v.siteVisitId, checked: v.checked }), ...opts }),
+  };
 }
