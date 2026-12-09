@@ -1,0 +1,78 @@
+# Staging rollout plan, 2026-12-10: Alert Centre + firm-day fixes (PREPARED, NOT EXECUTED)
+
+Nothing in this plan has been run. Each gate needs the owner's go in the session. Production is not part of it.
+
+## 1. What ships
+
+- From: staging `RELEASE_COMMIT` **6dc2e31** (deployed 2026-12-09; confirm read-only in Gate A, do not trust this note).
+- To: the HEAD of branch baseline/2026-11-25 at deploy time (last code commit **019391d**; later commits are docs only).
+  TASKS.md release batch rows **109 to 121**.
+  - Rows 109-111: dates shown and counted in the firm's day, not the UTC day (site issue dates, `getDateInTimezone`
+    date-only shortcut, staff profile today / 30-day stats / leave year).
+  - Rows 112-114: Alert Centre foundation: migration, rules engine (13 rules + escalation), API behind the per-firm flag
+    **ALERTS**.
+  - Rows 115-117: Alert Centre screens, header bell count, menu entry renamed.
+  - Rows 118-119: Settings tab rule editor (Admin) and per-project inactivity limits.
+  - Rows 120-121: escalation default 7 days (owner 2026-12-10), Critical tile split, phone layout.
+- src: 10 files added, 9 modified, none deleted. **No package.json / lockfile change** (no `npm ci`). Schema changed
+  (`prisma generate` needed).
+- Firms see nothing new until ALERTS is switched on for them (the page stays "coming soon", the bell stays inactive).
+  The firm-day fixes (rows 109-111) apply to every firm at once.
+
+## 2. Migration (1)
+
+| Migration | Touches existing tables | New tables | Backfill | Notes |
+|---|---|---|---|---|
+| `20261211_alert_centre` | Project: 1 nullable column `alertInactiveDays` + CHECK 1..365 | AlertRule (firm_isolation RLS), AlertState (firm_isolation + RESTRICTIVE own_rows RLS) | none | Adding a column and a CHECK to Project needs the **table owner** (archos_staging_dba owned the app tables at Gate A on 2026-12-09; re-check). Grants to the app roles are in the file. |
+
+Additive and idempotent. Applied to the local `archos_cr_test` only (owner OK, 2026-12-10), after two rolled-back rehearsals.
+
+## 3. Local checks (2026-12-10)
+
+- `predeploy-check.ps1 -Build -Tests test_alerts_engine.ts`: tsc ok, `next build` ok. The "dirty tree" warning is untracked
+  root scripts / tarballs only.
+- test_alerts_engine 61/61 (pure), test_alerts_service 57/57, test_dashboard_summary 43/43, test_firm_day_not_utc 11/11,
+  test_staff_profile_lead_scope (rows 109-111), test_site_visit_step2 55/55 (archos_cr_test).
+- Browser on local cr-demo: Admin, Team Lead, Staff (every tab, snooze, mark read, rule editor, project limit, Team Lead
+  read-only + 403), phone size 375 px, ALERTS off (page "coming soon", bell inactive, API 403). Accounts was covered by
+  the service tests only (no local Accounts password).
+- Speed on cr-demo (32 projects, ~100 alerts): page data 65-130 ms, bell 60-100 ms. Not measured on a large firm.
+
+## 4. Order of operations (each gate needs the owner's go)
+
+**Gate A: read-only inspection + backups** (no change to the app or data)
+1. Read `RELEASE_COMMIT` (expect 6dc2e31), health 200, last applied migration (expect 20261210_site_visit_details),
+   owner of the Project table vs the migrate role, row counts, free disk space.
+2. Backups in /var/backups/archos_staging: `pg_dump -Fc` + sha256, `release_prev_6dc2e31_<ts>.tgz` of src, copy of `.next`.
+
+**Gate B: rehearsal** (`BEGIN … ROLLBACK` on archos_staging; the DBA role cannot create a scratch DB)
+3. Run the migration file in one transaction, check: both tables, the Project column + CHECK, RLS enabled, policies
+   (firm_isolation ×2, own_rows RESTRICTIVE), grants to the app roles; time it; ROLLBACK; confirm nothing remains.
+
+**Gate C: deploy**
+4. Package with `git archive <commit> src prisma/schema.prisma` + the migration folder; upload, verify sha256 on the server,
+   `rsync -a --delete` src, copy prisma files.
+5. `prisma migrate deploy` with the migrate URL (never printed), check `_prisma_migrations`, then `prisma generate`.
+6. `npm run build` on the server, `pm2 restart archos-staging` only (never `restart all`), write RELEASE_COMMIT.
+7. Health 200 ×3 (expect ~20 s of 000 while warming up), error log size before / after, archos-prod untouched.
+
+**Gate D: flag + smoke tests** (switching the flag is a separate go; signed-in checks need the owner to sign in)
+8. Switch **ALERTS** on for the demo firm only (super-admin feature toggle / PATCH features; re-login after ~30 s).
+9. As demo Admin: Alert Centre loads, counts make sense on real data (how many are critical / escalated), bell count,
+   open an alert's link, snooze + unsnooze, change one rule and change it back, one project limit and back to default.
+10. As a Staff and (if available) Team Lead / Accounts login: only their own alerts, no "Everyone" switch for Staff,
+    Settings read-only. Pending from the 2026-12-09 release: the Staff and Accounts sign-in checks.
+11. Firm-day fixes: a site issue's re-check / resolved date and a staff profile's "today" look right after 18:30 UTC.
+
+## 5. Rollback
+
+- Code: extract the `release_prev_6dc2e31_<ts>.tgz` taken in Gate A, restore the `.next` copy, `pm2 restart archos-staging`.
+- Flag: switching ALERTS off hides everything again without a deploy.
+- Database: the old code ignores the new tables and column, so a code rollback alone is safe. Undoing the schema means
+  dropping AlertRule, AlertState and the Project column (rules, read / snooze state and project limits are lost) or
+  restoring the dump (discards later data).
+
+## 6. Before production (not part of this plan)
+
+Production is behind on earlier migrations and needs its own backup, rehearsal and separate approval. Measure the Alert
+Centre on the largest firm before switching ALERTS on there; the bell refreshes every 60 s per open tab.

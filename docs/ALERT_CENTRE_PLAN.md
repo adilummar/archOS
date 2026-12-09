@@ -1,7 +1,7 @@
 # Alert Centre: plan (2026-12-10)
 
 Built from the owner's 7 mockups (Overview, Projects, Tasks, Staff, Meetings and visits, Activity, Settings).
-Status: steps 1-3 DONE locally 2026-12-10 (step 1: 0ae7ec7, b475ad7, 7c997aa, TASKS rows 112-114; step 2: 99ef286, 0ae0042, 348170f, rows 115-117; step 3: b36b6c4, 034493b, rows 118-119). Step 4 (polish, per-role checks, staging) to do. The project inactivity limit is set in Alert Centre > Settings (Admin), not in the project edit form.
+Status: steps 1-3 DONE locally 2026-12-10 (step 1: 0ae7ec7, b475ad7, 7c997aa, TASKS rows 112-114; step 2: 99ef286, 0ae0042, 348170f, rows 115-117; step 3: b36b6c4, 034493b, rows 118-119). Step 4 local part done (e3c4dbc, 019391d, rows 120-121; escalation default 7 days by owner decision). Staging plan: docs/STAGING_ROLLOUT_2026-12-10.md (not executed). The project inactivity limit is set in Alert Centre > Settings (Admin), not in the project edit form.
 Step 1 used the suggested answers to the open questions below (owner: "Yes, start step 1").
 
 ## Owner decisions

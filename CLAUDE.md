@@ -51,7 +51,7 @@ See docs/handoff/DECISIONS_LOG.md.
 | Meetings, site visits, site reports | Database (since the 2026-11-25 staging release; flag-gated MEETINGS / SITE_REPORTS) |
 | Dashboard statistics (all roles) | Database: GET /api/v1/dashboard/summary (role-scoped, shared formulas in src/lib/dashboard-stats.ts + task-overview.ts) |
 | Finance, CRM, RFI, change requests, VOs, files, chat, punch list | Zustand mock (placeholder; flag-gated, permanent 'Sample data' banner) |
-| Notifications | No model yet (bell shows no count); the old Time Tracker is retired |
+| Alert Centre (was Notifications) | Database: computed on read from live data (src/lib/alerts.ts + alert.service.ts); rules (AlertRule) and per-person read/snooze (AlertState) stored; flag-gated ALERTS (bell count and page; "coming soon" page without it). No email/push yet. The old Time Tracker is retired |
 | Client portal, contractor portal | Zustand mock, simulated auth |
 
 Update this table whenever a module changes data source.
