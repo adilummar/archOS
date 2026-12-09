@@ -1,4 +1,4 @@
-# Staging rollout plan, 2026-12-10: Alert Centre + firm-day fixes (Gates A-C DONE: staging at 206903e with migration 20261211; Gate D not run)
+# Staging rollout plan, 2026-12-10: Alert Centre + firm-day fixes (Gates A-C DONE: staging at 206903e with migration 20261211; Gate D: ALERTS on for `demo`, signed-in checks pending)
 
 Each gate needs the owner's go in the session. Production is not part of it.
 
@@ -114,6 +114,15 @@ Additive and idempotent. Applied to the local `archos_cr_test` only (owner OK, 2
   x-test-user-id probe 401; alert routes (alerts, count, state, rules, project-limit) in the build; error log 41,521 B before and
   after (no new lines); archos-prod online, restarts 0, not touched (health 200). No firm has ALERTS yet.
 - /tmp: package and build log kept for reference; unpacked copy and the Gate B file removed.
+
+## 4d. Gate D, flag (2026-12-10 ~01:35 IST; owner said "Yes, switch it on")
+
+- Firm `demo` enabledFeatures + ALERTS (before ATTENDANCE,DASHBOARD,LEAVE_MANAGEMENT,MEETINGS,PROJECTS,SITE_REPORTS,STAFF,TASKS),
+  one transaction via SSH as the DBA role, ActivityLog row 'updated_features' (entity firm, same format as row 108).
+  A first attempt failed on a non-existent Firm."updatedAt" column and changed nothing (verified), then the corrected one committed.
+- Only `demo` has ALERTS; archdemo, dummy-1, staging-firm, z-plus-studio unchanged. Health 200 ×3, /demo/login 200, error log
+  41,521 B (unchanged), archos-prod health 200, RELEASE_COMMIT 206903e.
+- Users must sign in again (~30 s cache) to see the Alert Centre. Undo: remove ALERTS from demo's enabledFeatures.
 
 ## 5. Rollback
 
