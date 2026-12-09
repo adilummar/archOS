@@ -37,7 +37,7 @@ function getPageTitle(pathname: string): string {
   }
   if (primary === "tasks") return "Tasks & Approvals";
   if (primary === "my-desk") return "My Desk";
-  if (primary === "notifications") return "Notification Center";
+  if (primary === "notifications") return "Alert Centre";
   if (primary === "attendance") return "Attendance";
   if (primary === "settings") return "Settings";
   if (primary === "time") return "Time Tracker";

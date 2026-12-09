@@ -1,12 +1,13 @@
 "use client";
 /**
- * Notification Center: placeholder ("coming soon") for every role. There is no notifications model yet (the Topbar bell is
- * disabled for the same reason), so this page shows nothing real and says so. The sidebar's fifth icon opens it.
- * Replace the body with the real list when the notifications backend exists.
+ * Alert Centre (sidebar icon and header bell). Firms with the ALERTS feature get the real Alert Centre
+ * (src/components/alerts/AlertCentre.tsx). Firms without it keep the "coming soon" placeholder below.
  */
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Bell, CalendarClock, CheckCircle2, ClipboardCheck, Users } from "lucide-react";
+import { useAuthStore } from "@/lib/store/auth.store";
+import { AlertCentre } from "@/components/alerts/AlertCentre";
 
 const C = { card: "#141414", line: "#2B2B2B", text: "#F5F2EB", muted: "#8C877D", green: "#6FDC95", amber: "#FFC38A" };
 
@@ -20,6 +21,12 @@ const PLANNED = [
 export default function NotificationCenterPage() {
   const params = useParams<{ firmSlug: string }>();
   const firmSlug = params?.firmSlug ?? "";
+  const firm = useAuthStore((s) => s.firm);
+  if (firm?.enabledFeatures?.includes("ALERTS")) return <AlertCentre firmId={firm.id} firmSlug={firmSlug} />;
+  return <ComingSoon firmSlug={firmSlug} />;
+}
+
+function ComingSoon({ firmSlug }: { firmSlug: string }) {
 
   return (
     <div style={{ padding: "24px clamp(16px, 3vw, 40px)", maxWidth: 760, margin: "0 auto" }} data-testid="notification-center">
