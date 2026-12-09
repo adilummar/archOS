@@ -1,4 +1,4 @@
-# Staging rollout plan, 2026-12-10: Alert Centre + firm-day fixes (Gate A DONE; Gates B-D not run)
+# Staging rollout plan, 2026-12-10: Alert Centre + firm-day fixes (Gates A-B DONE; Gates C-D not run)
 
 Each gate needs the owner's go in the session. Production is not part of it.
 
@@ -80,6 +80,23 @@ Additive and idempotent. Applied to the local `archos_cr_test` only (owner OK, 2
   - rowcounts_before_20261209_195856.txt: 45 tables (Firm 5, User 31, Project 30, Task 489, SiteVisit 3, SiteReport 1,
     Meeting 1, _prisma_migrations 23).
 - After: health 200, RELEASE_COMMIT 6dc2e31. Nothing in the app, code or database was changed.
+
+## 4b. Gate B record (server time 2026-12-09 ~20:05 UTC; owner said "Yes, run Gate B")
+
+- migration.sql (committed, clean) copied to /tmp/alert_centre_20261211.sql on the server; sha256 ec852915a851d900…cb9ab0
+  equal on both sides; no top-level BEGIN / COMMIT in it.
+- One transaction as archos_staging_dba (lock_timeout 5 s, statement_timeout 120 s): file run, checks, file run AGAIN
+  (idempotency), ROLLBACK. psql exit 0, only "does not exist / already exists, skipping" notices.
+  - A first attempt stopped on an error in my own check query (text || "char"), before any check ran; psql closed the open
+    transaction without a commit. Confirmed nothing remained, fixed the query, ran the full rehearsal again.
+- First run 30 ms, second run 8 ms. Inside the transaction: AlertRule (11 columns) and AlertState (8 columns) created;
+  Project.alertInactiveDays integer, nullable, CHECK Project_alertInactiveDays_check; constraints pkey / fkeys / format
+  checks; RLS enabled on both (not forced, same as all 43 existing RLS tables); policies AlertRule.firm_isolation,
+  AlertState.firm_isolation (permissive), AlertState.own_rows (RESTRICTIVE); 48 table grants to the 6 runtime / app /
+  platform roles; archos_staging_app_role has SELECT/INSERT/UPDATE/DELETE on AlertState; 30 projects, none with a limit.
+  Second run: still 3 policies and 8 constraints.
+- After ROLLBACK: no AlertRule / AlertState, no Project column or check, 0 policies; _prisma_migrations still 23 rows
+  (last 20261210_site_visit_details); no waiting locks; Project 30 rows; health 200; RELEASE_COMMIT 6dc2e31.
 
 ## 5. Rollback
 
