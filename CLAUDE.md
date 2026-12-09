@@ -100,6 +100,7 @@ no raw colour values in components, zero `any`.
 ## DOCS MAP
 
 - docs/handoff/ — master context, data model, business rules, security, infrastructure, roadmap
+- docs/handoff/CLAUDE_CONTINUITY.md — working rules, local QA, test and staging-deploy facts carried over from Claude's memory (no secrets)
 - docs/design/ — design system
 - TASKS.md — current tasks
 - docs/legacy/ — pre-reconciliation CLAUDE.md and TASKS.md
@@ -107,7 +108,8 @@ no raw colour values in components, zero `any`.
 ## SESSION STARTUP
 
 1. Read this file and AGENTS.md.
-2. Read TASKS.md for the current task and docs/handoff/HANDOFF_STATUS.md for state.
+2. Read docs/handoff/CLAUDE_CONTINUITY.md, then TASKS.md (release batch + open items) for the current state.
+   docs/handoff/HANDOFF_STATUS.md is older (2026-11-25).
 3. For UI work read docs/design/ and tokens.css (and /references/ if needed).
 4. Inspect the existing src/ before writing; check the module status table for the data source.
 5. After work, update TASKS.md and note blockers.
