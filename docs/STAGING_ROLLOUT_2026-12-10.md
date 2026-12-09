@@ -1,6 +1,6 @@
-# Staging rollout plan, 2026-12-10: Alert Centre + firm-day fixes (PREPARED, NOT EXECUTED)
+# Staging rollout plan, 2026-12-10: Alert Centre + firm-day fixes (Gate A DONE; Gates B-D not run)
 
-Nothing in this plan has been run. Each gate needs the owner's go in the session. Production is not part of it.
+Each gate needs the owner's go in the session. Production is not part of it.
 
 ## 1. What ships
 
@@ -64,9 +64,27 @@ Additive and idempotent. Applied to the local `archos_cr_test` only (owner OK, 2
     Settings read-only. Pending from the 2026-12-09 release: the Staff and Accounts sign-in checks.
 11. Firm-day fixes: a site issue's re-check / resolved date and a staff profile's "today" look right after 18:30 UTC.
 
+## 4a. Gate A record (server time 2026-12-09 19:58 UTC = 10 Dec 01:28 IST; owner said "Yes, run Gate A")
+
+- Read-only: RELEASE_COMMIT 6dc2e31, BUILD_ID in-hSfrJOaw0RvbtrxKVg, NODE_ENV=production, REQUIRE_HTTPS=false, health 200,
+  archos-staging online (restarts 3, since 2026-12-09 18:10 UTC), archos-prod online (restarts 0, since 2026-12-04, untouched).
+  Migrations: 23, none unfinished, last 20261210_site_visit_details (2026-12-09 18:09). AlertRule / AlertState / Project.alertInactiveDays
+  do not exist yet. Project table owner archos_staging_dba = the migrate role. DB 22 MB, disk 80 GB free.
+  Firms: dummy-1, demo, staging-firm, z-plus-studio, archdemo (none has ALERTS).
+- Backups in /var/backups/archos_staging (timestamp 20261209_195856), all verified:
+  - archos_staging_pre_alerts_20261209_195856.dump: 1,544,044 B, sha256 86a2718ae21cfc3e…, sha256sum -c OK, pg_restore listing
+    OK, 45 tables. Not restore-tested (no scratch DB on staging).
+  - release_prev_6dc2e31_20261209_195856.tgz (src, prisma, package files, RELEASE_COMMIT): 862,586 B, 456 files,
+    sha256 0e403c1458e81099…, sha256sum -c OK.
+  - next_prev_6dc2e31_20261209_195856: copy of .next (57 MB), BUILD_ID matches live.
+  - rowcounts_before_20261209_195856.txt: 45 tables (Firm 5, User 31, Project 30, Task 489, SiteVisit 3, SiteReport 1,
+    Meeting 1, _prisma_migrations 23).
+- After: health 200, RELEASE_COMMIT 6dc2e31. Nothing in the app, code or database was changed.
+
 ## 5. Rollback
 
-- Code: extract the `release_prev_6dc2e31_<ts>.tgz` taken in Gate A, restore the `.next` copy, `pm2 restart archos-staging`.
+- Code: extract `release_prev_6dc2e31_20261209_195856.tgz` into /opt/archos-staging, restore `next_prev_6dc2e31_20261209_195856`
+  as `.next`, `pm2 restart archos-staging`.
 - Flag: switching ALERTS off hides everything again without a deploy.
 - Database: the old code ignores the new tables and column, so a code rollback alone is safe. Undoing the schema means
   dropping AlertRule, AlertState and the Project column (rules, read / snooze state and project limits are lost) or
