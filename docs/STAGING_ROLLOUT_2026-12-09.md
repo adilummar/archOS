@@ -1,4 +1,4 @@
-# Staging rollout plan, 2026-12-09 (Gates A, B and C DONE: staging at 6dc2e31; Gate D DEFERRED by the owner)
+# Staging rollout plan, 2026-12-09 (Gates A-C DONE: staging at 6dc2e31; Gate D read-only part DONE 2026-12-10, write checks pending)
 
 Staging only. Production is out of scope and needs its own approval. Nothing below has been run against staging.
 Host, SSH user and credentials are deliberately not written here (see the owner's deploy doc).
@@ -126,6 +126,23 @@ for the flags to apply (cached ~30 s).
 The owner chose to leave the signed-in smoke tests for later. Claude cannot enter passwords; the owner signs in
 (demo Admin login: verify_staging_live_suite.js lines 43-44, untracked) at /demo/login, then Claude runs the Gate D
 checks from step 8. Until then the new screens are UNVERIFIED on staging.
+
+## 4f. Gate D, read-only part (2026-12-10; the owner signed in as demo Admin `demoadmin`)
+
+Nothing saved. Results:
+- /api/auth/me 200 as admin; demo project "Demo Villa Project" shows code **ARC-2026-001** (20261206 backfill).
+- New project panel: number preview ARC-2026-002, Quick create + Complete setup (Timeline & site, Team allocation,
+  Contractors & consultants, Project status), "3 required fields left"; closed with Cancel. Client list is empty because
+  the demo firm has NO Client records (the project's "Demo Client" is free text, clientId null); /api/v1/clients 200 [].
+- Project Site Visits tab: tiles, Schedule site visit, + Raise issue, upcoming, history, Site issues (0 / 0), reports.
+- Visit drawer: Quick schedule (team chips, clash check line, readiness "Missing: Visit title"); Complete setup with
+  5 sections (no Photos), 10 visit types, assignee list (Demo Lead / Staff One / Staff Two), duplicate-type suggestion
+  ("plinth checking" -> "Foundation & plinth check"); inviting Demo Staff One ran the clash check (no clashes, Thu Dec 10).
+  Closed with Escape; still 0 visits saved.
+- APIs 200: site-visit-types (10), site-visit-clashes, site-issues. Browser console: only a 401 from before sign-in.
+  Server error log unchanged since the deploy (41,521 B); health 200; RELEASE_COMMIT 6dc2e31.
+- NOT DONE (they save data on staging, owner to approve): add a visit type, schedule a visit, raise / re-check / resolve an
+  issue, report + follow-up visit, Staff (demostaff1) and Accounts sign-ins.
 
 ## 5. Rollback
 
