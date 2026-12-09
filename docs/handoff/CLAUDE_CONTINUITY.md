@@ -17,8 +17,8 @@ Claude account). If a new account does not seem to know the facts below, read th
 | What | State |
 |---|---|
 | Local branch | `baseline/2026-11-25` (remote `origin` = github.com/adilummar/archOS; this branch has NO upstream, nothing pushed) |
-| Staging (port 8092) | commit `a3c9408`, deployed 2026-12-04, code-only. Last migration applied there: `20261201_user_profile_details` |
-| Local ahead of staging | `bb6af66` New project panel (batch row 92), `6eed58b` + `29131bf` cache-refresh fix (rows 93-94), plus docs commits. None has a migration |
+| Staging (port 8092) | commit `bb6af66` (row 92), deployed 2026-12-06 14:00 server time WITH migration `20261206_project_setup_details` (found by read-only inspection on 2026-12-09; that deploy was not recorded in TASKS.md). Code verified byte-identical to bb6af66 (409/409 files) |
+| Local ahead of staging | rows 93-104 (cache fixes, site visits redesign) up to `6dc2e31`; one migration pending: `20261210_site_visit_details`. Plan: docs/STAGING_ROLLOUT_2026-12-09.md (Gate A done 2026-12-09) |
 | Production (port 8091) | NOT touched by Claude. It is missing earlier migrations: needs its own backup, rehearsal and separate approval |
 | Working tree | no tracked changes; ~260 untracked root files (loose scripts, tarballs, `.env*`): leave them, some hold credentials |
 | `docs/handoff/HANDOFF_STATUS.md` | last updated 2026-11-25: STALE. Prefer TASKS.md for the current state |

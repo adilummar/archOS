@@ -1,7 +1,21 @@
-# Staging rollout plan, 2026-12-09 (PREPARED, NOT EXECUTED)
+# Staging rollout plan, 2026-12-09 (Gate A DONE; Gates B-D not executed)
 
 Staging only. Production is out of scope and needs its own approval. Nothing below has been run against staging.
 Host, SSH user and credentials are deliberately not written here (see the owner's deploy doc).
+
+## 0. Correction from Gate A (read-only inspection, 2026-12-09 18:00 UTC)
+
+Staging was NOT at a3c9408. It is at **bb6af66** (row 92), deployed **2026-12-06 14:00** server time with migration
+**20261206_project_setup_details already applied** (backups from that deploy exist: archos_staging_backup_20261206_140021.dump,
+release_prev_a3c9408_20261206_140021.tgz, next_prev_a3c9408_20261206_140021). That deploy was not recorded in TASKS.md.
+Consequences:
+- The batch is **rows 93-104** (bb6af66..6dc2e31: 16 src files added, 23 modified, none deleted).
+- **One** migration is pending: 20261210_site_visit_details. `prisma migrate deploy` skips 20261206 (recorded as finished).
+  The prepared package still carries the 20261206 folder; that is harmless (same file as applied) but it can be left out.
+- Staging src verified byte-identical to bb6af66 (409/409 files). The migrate role `archos_staging_dba` owns SiteVisit,
+  SiteReport and Project, so the trigger pause in 20261210 is allowed.
+
+Sections 1-2 below were written before this correction; read them with it.
 
 ## 1. What ships
 
@@ -57,9 +71,24 @@ Both migrations are additive and idempotent, and both were applied to the local 
 8. archdemo (MEETINGS / SITE_REPORTS are on): New project panel, Site Visits tab, drawer, add a visit type, raise /
    resolve an issue, follow-up visit from a next visit date; a Staff login for B3; Accounts cannot see issues.
 
+## 4a. Gate A record (2026-12-09, server time 18:00 UTC; owner-authorised in session)
+
+- Read-only: RELEASE_COMMIT bb6af66, BUILD_ID PJZ4VGKwr0doNim3lWNFo, NODE_ENV=production, REQUIRE_HTTPS=false,
+  health 200, archos-staging online (restarts 2), archos-prod online (restarts 0, untouched), DB 21 MB, disk 80 GB free.
+  Last migrations: 20261206_project_setup_details (2026-12-06 14:01), 20261201_user_profile_details.
+- Backups in /var/backups/archos_staging (timestamp 20261209_180052):
+  - archos_staging_pre_sitevisits_20261209_180052.dump: 1,514,685 B, sha256 813b558ad678c7c6…, verified (sha256sum -c OK,
+    pg_restore listing OK, 42 tables). Not restore-tested (no scratch DB on staging).
+  - release_prev_bb6af66_20261209_180052.tgz (src, prisma, package files, RELEASE_COMMIT): 820,870 B, 439 files,
+    sha256 1665a41de0066023…, verified.
+  - next_prev_bb6af66_20261209_180052: copy of .next (56 MB), BUILD_ID matches live.
+  - rowcounts_before_20261209_180052.txt: 42 tables (e.g. Firm 5, User 31, Project 30, Task 489, SiteVisit 1, SiteReport 0,
+    Meeting 1, _prisma_migrations 22).
+- Nothing in the app, code or database was changed.
+
 ## 5. Rollback
 
-- Code: extract `release_prev_a3c9408_<ts>.tgz` into /opt/archos-staging, restore the `.next` copy,
+- Code: extract `release_prev_bb6af66_20261209_180052.tgz` into /opt/archos-staging, restore `next_prev_bb6af66_20261209_180052` as `.next`,
   `pm2 restart archos-staging`.
 - Database: the old code ignores the new columns / tables, so a code rollback alone is safe. Undoing the schema means
   dropping the new tables, indexes and columns (data in them is lost) or restoring the dump (discards later data).
