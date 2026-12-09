@@ -90,7 +90,7 @@ async function loadSnapshot(tx: AuthTx, ctx: AuthContext, now: Date) {
     }),
     accountsOnly ? none : tx.task.groupBy({ by: ["projectId"], where: { projectId: { in: activeIds } }, _max: { updatedAt: true } }),
     accountsOnly ? none : tx.projectStage.groupBy({ by: ["projectId"], where: { projectId: { in: activeIds } }, _max: { updatedAt: true } }),
-    accountsOnly ? none : tx.activityLog.groupBy({ by: ["projectId"], where: { firmId: ctx.firmId, projectId: { in: activeIds } }, _max: { createdAt: true } }),
+    accountsOnly ? none : tx.activityLog.groupBy({ by: ["projectId"], where: { firmId: ctx.firmId, projectId: { in: activeIds }, action: { not: "alert_rules_updated" } }, _max: { createdAt: true } }),
     features.includes("MEETINGS") ? tx.meeting.findMany({
       where: { firmId: ctx.firmId, projectId: { in: projectIds }, status: { not: "cancelled" }, OR: [{ date: { gte: lookback, lte: until } }, { createdAt: { gte: windowStartAt } }] },
       select: { id: true, projectId: true, title: true, date: true, time: true, startsAt: true, durationMinutes: true, status: true, createdById: true,
@@ -304,13 +304,21 @@ export interface AlertRuleView extends AlertRuleSetting {
 }
 
 /** Everyone in the firm may read the rules (the Settings tab); only Admin may change them. */
-export async function getAlertRules(ctx: AuthContext): Promise<{ rules: AlertRuleView[]; canEdit: boolean }> {
+/** Active projects with their own inactivity limit (null = the firm's "Project inactive" days). Admin only. */
+export interface ProjectInactivityLimit { id: string; name: string; alertInactiveDays: number | null }
+export interface AlertRulesResult { rules: AlertRuleView[]; canEdit: boolean; projects: ProjectInactivityLimit[] }
+
+export async function getAlertRules(ctx: AuthContext): Promise<AlertRulesResult> {
   return withAuthTx(ctx, async (tx) => {
     const stored = await tx.alertRule.findMany({ where: { firmId: ctx.firmId } });
+    const projects = isAdmin(ctx)
+      ? await tx.project.findMany({ where: { firmId: ctx.firmId, status: "active" }, select: { id: true, name: true, alertInactiveDays: true }, orderBy: { name: "asc" } })
+      : [];
     const merged = mergeRules(stored);
     const storedKeys = new Set(stored.map((s) => s.ruleKey));
     return {
       canEdit: isAdmin(ctx),
+      projects,
       rules: ALERT_RULE_KEYS.map((k) => {
         const m = ALERT_RULE_META[k];
         return { ...merged[k], label: m.label, area: m.area, kind: m.kind, daysLabel: m.daysLabel ?? null, daysRange: m.daysRange ?? null,
@@ -321,7 +329,7 @@ export async function getAlertRules(ctx: AuthContext): Promise<{ rules: AlertRul
 }
 
 /** Admin only. Body: { rules: [{ key, enabled?, days?, threshold?, severity?, sentTo? }] }. Unchanged fields keep their value. */
-export async function updateAlertRules(ctx: AuthContext, body: unknown): Promise<{ rules: AlertRuleView[]; canEdit: boolean }> {
+export async function updateAlertRules(ctx: AuthContext, body: unknown): Promise<AlertRulesResult> {
   if (!isAdmin(ctx)) throw httpError("Only an Admin can change alert rules", 403);
   const list = (body as { rules?: unknown })?.rules;
   if (!Array.isArray(list) || list.length === 0 || list.length > ALERT_RULE_KEYS.length) throw httpError("rules must be a non-empty list", 422);
@@ -371,4 +379,30 @@ export async function updateAlertRules(ctx: AuthContext, body: unknown): Promise
     await tx.activityLog.create({ data: { firmId: ctx.firmId, userId: ctx.userId, entity: "firm", entityId: ctx.firmId, action: "alert_rules_updated", description: `Alert rules changed: ${summary.join(", ")}` } });
   });
   return getAlertRules(ctx);
+}
+
+/** Range for a project's own inactivity limit (matches the DB check on Project."alertInactiveDays"). */
+export const PROJECT_INACTIVE_RANGE: [number, number] = [1, 365];
+
+/** Admin only: { projectId, days } sets a project's own inactivity limit; days null returns it to the firm default. */
+export async function setProjectInactiveDays(ctx: AuthContext, body: unknown): Promise<ProjectInactivityLimit> {
+  if (!isAdmin(ctx)) throw httpError("Only an Admin can change alert rules", 403);
+  const b = (body ?? {}) as { projectId?: unknown; days?: unknown };
+  if (typeof b.projectId !== "string" || !b.projectId) throw httpError("projectId is required", 422);
+  const [lo, hi] = PROJECT_INACTIVE_RANGE;
+  if (b.days !== null && (!Number.isInteger(b.days) || (b.days as number) < lo || (b.days as number) > hi)) {
+    throw httpError(`days must be a whole number from ${lo} to ${hi}, or null for the firm default`, 422);
+  }
+  const days = b.days as number | null;
+  return withAuthTx(ctx, async (tx) => {
+    const p = await tx.project.findFirst({ where: { id: b.projectId as string, firmId: ctx.firmId }, select: { id: true, name: true, alertInactiveDays: true } });
+    if (!p) throw httpError("Project not found", 404);
+    if (p.alertInactiveDays === days) return p;
+    // Raw update on purpose: Prisma's @updatedAt would mark the project as touched today, which is exactly what the
+    // inactivity alert measures. For the same reason the log row carries no projectId (project activity counts it).
+    await tx.$executeRaw`UPDATE "Project" SET "alertInactiveDays" = ${days} WHERE id = ${p.id} AND "firmId" = ${ctx.firmId}`;
+    await tx.activityLog.create({ data: { firmId: ctx.firmId, userId: ctx.userId, entity: "project", entityId: p.id, action: "alert_rules_updated",
+      description: days === null ? `Inactivity alert for ${p.name} back to the firm default` : `Inactivity alert for ${p.name} set to ${days} days` } });
+    return { ...p, alertInactiveDays: days };
+  });
 }

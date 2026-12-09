@@ -3,7 +3,7 @@
 // Covers: role scoping (Admin / Team Lead / Staff / Accounts), firm isolation, per-person read and snooze state (RLS own_rows),
 // the rules API (Admin only, validation, activity log) and the report-missing query.
 import { prisma, check, expectError, summary, ctxOf, mkFirm, mkUser, mkProject, mkTask, uid } from "./test_ws_kit";
-import { getAlertCentre, getUnreadAlertCount, setAlertState, getAlertRules, updateAlertRules } from "./src/services/alert.service";
+import { getAlertCentre, getUnreadAlertCount, setAlertState, getAlertRules, updateAlertRules, setProjectInactiveDays } from "./src/services/alert.service";
 import { withAuthTx } from "./src/lib/db-tx";
 import { getTodayInTimezone } from "./src/lib/timezone";
 import { addDays } from "./src/lib/staff-calendar";
@@ -130,6 +130,31 @@ async function main() {
   check((await getAlertRules(ctxOf(gAdmin))).rules.every((x) => x.isDefault), "another firm's rules are untouched");
   await updateAlertRules(ctxOf(admin), { rules: [{ key: "task_untouched", enabled: false }] });
   check((await getAlertRules(ctxOf(admin))).rules.find((x) => x.key === "task_untouched")?.days === 20, "a later change keeps the earlier days value");
+
+  console.log("\n[project inactivity limit]");
+  const { project: P3 } = await mkProject(F.id, lead.id, [s1.id]);
+  await prisma.activityLog.deleteMany({ where: { projectId: P3.id } });
+  await backdate("Project", P3.id, 12);
+  const inactive = async () => (await getAlertCentre(ctxOf(admin))).alerts.some((x) => x.rule === "project_inactive" && x.projectId === P3.id);
+  check(await inactive(), "a project untouched for 12 days fires (firm default 7)");
+  const lim = await getAlertRules(ctxOf(admin));
+  check(lim.projects.some((p) => p.id === P3.id && p.alertInactiveDays === null) && !lim.projects.some((p) => p.id === GP.id), "Admin gets the firm's active projects (not another firm's)");
+  check((await getAlertRules(ctxOf(lead))).projects.length === 0, "Team Lead gets no project limit list");
+  await expectError(() => setProjectInactiveDays(ctxOf(lead), { projectId: P3.id, days: 30 }), status(403), "Team Lead cannot set a project limit");
+  await expectError(() => setProjectInactiveDays(ctxOf(admin), { projectId: P3.id, days: 0 }), status(422), "0 days refused");
+  await expectError(() => setProjectInactiveDays(ctxOf(admin), { projectId: P3.id, days: 400 }), status(422), "over 365 days refused");
+  await expectError(() => setProjectInactiveDays(ctxOf(admin), { projectId: P3.id, days: "9" }), status(422), "a text value refused");
+  await expectError(() => setProjectInactiveDays(ctxOf(admin), { projectId: GP.id, days: 30 }), status(404), "another firm's project: not found");
+  const touchedAt = (await prisma.project.findUnique({ where: { id: P3.id }, select: { updatedAt: true } }))!.updatedAt.getTime();
+  const set30 = await setProjectInactiveDays(ctxOf(admin), { projectId: P3.id, days: 30 });
+  check(set30.alertInactiveDays === 30 && !(await inactive()), "limit 30: the 12-day-old project no longer fires");
+  check((await prisma.project.findUnique({ where: { id: P3.id }, select: { updatedAt: true } }))!.updatedAt.getTime() === touchedAt, "setting the limit does not mark the project as touched");
+  const limLog = await prisma.activityLog.findFirst({ where: { firmId: F.id, entityId: P3.id, action: "alert_rules_updated" } });
+  check(limLog?.userId === admin.id && limLog.projectId === null && /30 days/.test(limLog.description), "logged, without counting as project activity");
+  await setProjectInactiveDays(ctxOf(admin), { projectId: P3.id, days: 10 });
+  check(await inactive(), "limit 10: fires again (12 days)");
+  const back = await setProjectInactiveDays(ctxOf(admin), { projectId: P3.id, days: null });
+  check(back.alertInactiveDays === null && (await inactive()), "back to the firm default");
 
   return summary("alerts service");
 }
