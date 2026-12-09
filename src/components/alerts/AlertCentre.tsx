@@ -62,7 +62,7 @@ function linkFor(slug: string, a: { link: AlertView["link"] }): string | null {
   if (l.kind === "staff") return `/${slug}/staff/${l.id}`;
   const p = l.projectId ?? (l.kind === "project" ? l.id : null);
   if (!p) return null;
-  const tab = l.kind === "task" ? "tasks" : l.kind === "meeting" ? "meetings" : l.kind === "siteVisit" ? "site-visits" : "overview";
+  const tab = l.kind === "task" || l.kind === "projectTasks" ? "tasks" : l.kind === "meeting" ? "meetings" : l.kind === "siteVisit" ? "site-visits" : "overview";
   return `/${slug}/projects/${p}?tab=${tab}`;
 }
 

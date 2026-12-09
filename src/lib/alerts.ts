@@ -172,7 +172,8 @@ export interface AlertInput {
 
 // ── Output ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export interface AlertLink { kind: "task" | "project" | "meeting" | "siteVisit" | "staff"; id: string; projectId?: string | null }
+/** projectTasks = a project's task list (for alerts about several tasks of one project); id is the project id. */
+export interface AlertLink { kind: "task" | "projectTasks" | "project" | "meeting" | "siteVisit" | "staff"; id: string; projectId?: string | null }
 export interface Alert {
   /** Stable while the same problem lasts; a new occurrence of the same problem gets a new key (and is unread again). */
   key: string;
@@ -354,7 +355,7 @@ export function computeAlerts(input: AlertInput): AlertOutput {
         detail: `Older than ${plural(n, "day")}: ${quoteList(list.map((t) => t.title))}.`,
         badge: null, projectId, projectName: proj(projectId), subjectUserId: leadOf(projectId),
         recipientIds: resolve(rules.task_unassigned.sentTo, { projectId }),
-        link: { kind: "project", id: projectId, projectId }, dueDay: null,
+        link: { kind: "projectTasks", id: projectId, projectId }, dueDay: null,
       });
     }
   }
@@ -383,7 +384,7 @@ export function computeAlerts(input: AlertInput): AlertOutput {
         detail: `${g.assigneeId ? nameOf(g.assigneeId) : "Unassigned"} · ${quoteList(g.list.map((x) => x.t.title))}.`,
         badge: null, projectId: g.projectId, projectName: proj(g.projectId), subjectUserId: g.assigneeId,
         recipientIds: resolve(rules.task_overdue.sentTo, { projectId: g.projectId, assigneeId: g.assigneeId }),
-        link: g.list.length === 1 ? { kind: "task", id: g.list[0].t.id, projectId: g.projectId } : { kind: "project", id: g.projectId, projectId: g.projectId },
+        link: g.list.length === 1 ? { kind: "task", id: g.list[0].t.id, projectId: g.projectId } : { kind: "projectTasks", id: g.projectId, projectId: g.projectId },
         dueDay: g.list[0].due,
       });
     }
