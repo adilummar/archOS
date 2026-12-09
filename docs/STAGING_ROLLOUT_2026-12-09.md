@@ -115,6 +115,12 @@ Both migrations are additive and idempotent, and both were applied to the local 
   archos-prod online, restarts 0, not touched (health 200).
 - Temporary files in /tmp removed (the package tgz is kept in /tmp for reference).
 
+## 4d. Flags for Gate D (2026-12-09, owner-approved)
+
+The archdemo Admin login is not known, so smoke tests use the `demo` firm logins. MEETINGS and SITE_REPORTS were
+switched on for `demo` (one transaction, ActivityLog 'updated_features'); no other firm changed. Users must sign in again
+for the flags to apply (cached ~30 s).
+
 ## 5. Rollback
 
 - Code: extract `release_prev_bb6af66_20261209_180052.tgz` into /opt/archos-staging, restore `next_prev_bb6af66_20261209_180052` as `.next`,
