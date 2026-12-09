@@ -116,7 +116,9 @@ Staging rollout plan (written, not executed): [docs/STAGING_ROLLOUT_CHECKLIST.md
 
 ### Open items from the 2026-12-09 staging deploy (rows 105-108)
 - [x] Read-only signed-in checks DONE 2026-12-10 as demo Admin (New project panel, Site Visits tab, drawer, types, clash check, APIs; no server errors): docs/STAGING_ROLLOUT_2026-12-09.md 4f
-- [ ] Still UNVERIFIED on staging: checks that save data (add a visit type, schedule a visit, raise / re-check / resolve an issue, report + follow-up visit) and Staff / Accounts sign-ins. Owner signs in (Claude cannot enter passwords)
+- [x] Saving checks DONE 2026-12-10 as demo Admin (type, visit SV-2026-001, issue, report + follow-up SV-2026-002, re-check, resolve; cleaned up): docs/STAGING_ROLLOUT_2026-12-09.md 4g
+- [ ] Still UNVERIFIED on staging: Staff (demostaff1) and Accounts sign-ins. Owner signs in (Claude cannot enter passwords)
+- [ ] BUG (display): issue card re-check / resolved dates use the UTC date (SiteIssues.tsx:89-90 `.slice(0, 10)`), showing the previous day between 00:00 and 05:30 IST. Fix with the local date, together with the staff.service UTC "today" bug
 
 ### Open items from the 2026-11-30 staging deploy (row 66)
 - [ ] UNVERIFIED on staging: role smoke tests (demo Admin / Demo Lead / Demo Staff One and Two; z-plus-studio admin for tenant isolation; Accounts check): dashboards vs SQL per role, Projects list + Overview progress, Staff list / profile "open / overdue" with no capacity %, Settings grouped sidebar, Tasks strip, Staff dashboard timers + queue + stale banner, /workspace redirect + no sidebar icon, Attendance correction panel for Staff, My Work panel

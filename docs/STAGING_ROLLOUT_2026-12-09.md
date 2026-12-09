@@ -1,4 +1,4 @@
-# Staging rollout plan, 2026-12-09 (Gates A-C DONE: staging at 6dc2e31; Gate D read-only part DONE 2026-12-10, write checks pending)
+# Staging rollout plan, 2026-12-09 (Gates A-C DONE: staging at 6dc2e31; Gate D Admin checks DONE 2026-12-10 incl. saving checks; Staff/Accounts sign-ins pending)
 
 Staging only. Production is out of scope and needs its own approval. Nothing below has been run against staging.
 Host, SSH user and credentials are deliberately not written here (see the owner's deploy doc).
@@ -143,6 +143,30 @@ Nothing saved. Results:
   Server error log unchanged since the deploy (41,521 B); health 200; RELEASE_COMMIT 6dc2e31.
 - NOT DONE (they save data on staging, owner to approve): add a visit type, schedule a visit, raise / re-check / resolve an
   issue, report + follow-up visit, Staff (demostaff1) and Accounts sign-ins.
+
+## 4g. Gate D, saving checks as demo Admin (2026-12-10 ~00:10 IST, owner approved "Yes, run them")
+
+All passed, through the UI:
+- Added visit type "QA Waterproofing test" from the drawer (+ Add): saved, auto-selected, list 10 -> 11.
+- Scheduled "QA smoke test visit (staging check)" 2026-12-10 10:00 with Demo Staff One invited + assignee:
+  got **SV-2026-001**; Next site visit card, upcoming list and counts updated.
+- Raised "QA smoke test issue (staging check)" (High, Demo Staff One, due Dec 11, linked to SV-2026-001) from the tab:
+  Open issues tile 0 -> 1; the card shows it.
+- Wrote the report (arrived 10:00, left 11:15 -> "1h 15m", decisions, follow-up Medium, next visit 2026-12-12):
+  toast "follow-up visit scheduled for Sat, Dec 12"; **SV-2026-002** created with same team/type/assignee/time;
+  report nextVisitId points to it; issue shown under "Raised on this visit".
+- Opened SV-2026-002: issue under "Open issues from earlier", ticked re-checked ("1 of 1 re-checked"), then
+  Mark resolved with a note: status resolved, by Demo Admin, tile 1 -> 0, "Previously solved 1".
+- Cleanup: both visits cancelled through the UI (reason "QA staging smoke test item, cleaning up."); test type
+  archived via PATCH /api/v1/site-visit-types/{id} {archived:true} (admin API, no UI button), list back to 10.
+  Left in the demo firm on purpose: the 2 cancelled visits (shown under "Cancelled (2)"), 1 report, 1 resolved issue,
+  and the next visit numbers continue at SV-2026-003.
+- Server error log unchanged (41,521 B); health 200.
+- BUG FOUND (display only): the issue card shows re-check and resolved dates from the UTC timestamp
+  (SiteIssues.tsx lines 89-90, `checkedAt.slice(0, 10)` / `resolvedAt.slice(0, 10)`), so actions between 00:00 and
+  05:30 IST show the previous day (re-check at 00:09 IST on Dec 10 showed "Dec 9"). Same family as the staff.service
+  UTC "today" bug.
+- Still NOT DONE: Staff (demostaff1, B3 issue rights) and Accounts sign-ins; the owner signs in.
 
 ## 5. Rollback
 
