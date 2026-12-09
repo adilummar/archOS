@@ -1,4 +1,4 @@
-# Staging rollout plan, 2026-12-09 (Gate A DONE; Gates B-D not executed)
+# Staging rollout plan, 2026-12-09 (Gates A and B DONE; Gates C-D not executed)
 
 Staging only. Production is out of scope and needs its own approval. Nothing below has been run against staging.
 Host, SSH user and credentials are deliberately not written here (see the owner's deploy doc).
@@ -85,6 +85,18 @@ Both migrations are additive and idempotent, and both were applied to the local 
   - rowcounts_before_20261209_180052.txt: 42 tables (e.g. Firm 5, User 31, Project 30, Task 489, SiteVisit 1, SiteReport 0,
     Meeting 1, _prisma_migrations 22).
 - Nothing in the app, code or database was changed.
+
+## 4b. Gate B record (2026-12-09 18:03 UTC; owner-authorised in session)
+
+- migration.sql copied to the server, sha256 fe347750…02ca8 equal on both sides; no top-level BEGIN / COMMIT in it.
+- One transaction as archos_staging_dba (lock_timeout 5 s, statement_timeout 120 s): file run, checks, file run AGAIN
+  (idempotency), ROLLBACK. psql exit 0, no errors (only "already exists / does not exist, skipping" notices).
+- First run ~124 ms in total. Results inside the transaction: SiteVisit +4 columns, SiteReport +6 columns; SiteVisitType,
+  SiteIssue, SiteIssueCheck with RLS on and firm_isolation policies; 72 table grants to the 6 runtime / app / platform roles;
+  the 1 existing visit got SV-2026-001 (no NULL, no duplicate); 50 visit types = 10 × 5 firms; guard trigger re-enabled;
+  3 new guard triggers; fn_site_visit_type_key('Plinth checking') = plinthcheck. Second run: no change (still 50 types).
+- After ROLLBACK: no new tables, columns or function remain; guard trigger enabled; _prisma_migrations still 22 rows
+  (last 20261206_project_setup_details); no waiting locks; SiteVisit 1 row; health 200; RELEASE_COMMIT bb6af66.
 
 ## 5. Rollback
 
