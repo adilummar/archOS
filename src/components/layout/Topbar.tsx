@@ -6,6 +6,7 @@
 
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
+import { useAlertCount } from "@/hooks/useAlerts";
 import { Bell, Search, LogOut, ChevronDown, User, Settings, ArrowLeft } from "lucide-react";
 import { useAuthStore } from "../../lib/store/auth.store";
 import { clearTenantPersistedState } from "../../lib/reset-tenant-state";
@@ -26,7 +27,10 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
 
   const isDashboard = pathname === `/${firmSlug}/dashboard` || pathname === `/${firmSlug}`;
 
-  // Notifications have no database model yet, so there is nothing real to count: no badge (the old one counted browser-local mock entries).
+  // Bell: unread alerts addressed to me, only for firms with the Alert Centre (ALERTS). Without it the bell stays inactive.
+  const alertsOn = !!firm?.enabledFeatures?.includes("ALERTS");
+  const { data: alertCount } = useAlertCount(firm?.id ?? "", alertsOn);
+  const unreadAlerts = alertsOn ? alertCount?.unread ?? 0 : 0;
 
   const handleLogout = async () => {
     try {
@@ -156,9 +160,11 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
         {/* Notification bell */}
         <button
           id="topbar-notifications"
-          title="Notifications are not available yet"
-          aria-label="Notifications (not available yet)"
-          aria-disabled="true"
+          title={alertsOn ? (unreadAlerts ? `Alert Centre: ${unreadAlerts} unread` : "Alert Centre") : "Notifications are not available yet"}
+          aria-label={alertsOn ? (unreadAlerts ? `Alert Centre, ${unreadAlerts} unread` : "Alert Centre") : "Notifications (not available yet)"}
+          aria-disabled={alertsOn ? undefined : "true"}
+          onClick={alertsOn ? () => router.push(`/${firmSlug}/notifications`) : undefined}
+          data-testid="topbar-bell"
           style={{
             position: "relative",
             display: "flex",
@@ -183,6 +189,12 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
           }}
         >
           <Bell size={17} strokeWidth={1.5} />
+          {unreadAlerts > 0 && (
+            <span data-testid="topbar-bell-count" aria-hidden="true" style={{ position: "absolute", top: 3, right: 2, minWidth: 16, height: 16, padding: "0 4px", borderRadius: 8,
+              background: "#FF9A8F", color: "#0B0B0B", fontSize: 10, fontWeight: 800, lineHeight: "16px", textAlign: "center", boxSizing: "border-box" }}>
+              {unreadAlerts > 99 ? "99+" : unreadAlerts}
+            </span>
+          )}
         </button>
 
         {/* User dropdown */}

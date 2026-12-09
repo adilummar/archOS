@@ -13,7 +13,7 @@
  *   3. Projects
  *   4. Tasks
  *   5. Staff (Staff, Attendance & Leave)
- *   6. Notification Center (placeholder "coming soon" page; no notifications backend yet)
+ *   6. Alert Centre (the real one for firms with ALERTS; a "coming soon" page otherwise)
  *   7. Spacer (flex: 1)
  *   8. Settings (pinned bottom)
  */
@@ -472,11 +472,11 @@ export function Sidebar({
         </Link>
       )}
 
-      {/* 6. Notification Center (placeholder page for now: "coming soon") */}
+      {/* 6. Alert Centre ("coming soon" page for firms without the ALERTS feature) */}
       <Link
         href={`/${firmSlug}/notifications`}
-        aria-label="Notification Center"
-        title="Notification Center (coming soon)"
+        aria-label="Alert Centre"
+        title={firm?.enabledFeatures?.includes("ALERTS") ? "Alert Centre" : "Alert Centre (coming soon)"}
         className={isNotificationsActive ? "on" : ""}
         onClick={onCloseMobile}
         style={{
