@@ -6,7 +6,8 @@
 import type { AuthContext } from "./auth.service";
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { translateWorkSessionDbError } from "@/lib/work-session-coordinator";
-import { httpError } from "./event.service";
+import { allocateSiteVisitCodeTx, httpError } from "./event.service";
+import { getTodayInTimezone, localTimeToUtc } from "@/lib/timezone";
 import { leadProjectScope } from "@/lib/lead-scope";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -49,6 +50,89 @@ function validDate(v: unknown): string {
   if (typeof v !== "string" || !DATE_RE.test(v) || isNaN(new Date(v + "T00:00:00Z").getTime())) throw httpError("Invalid date (expected YYYY-MM-DD)", 422);
   return v;
 }
+// ─── Visit-report details (arrived / left, decisions, follow-up priority, next visit date) ──────────────────────────
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const PRIORITIES = ["low", "medium", "high"];
+function optTime(v: unknown, label: string): string | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null || v === "") return null;
+  if (typeof v !== "string" || !TIME_RE.test(v)) throw httpError(`${label} must be a time (HH:MM)`, 422);
+  return v;
+}
+/** Validated detail fields from input; undefined keys are left out. `base` is the stored row (for the arrived < left check). */
+function details(input: Record<string, any>, base?: { arrivedTime: string | null; leftTime: string | null }) {
+  const data: Record<string, unknown> = {};
+  const a = optTime(input.arrivedTime, "Arrived"); if (a !== undefined) data.arrivedTime = a;
+  const l = optTime(input.leftTime, "Left"); if (l !== undefined) data.leftTime = l;
+  const arrived = (a !== undefined ? a : base?.arrivedTime) ?? null, left = (l !== undefined ? l : base?.leftTime) ?? null;
+  if (arrived && left && left <= arrived) throw httpError("Left must be later than arrived", 422);
+  const dec = text(input.decisions, "Decisions"); if (dec !== undefined) data.decisions = dec;
+  if (input.followUpPriority !== undefined) {
+    if (input.followUpPriority !== null && input.followUpPriority !== "" && !PRIORITIES.includes(input.followUpPriority)) throw httpError("Follow-up priority must be low, medium or high", 422);
+    data.followUpPriority = input.followUpPriority || null;
+  }
+  if (input.nextVisitDate !== undefined) data.nextVisitDate = input.nextVisitDate === null || input.nextVisitDate === "" ? null : validDate(input.nextVisitDate);
+  return data;
+}
+
+/**
+ * Keeps the follow-up visit in step with the report's next visit date (owner decision C1: also when Staff write the report).
+ *  - date set, no follow-up yet        -> a scheduled visit "Follow-up: <visit>" with the source visit's team, place, type and time
+ *  - date changed, follow-up scheduled -> the follow-up is rescheduled (kept in its schedule history)
+ *  - date cleared, follow-up scheduled -> cancelled when cancelNextVisit is true, otherwise kept and unlinked
+ * A follow-up that was already held or cancelled is left alone (a new date then creates a new follow-up).
+ */
+async function syncNextVisit(tx: AuthTx, ctx: AuthContext, report: any, prevDate: string | null, cancelNextVisit: boolean) {
+  const nextDate: string | null = report.nextVisitDate ?? null;
+  if (nextDate === prevDate) return report; // only a CHANGED date acts (an unrelated save never re-creates a follow-up)
+  const tz = (await tx.firm.findUnique({ where: { id: ctx.firmId }, select: { timezone: true } }))?.timezone || "Asia/Kolkata";
+  const linked = report.nextVisitId ? await tx.siteVisit.findFirst({ where: { id: report.nextVisitId, firmId: ctx.firmId } }) : null;
+  const logVisit = (id: string, action: string, description: string, metadata: object = {}) =>
+    tx.activityLog.create({ data: { firmId: ctx.firmId, userId: ctx.userId, projectId: report.projectId, entity: "site_visit", entityId: id, action, description, metadata: { ...metadata, fromSiteReportId: report.id } as any } });
+
+  if (linked && linked.status === "scheduled") {
+    if (!nextDate) {
+      if (cancelNextVisit) {
+        const reason = "Next visit date removed from the site report";
+        await tx.siteVisit.update({ where: { id: linked.id }, data: { status: "cancelled", cancelledAt: new Date(), cancelledById: ctx.userId, cancelReason: reason } });
+        await logVisit(linked.id, "cancelled", `Site visit cancelled: ${linked.purpose}`, { reason });
+      }
+      return tx.siteReport.update({ where: { id: report.id }, data: { nextVisitId: null } });
+    }
+    if (nextDate !== linked.date) {
+      if (nextDate < getTodayInTimezone(tz)) throw httpError("The next visit date cannot be in the past", 422);
+      await tx.siteVisitScheduleChange.create({ data: { firmId: ctx.firmId, siteVisitId: linked.id, fromDate: linked.date, fromTime: linked.time, fromDuration: linked.durationMinutes, toDate: nextDate, toTime: linked.time, toDuration: linked.durationMinutes, reason: "Next visit date changed in the site report", changedById: ctx.userId } });
+      await tx.siteVisit.update({ where: { id: linked.id }, data: { date: nextDate, startsAt: localTimeToUtc(nextDate, linked.time, tz) } });
+      await logVisit(linked.id, "rescheduled", `Site visit rescheduled from ${linked.date} to ${nextDate} (next visit date in the site report)`);
+    }
+    return report;
+  }
+  if (!nextDate) return linked ? tx.siteReport.update({ where: { id: report.id }, data: { nextVisitId: null } }) : report;
+
+  // create the follow-up
+  if (nextDate < getTodayInTimezone(tz)) throw httpError("The next visit date cannot be in the past", 422);
+  const project = await tx.project.findFirst({ where: { id: report.projectId, firmId: ctx.firmId }, select: { status: true, teamLeadId: true, staffMembers: { where: { status: "active" }, select: { userId: true } } } });
+  if (!project || project.status === "cancelled") throw httpError("Cannot schedule a follow-up visit on a cancelled project", 409, "PROJECT_CANCELLED");
+  const source = report.siteVisitId ? await tx.siteVisit.findFirst({ where: { id: report.siteVisitId, firmId: ctx.firmId }, include: { attendees: { select: { userId: true } } } }) : null;
+  const time = source?.time ?? "10:00";
+  const purpose = `Follow-up: ${source?.purpose ?? "site visit"}`.slice(0, 200);
+  const members = new Set([...(project.teamLeadId ? [project.teamLeadId] : []), ...project.staffMembers.map((m) => m.userId)]);
+  const activeAdmins = source ? new Set((await tx.user.findMany({ where: { firmId: ctx.firmId, status: "active", role: "admin", id: { in: source.attendees.map((a) => a.userId) } }, select: { id: true } })).map((u) => u.id)) : new Set<string>();
+  const attendeeIds = (source?.attendees ?? []).map((a) => a.userId).filter((u) => members.has(u) || activeAdmins.has(u));
+  const assigneeId = source?.assigneeId && (members.has(source.assigneeId) || activeAdmins.has(source.assigneeId)) ? source.assigneeId : null;
+  const visit = await tx.siteVisit.create({
+    data: {
+      firmId: ctx.firmId, projectId: report.projectId, purpose, date: nextDate, time, startsAt: localTimeToUtc(nextDate, time, tz),
+      durationMinutes: source?.durationMinutes ?? 120, location: source?.location ?? null, locationLink: source?.locationLink ?? null,
+      visitTypeId: source?.visitTypeId ?? null, assigneeId, clientAttending: false, createdById: ctx.userId,
+      code: await allocateSiteVisitCodeTx(tx, ctx.firmId),
+    },
+  });
+  if (attendeeIds.length) await tx.siteVisitAttendee.createMany({ data: attendeeIds.map((userId) => ({ siteVisitId: visit.id, userId })) });
+  await logVisit(visit.id, "scheduled", `Site visit scheduled: ${purpose} on ${nextDate} ${time} (next visit date in the site report)`, { date: nextDate, time, attendees: attendeeIds.length });
+  return tx.siteReport.update({ where: { id: report.id }, data: { nextVisitId: visit.id } });
+}
+
 async function assertVisitLink(tx: AuthTx, ctx: AuthContext, projectId: string, siteVisitId: unknown) {
   if (siteVisitId === undefined || siteVisitId === null) return;
   if (typeof siteVisitId !== "string") throw httpError("Invalid site visit", 422);
@@ -102,10 +186,12 @@ export async function createSiteReport(ctx: AuthContext, projectId: string, inpu
         firmId: ctx.firmId, projectId, siteVisitId: input.siteVisitId ?? null, date, reportedById: ctx.userId, workCompleted: work,
         weather: text(input.weather, "Weather", 200) ?? null, mistakesOrIssues: text(input.mistakesOrIssues, "Issues") ?? null,
         materialsReceived: text(input.materialsReceived, "Materials") ?? null, workersPresent: workers(input.workersPresent) ?? null,
+        ...details(input),
       },
     });
     await log(tx, ctx, projectId, row.id, "created", `Site report added for ${date}`, { siteVisitId: row.siteVisitId });
-    return (await withAuthor(tx, [row], ctx))[0];
+    const synced = await syncNextVisit(tx, ctx, row, null, false);
+    return (await withAuthor(tx, [synced], ctx))[0];
   }));
 }
 
@@ -135,10 +221,12 @@ export async function updateSiteReport(ctx: AuthContext, id: string, input: Reco
     const w = workers(input.workersPresent);
     if (w !== undefined) data.workersPresent = w;
     if (input.siteVisitId !== undefined) { await assertVisitLink(tx, ctx, row.projectId, input.siteVisitId); data.siteVisitId = input.siteVisitId; }
+    Object.assign(data, details(input, row));
     if (!Object.keys(data).length) throw httpError("Nothing to update", 422);
     const updated = await tx.siteReport.update({ where: { id }, data });
     await log(tx, ctx, row.projectId, id, "updated", `Site report updated (${row.date})`, { fields: Object.keys(data) });
-    return (await withAuthor(tx, [updated], ctx))[0];
+    const synced = await syncNextVisit(tx, ctx, updated, row.nextVisitDate ?? null, input.cancelNextVisit === true);
+    return (await withAuthor(tx, [synced], ctx))[0];
   }));
 }
 
