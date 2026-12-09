@@ -4,10 +4,11 @@
  * SiteVisitDrawer: one site visit in a side panel, used to schedule a new visit and to open / edit an existing one.
  *
  * Two modes (Quick schedule / Complete setup) and two sizes (single column / two columns). Complete setup shows six sections:
- * Details, Team & invitees (with a warn-only clash check), Site report, Issues, Photos and Visit status.
+ * Details, Team & invitees (with a warn-only clash check), Site report, Issues and Visit status. (Photos were dropped by the owner on
+ * 2026-12-09: there is no file storage.)
  * Saves through the visit endpoints (create / edit / reschedule / cancel / mark held / amend notes) and the visit's linked site
  * report (arrived / left, decisions, follow-up priority, next visit date: a date creates the follow-up visit). Issue re-check ticks
- * and "raise a new issue" act immediately. Photos are still "coming soon".
+ * and "raise a new issue" act immediately.
  *
  * Roles mirror the API: Admin and the project's Team Lead manage the visit; Staff see it and may write the site report.
  */
@@ -25,8 +26,8 @@ import {
 } from "@/hooks/useEvents";
 
 type Mode = "quick" | "complete";
-type SectionId = "details" | "team" | "report" | "issues" | "photos" | "status";
-type SectionState = "not_started" | "in_progress" | "completed" | "soon";
+type SectionId = "details" | "team" | "report" | "issues" | "status";
+type SectionState = "not_started" | "in_progress" | "completed";
 type TargetStatus = "scheduled" | "held" | "cancelled";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -34,7 +35,7 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const WEATHER = ["Clear", "Cloudy", "Rain", "Hot", "Windy"];
 const VIEW_KEY = "archos.siteVisit.view";
 
-const STATE_COLOR: Record<SectionState, string> = { not_started: C.muted, in_progress: C.amber, completed: C.green, soon: C.muted };
+const STATE_COLOR: Record<SectionState, string> = { not_started: C.muted, in_progress: C.amber, completed: C.green };
 
 const prettyDay = (d: string) => { try { return format(parseISO(d), "EEE, MMM d"); } catch { return d; } };
 const addMinutes = (time: string, mins: number) => { const [h, m] = time.split(":").map(Number); const t = h * 60 + m + mins; return t; };
@@ -199,7 +200,6 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
     team: chosen.length > 0 ? "completed" : "not_started",
     report: report && !reportDirty ? "completed" : reportDirty ? "in_progress" : "not_started",
     issues: !visit || toRecheck.length === 0 ? "not_started" : recheckedHere === toRecheck.length ? "completed" : recheckedHere > 0 ? "in_progress" : "not_started",
-    photos: "soon",
     status: (isNew ? "scheduled" : target) === "scheduled" ? "not_started" : "completed",
   };
   const stateLabel: Record<SectionId, string> = {
@@ -207,7 +207,6 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
     team: chosen.length > 0 ? `${chosen.length} invited` : "Nobody invited",
     report: report && !reportDirty ? (linked.length > 1 ? `Filed (${linked.length})` : "Filed") : reportDirty ? "In progress" : "Not started",
     issues: !toRecheck.length ? "None to re-check" : visit && visit.status !== "cancelled" ? `${recheckedHere} of ${toRecheck.length} re-checked` : `${toRecheck.length} open`,
-    photos: "Coming soon",
     status: { scheduled: "Scheduled", held: "Completed", cancelled: "Cancelled" }[isNew ? "scheduled" : target],
   };
   const progressParts = [!!title.trim(), DATE_RE.test(date) && TIME_RE.test(time), state.details === "completed", state.team === "completed", state.report === "completed", state.status === "completed"];
@@ -406,7 +405,6 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
       );
     })(),
     issues: <IssuesBody projectId={projectId} visit={visit} isNew={isNew} issues={issues} today={today} members={people} />,
-    photos: <div style={soonNote}>Photo uploads are coming later.</div>,
     status: (() => {
       if (isNew) return <div style={{ fontSize: 12, color: C.muted }}>New visits start as <b style={{ color: C.text }}>Scheduled</b>.</div>;
       if (visit.status === "cancelled") return <div style={{ fontSize: 12, color: C.red }}>Cancelled{visit.cancelReason ? `: ${visit.cancelReason}` : ""}</div>;
@@ -446,7 +444,6 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
     team: { title: "Team & invitees", sub: "Members and clash check" },
     report: { title: "Site report", sub: "Progress, weather, people on site" },
     issues: { title: "Issues", sub: "Re-check and raise" },
-    photos: { title: "Photos", sub: "Optional" },
     status: { title: "Visit status", sub: isNew ? "Scheduled" : { scheduled: "Scheduled", held: "Held", cancelled: "Cancelled" }[visit.status] },
   };
 
@@ -536,11 +533,11 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
       {scheduledFields}
       {expanded ? (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, alignItems: "start" }}>
-          <div style={{ display: "grid", gap: 12 }}>{section("details")}{section("report")}{section("photos")}</div>
+          <div style={{ display: "grid", gap: 12 }}>{section("details")}{section("report")}</div>
           <div style={{ display: "grid", gap: 12 }}>{section("team")}{section("issues")}{section("status")}</div>
         </div>
       ) : (
-        <div style={{ display: "grid", gap: 12 }}>{(["details", "team", "report", "issues", "photos", "status"] as SectionId[]).map(section)}</div>
+        <div style={{ display: "grid", gap: 12 }}>{(["details", "team", "report", "issues", "status"] as SectionId[]).map(section)}</div>
       )}
     </div>
   );
@@ -650,7 +647,7 @@ function IssuesBody({ projectId, visit, isNew, issues, today, members }: { proje
 function StateIcon({ state }: { state: SectionState }) {
   const color = STATE_COLOR[state];
   return (
-    <span aria-hidden style={{ width: 28, height: 28, flexShrink: 0, borderRadius: "50%", border: `1.5px solid ${state === "completed" ? color : C.muted}`, display: "inline-flex", alignItems: "center", justifyContent: "center", opacity: state === "soon" ? 0.5 : 1 }}>
+    <span aria-hidden style={{ width: 28, height: 28, flexShrink: 0, borderRadius: "50%", border: `1.5px solid ${state === "completed" ? color : C.muted}`, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
       {state === "completed" ? <Check size={14} color={color} strokeWidth={2.5} />
         : state === "in_progress" ? <span style={{ width: 10, height: 10, borderRadius: "50%", border: `1.5px solid ${color}`, background: `linear-gradient(90deg, ${color} 50%, transparent 50%)` }} />
         : <span style={{ width: 9, height: 9, borderRadius: "50%", border: `1.5px solid ${C.muted}` }} />}
