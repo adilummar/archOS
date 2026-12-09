@@ -1,4 +1,4 @@
-# Staging rollout plan, 2026-12-09 (Gates A and B DONE; Gates C-D not executed)
+# Staging rollout plan, 2026-12-09 (Gates A, B and C DONE: staging at 6dc2e31; Gate D smoke tests pending)
 
 Staging only. Production is out of scope and needs its own approval. Nothing below has been run against staging.
 Host, SSH user and credentials are deliberately not written here (see the owner's deploy doc).
@@ -97,6 +97,23 @@ Both migrations are additive and idempotent, and both were applied to the local 
   3 new guard triggers; fn_site_visit_type_key('Plinth checking') = plinthcheck. Second run: no change (still 50 types).
 - After ROLLBACK: no new tables, columns or function remain; guard trigger enabled; _prisma_migrations still 22 rows
   (last 20261206_project_setup_details); no waiting locks; SiteVisit 1 row; health 200; RELEASE_COMMIT bb6af66.
+
+## 4c. Gate C record (2026-12-09 ~18:10 UTC; owner-authorised in session)
+
+- Package archos_staging_6dc2e31.tgz uploaded, sha256 b69dacfb…42f642 equal on both sides, 428 files. src/prisma unchanged
+  between 6dc2e31 and the docs-only HEAD.
+- `rsync -a --delete` src (425 files, no deletions); src byte-identical to the package; schema.prisma identical; only the
+  20261210 migration folder added (the 20261206 file in the package is identical to the applied one).
+- `prisma migrate deploy` (migrate URL in-process, never printed): applied 20261210_site_visit_details, exit 0;
+  _prisma_migrations row finished, not rolled back; 3 tables RLS on, 3 policies, 72 grants, visit SV-2026-001, 50 types,
+  guard trigger on (same as the rehearsal).
+- `prisma generate` ok; `npm run build` exit 0, BUILD_ID PJZ4VGKwr0doNim3lWNFo -> in-hSfrJOaw0RvbtrxKVg;
+  `pm2 restart archos-staging --update-env` only (restarts 2 -> 3); RELEASE_COMMIT 6dc2e31.
+- Checks: health 200 ×3; /archdemo/login 200; /archdemo/dashboard 307; /api/v1/site-visit-types unauthenticated 401;
+  x-test-user-id probe 401 (app runs `next start` = production; pm2 never held NODE_ENV for it, before or after);
+  error log 41,521 B before and after (no new lines); bundle has the site-issues routes and no Photos placeholder;
+  archos-prod online, restarts 0, not touched (health 200).
+- Temporary files in /tmp removed (the package tgz is kept in /tmp for reference).
 
 ## 5. Rollback
 
