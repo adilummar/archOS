@@ -152,7 +152,7 @@ const DATE_IN_TZ_CACHE_MAX = 20000;
 export function getDateInTimezone(dateInput: Date | string | null | undefined, timeZone = "Asia/Kolkata"): string {
   if (!dateInput) return "";
   if (typeof dateInput === "string") {
-    if (/^d{4}-d{2}-d{2}$/.test(dateInput)) return dateInput;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateInput)) return dateInput;
     const key = timeZone + "|" + dateInput;
     const hit = dateInTzCache.get(key);
     if (hit !== undefined) return hit;
