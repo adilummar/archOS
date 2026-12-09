@@ -1,4 +1,4 @@
-# Staging rollout plan, 2026-12-10: Alert Centre + firm-day fixes (Gates A-C DONE: staging at 206903e with migration 20261211; Gate D: ALERTS on for `demo`, signed-in checks pending)
+# Staging rollout plan, 2026-12-10: Alert Centre + firm-day fixes (Gates A-C DONE: staging at 206903e with migration 20261211; Gate D: ALERTS on for `demo`, Admin checks DONE; Staff / Team Lead / Accounts sign-ins pending)
 
 Each gate needs the owner's go in the session. Production is not part of it.
 
@@ -123,6 +123,23 @@ Additive and idempotent. Applied to the local `archos_cr_test` only (owner OK, 2
 - Only `demo` has ALERTS; archdemo, dummy-1, staging-firm, z-plus-studio unchanged. Health 200 ×3, /demo/login 200, error log
   41,521 B (unchanged), archos-prod health 200, RELEASE_COMMIT 206903e.
 - Users must sign in again (~30 s cache) to see the Alert Centre. Undo: remove ALERTS from demo's enabledFeatures.
+
+## 4e. Gate D, signed-in checks as demo Admin (2026-12-10 ~01:45 IST; owner signed in, "Signed in, run checks")
+
+- Read-only: Alert Centre loads (API 200, ~100 ms), today = 2026-12-10 (firm day; server clock still 9 Dec UTC). demo has
+  4 alerts, all tasks on Demo Villa Project: 3 untouched (16-19 working days) + 1 unassigned, all critical by escalation
+  (tile "0 overdue or due · 4 left open too long"). None is addressed to the Admin (assignee / team lead), so the bell shows
+  no count (correct: it counts unread alerts addressed to me). Every tab renders; empty tabs say "All clear"; Activity
+  "No activity in the last 14 days"; Settings shows the rule editor and 1 active project; no console errors.
+- Saving (each reversed at once): alert link opened the project on its Tasks list and marked the alert read (unread 4 -> 3),
+  marked unread again; snooze hid one (critical 4 -> 3), unsnooze restored it; rule "Task untouched" 20 days -> 0 untouched
+  alerts, back to 3 days -> 3; Demo Villa limit 60 days then back to the firm default; 0 days refused (422). Final: 4 alerts,
+  4 unread, 0 snoozed; Demo Villa updatedAt unchanged (2026-11-13), no project log rows added.
+- Left behind (harmless): AlertRule row task_untouched = default values (3 days, on); 2 AlertState rows with nothing set;
+  4 ActivityLog 'alert_rules_updated' rows.
+- Error log 41,521 -> 42,125 B: only the deliberate 0-days 422 ("days must be a whole number from 1 to 365"), logged by the
+  API error logger. Health 200, archos-prod 200.
+- Polish idea (not a bug): the "unassigned tasks" alert links to the project's Overview tab; the Tasks tab would be more useful.
 
 ## 5. Rollback
 
