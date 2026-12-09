@@ -1,7 +1,7 @@
 # Alert Centre: plan (2026-12-10)
 
 Built from the owner's 7 mockups (Overview, Projects, Tasks, Staff, Meetings and visits, Activity, Settings).
-Status: step 1 DONE locally 2026-12-10 (commits 0ae7ec7, b475ad7, 7c997aa; TASKS rows 112-114). Steps 2-4 to do.
+Status: steps 1-2 DONE locally 2026-12-10 (step 1: 0ae7ec7, b475ad7, 7c997aa, TASKS rows 112-114; step 2: 99ef286, 0ae0042, 348170f, rows 115-117). Steps 3-4 to do.
 Step 1 used the suggested answers to the open questions below (owner: "Yes, start step 1").
 
 ## Owner decisions
