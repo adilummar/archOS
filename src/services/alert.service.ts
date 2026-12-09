@@ -38,6 +38,8 @@ export interface AlertCentre {
   load: PersonLoad[];
   activity: ActivityItem[];
   upcoming: UpcomingItem[];
+  /** Names for avatars and the activity feed (active people of the firm). */
+  people: Array<{ id: string; name: string }>;
   counts: { unread: number; unreadToMe: number; snoozed: number; critical: number; byArea: Record<AlertArea, { total: number; critical: number }> };
 }
 
@@ -228,13 +230,14 @@ async function compute(tx: AuthTx, ctx: AuthContext, now: Date) {
 
 export async function getAlertCentre(ctx: AuthContext, now = new Date()): Promise<AlertCentre> {
   return withAuthTx(ctx, async (tx) => {
-    const { today, alerts, visible } = await compute(tx, ctx, now);
+    const { today, alerts, visible, snap } = await compute(tx, ctx, now);
     const shown = alerts.filter((a) => !a.snoozed);
     const byArea = { projects: { total: 0, critical: 0 }, tasks: { total: 0, critical: 0 }, staff: { total: 0, critical: 0 }, events: { total: 0, critical: 0 } };
     for (const a of shown) { byArea[a.area].total++; if (a.severity === "critical") byArea[a.area].critical++; }
     return {
       today, role: ctx.role, canSeeEveryone: ctx.role !== "staff",
       alerts, load: visible.load, activity: visible.activity, upcoming: visible.upcoming,
+      people: snap.input.people.map((p) => ({ id: p.id, name: p.name })),
       counts: {
         unread: shown.filter((a) => !a.read).length,
         unreadToMe: shown.filter((a) => !a.read && a.toMe).length,

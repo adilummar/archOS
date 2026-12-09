@@ -25,7 +25,7 @@ function invalidateRoots(qc: QueryClient, roots: readonly Root[]) {
 }
 
 /** Summary screens computed on the server from tasks, projects, staff, attendance, leave and holidays. */
-const SUMMARIES = ["dashboard-summary", "lead-overview", "staff-workspace"] as const;
+const SUMMARIES = ["dashboard-summary", "lead-overview", "staff-workspace", "alerts"] as const;
 
 /** Everything that shows a task, its status, assignee, dates or counts. */
 const TASK_VIEWS = [
@@ -106,7 +106,7 @@ const CALENDAR_VIEWS = [
 ] as const;
 
 /** Meetings, site visits and site reports. */
-const EVENT_VIEWS = ["events", "event-counts", "site-reports", "site-visit-clashes", "site-issues", "project-logs", "dashboard-summary"] as const;
+const EVENT_VIEWS = ["events", "event-counts", "site-reports", "site-visit-clashes", "site-issues", "project-logs", "dashboard-summary", "alerts"] as const;
 
 /** Client revisions on a task. */
 const CLIENT_REVISION_VIEWS = [
