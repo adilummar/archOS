@@ -24,6 +24,23 @@ const btn = (primary = false): React.CSSProperties => ({ minHeight: 32, padding:
 const chip = (on: boolean): React.CSSProperties => ({ padding: "2px 8px", borderRadius: 99, fontSize: 11, cursor: "pointer", borderWidth: 1, borderStyle: "solid",
   borderColor: on ? `${C.green}88` : C.line, background: on ? "rgba(111,220,149,0.12)" : "transparent", color: on ? C.text : C.muted, fontWeight: on ? 600 : 500 });
 
+/** Phone and tablet layout (up to 900 px, the table needs 720 px of content): each rule becomes a stacked card (the 5-column table needed sideways scrolling); touch-sized controls. */
+const RULES_CSS = `@media (max-width: 900px) {
+  .ac-rules { min-width: 0 !important; }
+  .ac-rules thead { display: none; }
+  .ac-rules tr { display: grid; grid-template-columns: 34px 1fr; padding: 12px 0; border-bottom: 1px solid ${C.line}; }
+  .ac-rules-ro tr { grid-template-columns: 1fr; }
+  .ac-rules td { display: block; border: 0 !important; padding: 4px 4px !important; }
+  .ac-rules-edit td:nth-child(n+3) { grid-column: 2; }
+  .ac-rules td[data-label]::before { content: attr(data-label); display: block; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: ${C.muted}; margin-bottom: 4px; }
+  .ac-rules td:empty { display: none; }
+  .ac-rules input[type="checkbox"] { width: 22px !important; height: 22px !important; }
+  .ac-rules input[type="number"], .ac-limits input[type="number"], .ac-rules select { min-height: 38px !important; font-size: 16px !important; }
+  .ac-rules [role="group"] button { min-height: 32px; padding: 0 12px !important; }
+  .ac-rules [role="group"] { max-width: none !important; }
+  .ac-settings-actions button { min-height: 40px !important; }
+}`;
+
 type Draft = Record<string, { enabled: boolean; days: string; threshold: string; severity: string; sentTo: string[] }>;
 const toDraft = (rules: AlertRuleView[]): Draft =>
   Object.fromEntries(rules.map((r) => [r.key, { enabled: r.enabled, days: r.days === null ? "" : String(r.days), threshold: r.threshold === null ? "" : String(r.threshold), severity: r.severity, sentTo: [...r.sentTo] }]));
@@ -46,14 +63,14 @@ function firesAfter(r: AlertRuleView) {
 
 function ReadOnlyRules({ rules }: { rules: AlertRuleView[] }) {
   return (
-    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, color: C.text }}>
+    <table className="ac-rules ac-rules-ro" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, color: C.text }}>
       <thead><tr>{["Trigger", "Fires after", "Sent to", "Severity", ""].map((h) => <th key={h} style={{ ...cell, textAlign: "left", fontWeight: 500, color: C.muted }}>{h}</th>)}</tr></thead>
       <tbody>{rules.filter((r) => r.kind !== "setting").map((r) => (
         <tr key={r.key} style={{ opacity: r.enabled ? 1 : 0.5 }}>
           <td style={cell}>{r.label}</td>
-          <td style={{ ...cell, color: C.muted }}>{firesAfter(r)}</td>
-          <td style={cell}>{r.sentTo.map((s) => RECIPIENT_LABEL[s] ?? s).join(", ")}</td>
-          <td style={cell}><span style={{ color: SEV_COLOR[r.severity], fontWeight: 600, fontSize: 12 }}>{SEV_LABEL[r.severity]}</span></td>
+          <td data-label="Fires after" style={{ ...cell, color: C.muted }}>{firesAfter(r)}</td>
+          <td data-label="Sent to" style={cell}>{r.sentTo.map((s) => RECIPIENT_LABEL[s] ?? s).join(", ")}</td>
+          <td data-label="Severity" style={cell}><span style={{ color: SEV_COLOR[r.severity], fontWeight: 600, fontSize: 12 }}>{SEV_LABEL[r.severity]}</span></td>
           <td style={{ ...cell, color: C.muted, fontSize: 12 }}>{r.enabled ? "" : "Off"}</td>
         </tr>
       ))}</tbody>
@@ -106,7 +123,7 @@ function RuleEditor({ rules }: { rules: AlertRuleView[] }) {
   return (
     <div>
       <div style={{ overflowX: "auto" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, color: C.text, minWidth: 720 }} data-testid="rules-editor">
+        <table className="ac-rules ac-rules-edit" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, color: C.text, minWidth: 720 }} data-testid="rules-editor">
           <thead><tr>{["On", "Trigger", "Fires after", "Sent to", "Severity"].map((h) => <th key={h} style={{ ...cell, textAlign: "left", fontWeight: 500, color: C.muted }}>{h}</th>)}</tr></thead>
           <tbody>{rules.filter((r) => r.kind !== "setting").map((r) => {
             const d = draft[r.key];
@@ -119,7 +136,7 @@ function RuleEditor({ rules }: { rules: AlertRuleView[] }) {
                   {r.label}
                   {r.feature && <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>Needs {r.feature.toLowerCase().replace("_", " ")}</div>}
                 </td>
-                <td style={{ ...cell, opacity: d.enabled ? 1 : 0.5 }}>
+                <td data-label="Fires after" style={{ ...cell, opacity: d.enabled ? 1 : 0.5 }}>
                   {r.kind === "update" && !r.daysRange && !r.thresholdRange ? <span style={{ color: C.muted }}>As it happens</span> : (
                     <div style={{ display: "grid", gap: 6 }}>
                       {r.daysRange && (
@@ -140,7 +157,7 @@ function RuleEditor({ rules }: { rules: AlertRuleView[] }) {
                     </div>
                   )}
                 </td>
-                <td style={{ ...cell, opacity: d.enabled ? 1 : 0.5 }}>
+                <td data-label="Sent to" style={{ ...cell, opacity: d.enabled ? 1 : 0.5 }}>
                   <div role="group" aria-label={`${r.label}: sent to`} style={{ display: "flex", flexWrap: "wrap", gap: 4, maxWidth: 220 }}>
                     {ALERT_RECIPIENTS.map((p) => {
                       const on = d.sentTo.includes(p);
@@ -149,7 +166,7 @@ function RuleEditor({ rules }: { rules: AlertRuleView[] }) {
                     })}
                   </div>
                 </td>
-                <td style={{ ...cell, opacity: d.enabled ? 1 : 0.5 }}>
+                <td data-label="Severity" style={{ ...cell, opacity: d.enabled ? 1 : 0.5 }}>
                   <select value={d.severity} onChange={(e) => set(r.key, { severity: e.target.value })} aria-label={`${r.label}: severity`}
                     style={{ minHeight: 30, padding: "4px 8px", borderRadius: 6, background: "#0F0F0F", color: SEV_COLOR[d.severity], borderWidth: 1, borderStyle: "solid", borderColor: C.line, fontSize: 12, fontWeight: 600 }}>
                     {ALERT_SEVERITIES.map((s) => <option key={s} value={s} style={{ color: C.text }}>{SEV_LABEL[s]}</option>)}
@@ -173,7 +190,7 @@ function RuleEditor({ rules }: { rules: AlertRuleView[] }) {
         </div>
       )}
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 14 }}>
+      <div className="ac-settings-actions" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 14 }}>
         <button type="button" style={{ ...btn(true), opacity: changed.length && !invalid ? 1 : 0.45, cursor: changed.length && !invalid ? "pointer" : "default" }}
           disabled={!changed.length || invalid || save.isPending} onClick={onSave} data-testid="rules-save">
           {save.isPending ? "Saving…" : changed.length ? `Save ${changed.length} change${changed.length === 1 ? "" : "s"}` : "No changes"}
@@ -225,7 +242,7 @@ function ProjectLimits({ projects, firmDays }: { projects: ProjectInactivityLimi
   const list = projects.filter((p) => !needle || p.name.toLowerCase().includes(needle))
     .sort((a, b) => Number(b.alertInactiveDays !== null) - Number(a.alertInactiveDays !== null) || a.name.localeCompare(b.name));
   return (
-    <div style={card} data-testid="project-limits">
+    <div style={card} className="ac-limits" data-testid="project-limits">
       <div style={label}>Project inactivity limits</div>
       <div style={{ fontSize: 12, color: C.muted, margin: "6px 0 10px" }}>
         A project with no activity for this many days raises an alert. Blank uses the firm default ({firmDays} days). {custom ? `${custom} project${custom === 1 ? " has" : "s have"} its own limit.` : ""}
@@ -253,6 +270,7 @@ export function AlertRulesSettings({ firmId, snoozed }: { firmId: string; snooze
   const firmDays = data?.rules.find((r) => r.key === "project_inactive")?.days ?? 7;
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 14, alignItems: "start" }}>
+      <style>{RULES_CSS}</style>
       <div style={{ ...card, gridColumn: "1 / -1", minWidth: 0 }} data-testid="rules-table">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
           <div style={label}>Alert rules</div>

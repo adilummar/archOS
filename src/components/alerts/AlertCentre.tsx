@@ -84,10 +84,25 @@ function Tile({ title, value, sub, color, children, testid }: { title: string; v
   );
 }
 const tiles: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 };
-/** Phone layout: an alert row's date, recipients and buttons move under the text instead of squeezing it. */
+/** Phone layout (inline styles cannot hold media queries): an alert row's date, recipients and buttons move under the text;
+ *  filter chips become one sideways-scrolling row; the whose-alerts switch and search get full-width rows; touch-sized targets. */
 const RESPONSIVE_CSS = `@media (max-width: 600px) {
   [data-testid="alert-centre"] .ac-side { flex-basis: 100% !important; flex-direction: row !important; flex-wrap: wrap; align-items: center !important; justify-content: space-between; padding-left: 42px; }
+  [data-testid="alert-centre"] .ac-side button { min-height: 36px !important; padding: 0 12px !important; font-size: 12px !important; }
+  [data-testid="alert-centre"] .ac-chips { flex: 1 1 100% !important; min-width: 0; max-width: 100%; flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  [data-testid="alert-centre"] .ac-chips::-webkit-scrollbar { display: none; }
+  [data-testid="alert-centre"] .ac-chips > button { flex: none; min-height: 34px; }
+  [data-testid="alert-centre"] .ac-whose { flex: 1 1 100%; }
+  [data-testid="alert-centre"] .ac-whose button { flex: 1; min-height: 34px; }
+  [data-testid="alert-centre"] .ac-search { flex: 1 1 100%; }
+  [data-testid="alert-centre"] .ac-search input { width: 100% !important; min-height: 40px !important; font-size: 16px !important; }
+  [data-testid="alert-centre"] .ac-range button { min-height: 32px; padding: 0 14px !important; }
+  [data-testid="alert-centre"] .ac-more { min-height: 40px !important; }
+}
+@media (max-width: 860px) {
+  [data-testid="alert-centre"] [role="tablist"] button { padding: 10px 8px !important; }
 }`;
+const PAGE = 20;
 
 // ── Alert row ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -143,12 +158,29 @@ function GroupedList({ list, slug, names, onState, onOpen, empty }: {
 }) {
   if (list.length === 0) return <div style={{ ...card, padding: 24, color: C.muted, fontSize: 13, textAlign: "center" }} data-testid="alerts-empty">{empty}</div>;
   const groups = (["today", "week", "earlier"] as const).map((g) => ({ g, items: list.filter((a) => groupOf(a) === g) })).filter((x) => x.items.length);
+  return <Groups groups={groups} slug={slug} names={names} onState={onState} onOpen={onOpen} />;
+}
+
+/** Each group shows PAGE alerts, then "Show more" (long lists made the phone page 12,000 px tall). */
+function Groups({ groups, slug, names, onState, onOpen }: {
+  groups: Array<{ g: "today" | "week" | "earlier"; items: AlertView[] }>; slug: string; names: Map<string, string>;
+  onState: (action: "read" | "unread" | "snooze" | "unsnooze", key: string) => void; onOpen: (a: AlertView) => void;
+}) {
+  const [shown, setShown] = useState<Record<string, number>>({});
   return (
     <div style={{ ...card, overflow: "hidden" }} data-testid="alerts-list">
       {groups.map(({ g, items }, i) => (
         <section key={g} aria-label={GROUP_LABEL[g]}>
           <div style={{ ...label, padding: "10px 16px", ...(i ? { borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: C.line } : {}) }}>{GROUP_LABEL[g]} ({items.length})</div>
-          {items.map((a) => <AlertRow key={a.key} a={a} slug={slug} names={names} onState={onState} onOpen={onOpen} />)}
+          {items.slice(0, shown[g] ?? PAGE).map((a) => <AlertRow key={a.key} a={a} slug={slug} names={names} onState={onState} onOpen={onOpen} />)}
+          {items.length > (shown[g] ?? PAGE) && (
+            <div style={{ padding: "10px 16px", borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: C.line }}>
+              <button type="button" className="ac-more" style={{ ...btn, width: "100%", justifyContent: "center" }} data-testid="alerts-more"
+                onClick={() => setShown((m) => ({ ...m, [g]: (m[g] ?? PAGE) + PAGE }))}>
+                Show {Math.min(PAGE, items.length - (shown[g] ?? PAGE))} more of {items.length - (shown[g] ?? PAGE)}
+              </button>
+            </div>
+          )}
         </section>
       ))}
     </div>
@@ -187,7 +219,7 @@ function AreaTab({ area, data, slug, names, onState, onOpen }: {
   const n = (r: AlertRuleKey) => live.filter((a) => a.rule === r).length;
 
   return (
-    <div style={{ display: "grid", gap: 14 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
       {area === "projects" && (
         <div style={tiles}>
           <Tile title="Needs attention" value={live.filter(important).length} sub="important project alerts" testid="tile-projects-attention" />
@@ -215,23 +247,23 @@ function AreaTab({ area, data, slug, names, onState, onOpen }: {
       )}
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-        <div role="group" aria-label="Filter" style={{ display: "flex", flexWrap: "wrap", gap: 6, flex: 1 }}>
+        <div role="group" aria-label="Filter" className="ac-chips" style={{ display: "flex", flexWrap: "wrap", gap: 6, flex: 1 }}>
           <button type="button" style={chip(filter === "important" && !showSnoozed)} onClick={() => { setFilter("important"); setShowSnoozed(false); }}>Important {live.filter(important).length}</button>
           <button type="button" style={chip(filter === "all" && !showSnoozed)} onClick={() => { setFilter("all"); setShowSnoozed(false); }}>All {live.length}</button>
           {rules.map((r) => <button key={r} type="button" style={chip(filter === r && !showSnoozed)} onClick={() => { setFilter(r); setShowSnoozed(false); }}>{RULE_TAG[r]} {count(r)}</button>)}
           {snoozedHere > 0 && <button type="button" style={chip(showSnoozed)} onClick={() => setShowSnoozed((v) => !v)}>Snoozed {snoozedHere}</button>}
         </div>
         {data.canSeeEveryone && (
-          <div role="group" aria-label="Whose alerts" style={{ display: "flex", borderWidth: 1, borderStyle: "solid", borderColor: C.line, borderRadius: 8, padding: 3 }}>
+          <div role="group" aria-label="Whose alerts" className="ac-whose" style={{ display: "flex", borderWidth: 1, borderStyle: "solid", borderColor: C.line, borderRadius: 8, padding: 3 }}>
             {([["Addressed to me", true], ["Everyone", false]] as const).map(([l, v]) => (
               <button key={l} type="button" aria-pressed={mine === v} onClick={() => setMine(v)}
                 style={{ padding: "4px 10px", fontSize: 12, borderRadius: 6, border: 0, cursor: "pointer", background: mine === v ? "#2A2A2A" : "transparent", color: mine === v ? C.text : C.muted, fontWeight: mine === v ? 700 : 500 }}>{l}</button>
             ))}
           </div>
         )}
-        <label style={{ position: "relative", display: "flex", alignItems: "center" }}>
+        <label className="ac-search" style={{ position: "relative", display: "flex", alignItems: "center" }}>
           <Search size={13} style={{ position: "absolute", left: 10, color: C.muted }} aria-hidden="true" />
-          <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search (press /)" aria-label={`Search ${AREA_LABEL[area]} alerts`}
+          <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" title="Press / to search" aria-label={`Search ${AREA_LABEL[area]} alerts`}
             style={{ minHeight: 34, padding: "6px 10px 6px 28px", borderRadius: 8, background: "#0F0F0F", color: C.text, borderWidth: 1, borderStyle: "solid", borderColor: C.line, fontSize: 12, width: 190 }} />
         </label>
       </div>
@@ -293,7 +325,7 @@ function Overview({ data, slug, names, goTab, onOpen }: { data: AlertCentreData;
   const maxArea = Math.max(1, ...Object.values(data.counts.byArea).map((x) => x.total));
   const daysTo = (d: string) => Math.round((Date.parse(`${d}T00:00:00Z`) - Date.parse(`${data.today}T00:00:00Z`)) / 86_400_000);
   return (
-    <div style={{ display: "grid", gap: 14 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
       <div style={tiles}>
         <Tile title="Needs action" value={<>{imp.length}<span style={{ fontSize: 16, color: C.muted, fontWeight: 500 }}> / {live.length}</span></>} sub="Important alerts that are still open" testid="tile-needs-action">
           <div style={{ height: 5, borderRadius: 3, background: "#2A2A2A", marginTop: 8, overflow: "hidden" }}><div style={{ width: `${live.length ? (imp.length / live.length) * 100 : 0}%`, height: "100%", background: C.amber }} /></div>
@@ -308,7 +340,7 @@ function Overview({ data, slug, names, goTab, onOpen }: { data: AlertCentreData;
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 14, alignItems: "start" }}>
-        <div style={{ display: "grid", gap: 14 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
           <div style={{ ...card, padding: 16 }} data-testid="most-urgent">
             <div style={label}>Most urgent</div>
             {urgent.length === 0 ? <div style={{ color: C.muted, fontSize: 13, marginTop: 10 }}>Nothing needs action. All clear.</div> : urgent.map((a) => {
@@ -327,7 +359,7 @@ function Overview({ data, slug, names, goTab, onOpen }: { data: AlertCentreData;
           <div style={{ ...card, padding: 16 }} data-testid="upcoming">
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
               <div style={label}>Upcoming meetings and visits</div>
-              <div role="group" aria-label="Range" style={{ display: "flex", gap: 2, borderWidth: 1, borderStyle: "solid", borderColor: C.line, borderRadius: 8, padding: 2 }}>
+              <div role="group" aria-label="Range" className="ac-range" style={{ display: "flex", gap: 2, borderWidth: 1, borderStyle: "solid", borderColor: C.line, borderRadius: 8, padding: 2 }}>
                 {(["week", "month"] as const).map((r) => <button key={r} type="button" aria-pressed={range === r} onClick={() => setRange(r)}
                   style={{ padding: "3px 10px", fontSize: 12, borderRadius: 6, border: 0, cursor: "pointer", background: range === r ? "#2A2A2A" : "transparent", color: range === r ? C.text : C.muted }}>{r === "week" ? "Week" : "Month"}</button>)}
               </div>
@@ -376,7 +408,7 @@ function ActivityTab({ items, names }: { items: ActivityItem[]; names: Map<strin
   const kinds = (["submitted", "scheduled", "returned", "approved", "updated"] as const).filter((k) => items.some((i) => i.kind === k));
   const list = kind === "all" ? items : items.filter((i) => i.kind === kind);
   return (
-    <div style={{ display: "grid", gap: 12 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
         <button type="button" style={chip(kind === "all")} onClick={() => setKind("all")}>All {items.length}</button>
         {kinds.map((k) => <button key={k} type="button" style={chip(kind === k)} onClick={() => setKind(k)}>{k[0].toUpperCase() + k.slice(1)} {items.filter((i) => i.kind === k).length}</button>)}
@@ -407,6 +439,11 @@ export function AlertCentre({ firmId, firmSlug }: { firmId: string; firmSlug: st
   const state = useAlertState();
   const names = useMemo(() => new Map((data?.people ?? []).map((p) => [p.id, p.name])), [data?.people]);
 
+  const tablistRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // On a phone the tab bar scrolls sideways: keep the selected tab visible (also when opened from a ?tab= link).
+    tablistRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [tab]);
   const goTab = (t: TabId) => { setTab(t); router.replace(`/${firmSlug}/notifications${t === "overview" ? "" : `?tab=${t}`}`, { scroll: false }); };
   const onState = (action: "read" | "unread" | "snooze" | "unsnooze", key: string) => {
     state.mutate({ action, keys: [key] }, {
@@ -428,7 +465,7 @@ export function AlertCentre({ firmId, firmSlug }: { firmId: string; firmSlug: st
   const current = TABS.find((t) => t.id === tab)!;
 
   return (
-    <div style={{ padding: "24px clamp(16px, 3vw, 40px)", maxWidth: 1180, margin: "0 auto", display: "grid", gap: 16 }} data-testid="alert-centre">
+    <div style={{ padding: "24px clamp(16px, 3vw, 40px)", maxWidth: 1180, margin: "0 auto", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }} data-testid="alert-centre">
       <style>{RESPONSIVE_CSS}</style>
       <nav aria-label="Breadcrumb" style={{ fontSize: 13, color: C.muted }}>Alerts <span aria-hidden="true">/</span> <span style={{ color: C.text, fontWeight: 600 }}>{current.label}</span></nav>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
@@ -444,7 +481,7 @@ export function AlertCentre({ firmId, firmSlug }: { firmId: string; firmSlug: st
         </div>
       )}
 
-      <div role="tablist" aria-label="Alert areas" style={{ display: "flex", gap: 2, overflowX: "auto", borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: C.line }}>
+      <div role="tablist" aria-label="Alert areas" ref={tablistRef} style={{ display: "flex", gap: 2, overflowX: "auto", borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: C.line }}>
         {TABS.map((t) => {
           const on = t.id === tab, n = tabCount(t.id);
           return (
