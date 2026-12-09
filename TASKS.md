@@ -114,6 +114,9 @@ Staging rollout plan (written, not executed): [docs/STAGING_ROLLOUT_CHECKLIST.md
 - [ ] Trade-off vs perf audit F-05: invalidation is broader on purpose; only mounted queries refetch (React Query default refetchType active). Focus refetch adds a few GETs when returning to a tab after 30 s
 - [ ] Not changed: firm-portal screens still read users / projects from the mock Zustand stores as a fallback (TasksTab team lead + staff names, projects page usersById, CommandPalette projects, tasks page). In the firm portal those stores are empty, so those spots show nothing rather than stale data
 
+### Open items from the 2026-12-09 staging deploy (rows 105-108)
+- [ ] UNVERIFIED on staging (owner deferred 2026-12-09): signed-in smoke tests of rows 92-104 on firm `demo` (flags on, row 108): New project panel, Site Visits tab + drawer, add a visit type (duplicate check), raise / re-check / edit / resolve an issue, follow-up visit from a next visit date, Staff (B3) and Accounts (no issues) logins. Owner signs in (Claude cannot enter passwords); plan: docs/STAGING_ROLLOUT_2026-12-09.md section 4 step 8
+
 ### Open items from the 2026-11-30 staging deploy (row 66)
 - [ ] UNVERIFIED on staging: role smoke tests (demo Admin / Demo Lead / Demo Staff One and Two; z-plus-studio admin for tenant isolation; Accounts check): dashboards vs SQL per role, Projects list + Overview progress, Staff list / profile "open / overdue" with no capacity %, Settings grouped sidebar, Tasks strip, Staff dashboard timers + queue + stale banner, /workspace redirect + no sidebar icon, Attendance correction panel for Staff, My Work panel
 - [ ] UNVERIFIED on staging: 10-minute no-5xx / no-console-error watch (error log was 21,818 bytes right after deploy; compare from that baseline)

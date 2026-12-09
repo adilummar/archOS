@@ -1,4 +1,4 @@
-# Staging rollout plan, 2026-12-09 (Gates A, B and C DONE: staging at 6dc2e31; Gate D smoke tests pending)
+# Staging rollout plan, 2026-12-09 (Gates A, B and C DONE: staging at 6dc2e31; Gate D DEFERRED by the owner)
 
 Staging only. Production is out of scope and needs its own approval. Nothing below has been run against staging.
 Host, SSH user and credentials are deliberately not written here (see the owner's deploy doc).
@@ -120,6 +120,12 @@ Both migrations are additive and idempotent, and both were applied to the local 
 The archdemo Admin login is not known, so smoke tests use the `demo` firm logins. MEETINGS and SITE_REPORTS were
 switched on for `demo` (one transaction, ActivityLog 'updated_features'); no other firm changed. Users must sign in again
 for the flags to apply (cached ~30 s).
+
+## 4e. Gate D deferred (2026-12-09)
+
+The owner chose to leave the signed-in smoke tests for later. Claude cannot enter passwords; the owner signs in
+(demo Admin login: verify_staging_live_suite.js lines 43-44, untracked) at /demo/login, then Claude runs the Gate D
+checks from step 8. Until then the new screens are UNVERIFIED on staging.
 
 ## 5. Rollback
 
