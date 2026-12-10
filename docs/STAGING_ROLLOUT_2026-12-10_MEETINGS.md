@@ -179,3 +179,11 @@ Run 2026-12-10 at HEAD 6a823df (branch baseline/2026-11-25): `predeploy-check.ps
 → tsc ok, test_meeting_stats 26/26, test_alerts_engine 75/75, `next build` ok (Next 16.2.12, 64 static pages; only the
 known "middleware → proxy" deprecation notice). "Working tree is dirty" = 261 untracked root scripts / tarballs only; no
 tracked file is modified. Local verification only, not proof staging works.
+
+## 5. Alert Centre switched on for all staging firms (2026-12-10; owner: "give that option for all the staging firms")
+
+- Only `demo` had ALERTS. A throw-away ts-node script on staging called `PlatformService.updateFirmFeatures` (the Super Admin
+  switch, which also writes an `updated_features` activity row) to add ALERTS to archdemo, dummy-1, staging-firm and
+  z-plus-studio. No other feature was added or removed. Script removed; health 200; production untouched (health 200).
+- Effect: the Alert Centre page and bell work in every staging firm (cache refresh within 30 s, no restart). Meeting
+  reminders only appear where MEETINGS is also on (archdemo, demo). Undo: untick Alert Centre for a firm in Super Admin.
