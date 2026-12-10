@@ -11,7 +11,7 @@ Built from the owner's three mockups (2026-12-10): the project Meetings tab, and
 
 ## Owner decisions (2026-12-10)
 1. **No PDF for now.** "Finalise & share PDF" is not built. Finalise only locks the minutes.
-2. **Reminders are in-app only**, shown through the Alert Centre. No email or scheduler.
+2. **DONE locally 2026-12-10 (TASKS rows 129-130, f0f4147, f572f68).** **Reminders are in-app only**, shown through the Alert Centre. No email or scheduler.
 3. **Meeting types are a per-firm list.** Every staff member in a firm sees and can add to that firm's list. Other firms never
    see it. It is separate from the site visit type list.
 4. Accepted as suggested:
