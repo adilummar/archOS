@@ -202,3 +202,18 @@ tracked file is modified. Local verification only, not proof staging works.
   no console errors; Tasks at 1440 px shows the usual desktop layout. Not seen on staging: Team Lead / Staff screens, project and dialog screens,
   super-admin pages behind sign-in, real phones.
 - Rollback: extract release_prev_3a399c8_20261210_143207.tgz, restore next_prev_3a399c8_20261210_143207 as .next, restart archos-staging.
+
+## Follow-up code-only deploy: Weekly Analytics fix (server time 2026-12-10 ~15:02 UTC; owner said "Yes, deploy to staging")
+
+- Row 146. No migration, no package or schema change. Local: predeploy-check passed, `npm run build` exit 0.
+- Package archos_staging_bfe86e7.tgz = `git archive HEAD src`, 461 files, 825,355 B, sha256 1c978f002b4bf3f1…9bdd94 equal on both sides;
+  no .env / key files.
+- Backups 20261210_150125: release_prev_1f4d0ab_20261210_150125.tgz and next_prev_1f4d0ab_20261210_150125.
+- Dry run: 5 changed, nothing added or deleted (the 5 files of the release). src identical to the package; build exit 0, BUILD_ID
+  oebU3FH6JnXkOCR3WS4Fg -> NJPMvpisM53D6BAo_UhOZ; `pm2 restart archos-staging --update-env` only; RELEASE_COMMIT bfe86e7.
+- Checks: health 200; logins 200; signed-out dashboard 307; unauthenticated API 401; x-test-user-id probe 401; error log 42,125 B before and
+  after; archos-prod health 200, restarts 0 (not touched).
+- Signed-in as demo Admin (existing session, read-only): Weekly Analytics lists the 4 demo people by name with the week 7-11 Dec; table at
+  1440 px, cards at 375 px, nothing past the edge. All days are empty, which matches their attendance history (last check-in 2026-11-19), so
+  real hours in the table were NOT seen on staging. Team Lead / Staff / Accounts not checked on staging.
+- Rollback: extract release_prev_1f4d0ab_20261210_150125.tgz, restore next_prev_1f4d0ab_20261210_150125 as .next, restart archos-staging.
