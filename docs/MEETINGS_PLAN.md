@@ -11,7 +11,7 @@ Built from the owner's three mockups (2026-12-10): the project Meetings tab, and
 
 ## Owner decisions (2026-12-10)
 1. **No PDF for now.** "Finalise & share PDF" is not built. Finalise only locks the minutes.
-2. **DONE locally 2026-12-10 (TASKS rows 129-130, f0f4147, f572f68).** **Reminders are in-app only**, shown through the Alert Centre. No email or scheduler.
+2. **Reminders are in-app only**, shown through the Alert Centre. No email or scheduler.
 3. **Meeting types are a per-firm list.** Every staff member in a firm sees and can add to that firm's list. Other firms never
    see it. It is separate from the site visit type list.
 4. Accepted as suggested:
@@ -29,7 +29,7 @@ Built from the owner's three mockups (2026-12-10): the project Meetings tab, and
    schedule / Complete setup, Details, Team & invitees, clash check, Meeting status, Collapse all. Actual start / end times
    moved to step 4, where the timer uses them.
    Note: the project's Team Lead may also cancel (as well as the organiser and Admin), matching their rights everywhere else.
-2. **Meetings tab.** Tiles, next meeting card, list with Upcoming / This week / This month / Held, time spent panel, site
+2. **Meetings tab.** DONE locally 2026-12-10 (TASKS rows 129-130, f0f4147, f572f68). Tiles, next meeting card, list with Upcoming / This week / This month / Held, time spent panel, site
    issues panel (reused), open action items.
 3. **Action items.** New table, owner (staff or Client / Consultant), due / overdue, convert to Task or Site issue, carried
    forward to later meetings of the project with a "reviewed" tick.
