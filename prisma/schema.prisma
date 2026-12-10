@@ -979,11 +979,55 @@ model Meeting {
 
   attendees       MeetingAttendee[]
   scheduleChanges MeetingScheduleChange[]
+  actionItems     MeetingActionItem[]
+  actionReviews   MeetingActionItemReview[]
 
   @@unique([firmId, code])
   @@index([firmId, projectId, date])
   @@index([firmId, status, date])
   @@index([organiserId])
+}
+
+// Meetings step 3: what was agreed in a meeting. Owner: a staff member (ownerId), the client, or a consultant (ownerName).
+// Converting to a Task or Site issue marks the item done and links it (taskId / siteIssueId). Open items carry forward to later
+// meetings of the project; MeetingActionItemReview records "reviewed in this meeting". Guards + RLS: migration 20261213.
+model MeetingActionItem {
+  id          String                    @id @default(uuid())
+  firmId      String
+  projectId   String
+  meetingId   String?
+  meeting     Meeting?                  @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+  title       String
+  ownerKind   String                    @default("staff") // staff | client | consultant
+  ownerId     String?
+  ownerName   String?
+  dueDate     String? // YYYY-MM-DD
+  status      String                    @default("open") // open | done
+  doneAt      DateTime?
+  doneById    String?
+  taskId      String?
+  siteIssueId String?
+  createdById String
+  createdAt   DateTime                  @default(now())
+  updatedAt   DateTime                  @updatedAt
+  reviews     MeetingActionItemReview[]
+
+  @@index([firmId, projectId, status])
+  @@index([meetingId])
+  @@index([ownerId])
+}
+
+model MeetingActionItemReview {
+  itemId       String
+  item         MeetingActionItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  meetingId    String
+  meeting      Meeting           @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  firmId       String
+  reviewedById String
+  reviewedAt   DateTime          @default(now())
+
+  @@id([itemId, meetingId])
+  @@index([meetingId])
 }
 
 // The firm's own list of meeting types: everyone in the firm sees it and may add one; other firms never see it.
