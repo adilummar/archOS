@@ -1,13 +1,13 @@
 "use client";
 
 /**
- * Visit type select with "+ Add typology". Anyone may add a type; while they type, similar existing types are offered first
+ * Visit type (or meeting type, kind="meeting") select with "+ Add typology" / "+ Add type". The two are separate firm lists. Anyone may add a type; while they type, similar existing types are offered first
  * ("Plinth checking" -> "Foundation & plinth check"), and an exact near-duplicate can only be picked, not added again.
  */
 import React, { useState } from "react";
 import { Loader2, Plus } from "lucide-react";
 import { useAuthStore } from "@/lib/store/auth.store";
-import { useCreateVisitType, useVisitTypes, type VisitType } from "@/hooks/useEvents";
+import { useCreateEventType, useEventTypes, type EventKind, type VisitType } from "@/hooks/useEvents";
 import { similarTypes, typeKey } from "@/lib/site-visit-types";
 import { ApiError } from "@/lib/api-client";
 import { C, input } from "@/components/events/EventDialogs";
@@ -15,10 +15,11 @@ import { C, input } from "@/components/events/EventDialogs";
 const linkBtn: React.CSSProperties = { background: "none", border: 0, padding: 0, color: C.green, fontSize: 12, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 };
 const chip: React.CSSProperties = { padding: "4px 10px", borderRadius: 99, fontSize: 12, borderWidth: 1, borderStyle: "solid", borderColor: C.line, background: "transparent", color: C.text, cursor: "pointer" };
 
-export function VisitTypePicker({ id, value, onChange, disabled }: { id?: string; value: string; onChange: (id: string) => void; disabled?: boolean }) {
+export function VisitTypePicker({ id, value, onChange, disabled, kind = "siteVisit" }: { id?: string; value: string; onChange: (id: string) => void; disabled?: boolean; kind?: EventKind }) {
   const firmId = useAuthStore((s) => s.firm?.id ?? "");
-  const typesQ = useVisitTypes(firmId);
-  const create = useCreateVisitType(firmId);
+  const typesQ = useEventTypes(kind, firmId);
+  const create = useCreateEventType(kind, firmId);
+  const meeting = kind === "meeting";
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -42,14 +43,14 @@ export function VisitTypePicker({ id, value, onChange, disabled }: { id?: string
   return (
     <div style={{ display: "grid", gap: 6 }}>
       <select id={id} style={input} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled || typesQ.isLoading}>
-        <option value="">{typesQ.isLoading ? "Loading…" : "— Choose a visit type —"}</option>
+        <option value="">{typesQ.isLoading ? "Loading…" : meeting ? "— Choose a meeting type —" : "— Choose a visit type —"}</option>
         {current?.archived && <option value={current.id}>{current.name} (archived)</option>}
         {types.filter((t) => !t.archived).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
       </select>
-      {!disabled && !adding && <button type="button" style={linkBtn} onClick={() => setAdding(true)} data-testid="add-typology"><Plus size={12} /> Add typology</button>}
+      {!disabled && !adding && <button type="button" style={linkBtn} onClick={() => setAdding(true)} data-testid="add-typology"><Plus size={12} /> {meeting ? "Add type" : "Add typology"}</button>}
       {!disabled && adding && (
         <div style={{ display: "grid", gap: 8, padding: 10, border: `1px dashed ${C.line}`, borderRadius: 10 }} data-testid="typology-adder">
-          <input style={input} value={name} onChange={(e) => { setName(e.target.value); setError(null); }} placeholder="e.g. Waterproofing check" maxLength={80} aria-label="New visit type" autoFocus
+          <input style={input} value={name} onChange={(e) => { setName(e.target.value); setError(null); }} placeholder={meeting ? "e.g. Structural coordination" : "e.g. Waterproofing check"} maxLength={80} aria-label={meeting ? "New meeting type" : "New visit type"} autoFocus
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (exact) pick(exact); else if (name.trim()) void add(); } if (e.key === "Escape") { e.preventDefault(); setAdding(false); } }} />
           {similar.length > 0 && (
             <div style={{ fontSize: 12, color: C.muted, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }} data-testid="typology-suggestions">

@@ -32,6 +32,8 @@ export interface EventRecord {
   overdue: boolean; canManage: boolean;
   /** site visits only (migration 20261210) */
   code?: string | null; visitTypeId?: string | null; visitTypeName?: string | null; assigneeId?: string | null; assigneeName?: string | null; locationLink?: string | null;
+  /** meetings only (migration 20261212): code is MT-YYYY-NNN; canCancel = organiser, the project's Team Lead or an Admin */
+  meetingTypeId?: string | null; meetingTypeName?: string | null; organiserId?: string | null; organiserName?: string | null; consultants?: string[]; canCancel?: boolean;
 }
 
 export const eventKeys = {
@@ -125,9 +127,14 @@ export interface SiteVisitClashes { date: string; people: ClashPerson[] }
 
 /** Leave, task deadlines and other bookings of the project's members on one day. Admin / the project's Team Lead only. */
 export function useSiteVisitClashes(projectId: string, date: string, excludeId?: string, enabled = true) {
+  return useEventClashes("siteVisit", projectId, date, excludeId, enabled);
+}
+/** The same check for scheduling a meeting (staff of the project may run it too). Lists meetings and site visits either way. */
+export function useEventClashes(kind: EventKind, projectId: string, date: string, excludeId?: string, enabled = true) {
+  const path = kind === "meeting" ? "meeting-clashes" : "site-visit-clashes";
   return useQuery({
-    queryKey: ["site-visit-clashes", projectId, date, excludeId ?? ""] as const,
-    queryFn: () => api.get<SiteVisitClashes>(`/api/v1/projects/${projectId}/site-visit-clashes`, { date, ...(excludeId ? { excludeId } : {}) }),
+    queryKey: [path, projectId, date, excludeId ?? ""] as const,
+    queryFn: () => api.get<SiteVisitClashes>(`/api/v1/projects/${projectId}/${path}`, { date, ...(excludeId ? { excludeId } : {}) }),
     enabled: enabled && !!projectId && /^\d{4}-\d{2}-\d{2}$/.test(date),
     staleTime: 30_000,
     retry: false,
@@ -136,15 +143,21 @@ export function useSiteVisitClashes(projectId: string, date: string, excludeId?:
 
 // ─── Site visit types (firm list) ────────────────────────────────────────────────────────────────────────────────────
 export interface VisitType { id: string; name: string; archived: boolean }
-export function useVisitTypes(firmId: string, enabled = true) {
-  return useQuery({ queryKey: ["site-visit-types", firmId] as const, queryFn: () => api.get<VisitType[]>("/api/v1/site-visit-types"), enabled: enabled && !!firmId, staleTime: 60_000, retry: false });
+const TYPE_PATH: Record<EventKind, string> = { siteVisit: "site-visit-types", meeting: "meeting-types" };
+export function useVisitTypes(firmId: string, enabled = true) { return useEventTypes("siteVisit", firmId, enabled); }
+export function useCreateVisitType(firmId: string) { return useCreateEventType("siteVisit", firmId); }
+/** The firm's own list of site visit types or meeting types (two separate lists). */
+export function useEventTypes(kind: EventKind, firmId: string, enabled = true) {
+  const path = TYPE_PATH[kind];
+  return useQuery({ queryKey: [path, firmId] as const, queryFn: () => api.get<VisitType[]>(`/api/v1/${path}`), enabled: enabled && !!firmId, staleTime: 60_000, retry: false });
 }
 /** Add a type. A near-duplicate rejects with ApiError status 409 whose data.existing is the type already in the list. */
-export function useCreateVisitType(firmId: string) {
+export function useCreateEventType(kind: EventKind, firmId: string) {
   const qc = useQueryClient();
+  const path = TYPE_PATH[kind];
   return useMutation({
-    mutationFn: (name: string) => api.post<VisitType>("/api/v1/site-visit-types", { name }),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["site-visit-types", firmId] }),
+    mutationFn: (name: string) => api.post<VisitType>(`/api/v1/${path}`, { name }),
+    onSettled: () => qc.invalidateQueries({ queryKey: [path, firmId] }),
   });
 }
 

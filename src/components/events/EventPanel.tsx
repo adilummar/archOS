@@ -2,8 +2,9 @@
 
 /**
  * EventPanel: scheduled / held / cancelled meetings (or site visits) from the database, for one project (tab) or the whole firm (page).
- * Role matrix (enforced by the API; the UI only mirrors it): Admin everything; Team Lead on their own projects; Staff view only;
- * Accounts see counts only. A record that is still scheduled but whose time has passed is flagged overdue.
+ * Role matrix (enforced by the API; the UI only mirrors it): Admin everything; Team Lead on their own projects; Staff view site visits
+ * only, and schedule / edit MEETINGS of their own projects (only the organiser, the project's Team Lead or an Admin cancels one);
+ * Accounts see counts only. Meetings open in the MeetingDrawer (schedule, edit, held); site visits keep the dialogs. A record that is still scheduled but whose time has passed is flagged overdue.
  */
 import { isHttpUrl } from "@/lib/safe-link";
 import React, { useEffect, useMemo, useState } from "react";
@@ -17,6 +18,7 @@ import { useProjects } from "@/hooks/useProjects";
 import { useEvents, useEventCounts, useEventMutations, titleOf, notesOf, type EventKind, type EventRecord, type EventStatus } from "@/hooks/useEvents";
 import { getTodayInTimezone } from "@/lib/timezone";
 import { CancelDialog, DeleteDialog, HeldDialog, KIND_UI, MODE_LABEL, NotesDialog, RescheduleDialog, ScheduleDialog, type Person } from "./EventDialogs";
+import { MeetingDrawer } from "@/components/meetings/MeetingDrawer";
 
 const FEATURE: Record<EventKind, string> = { meeting: "MEETINGS", siteVisit: "SITE_REPORTS" };
 const C = { card: "#141414", line: "#2B2B2B", text: "#F5F2EB", muted: "#8C877D", green: "#6FDC95", amber: "#FFC38A", red: "#FF9A8F", blue: "#7DD3FC" };
@@ -63,7 +65,14 @@ export function EventPanel({ kind, projectId, firmSlug, renderExtra }: { kind: E
     return Array.from(out, ([id, name]) => ({ id, name }));
   };
   const thisProject = projectId ? projects.find((p) => p.id === projectId) : undefined;
-  const canCreate = canWriteRole && (projectId ? !!thisProject && thisProject.status !== "cancelled" : writableProjects.length > 0);
+  // Staff schedule meetings on projects they belong to (owner decision 2026-12-10); site visits stay Admin / Team Lead.
+  const isMember = (p: (typeof projects)[number]) => (p.staffMembers ?? []).some((sm) => sm.user?.id === user?.id && (sm.status ?? "active") === "active");
+  const mayScheduleOn = (p: (typeof projects)[number]) => p.status !== "cancelled" && (canWriteRole || (kind === "meeting" && role === "staff" && isMember(p)));
+  const schedulable = useMemo(() => writableProjects.filter(mayScheduleOn), [writableProjects, role, kind, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const canCreate = projectId ? !!thisProject && mayScheduleOn(thisProject) : schedulable.length > 0;
+  const clientNameOf = (pid: string) => (projects.find((x) => x.id === pid) as { clientName?: string } | undefined)?.clientName || null;
+  const [drawer, setDrawer] = useState<{ meeting?: EventRecord } | null>(null);
+  const openSchedule = () => (kind === "meeting" ? setDrawer({}) : setDialog({ type: "schedule" }));
 
   // Deep link from the dashboard Quick Actions "+" menu: /meetings?new=1 or /site-reports?new=1 opens the Schedule dialog on the firm-wide page.
   // Only for roles that may create (canCreate waits for the projects to load) and never on a project tab. The param is then stripped so a
@@ -75,7 +84,7 @@ export function EventPanel({ kind, projectId, firmSlug, renderExtra }: { kind: E
   const [newHandled, setNewHandled] = useState(false);
   if (wantsNew && canCreate && !newHandled) {
     setNewHandled(true);
-    setDialog({ type: "schedule" });
+    openSchedule();
   } else if (!wantsNew && newHandled) {
     setNewHandled(false);
   }
@@ -132,7 +141,7 @@ export function EventPanel({ kind, projectId, firmSlug, renderExtra }: { kind: E
             </select>
           </>
         )}
-        {canCreate && <button type="button" onClick={() => setDialog({ type: "schedule" })} style={{ minHeight: 34, padding: "0 14px", borderRadius: 8, background: C.green, color: "#0B0B0B", border: 0, fontWeight: 700, fontSize: 13, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}><Plus size={14} /> Schedule {ui.one}</button>}
+        {canCreate && <button type="button" onClick={openSchedule} style={{ minHeight: 34, padding: "0 14px", borderRadius: 8, background: C.green, color: "#0B0B0B", border: 0, fontWeight: 700, fontSize: 13, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}><Plus size={14} /> Schedule {ui.one}</button>}
       </div>
     </div>
   );
@@ -148,6 +157,10 @@ export function EventPanel({ kind, projectId, firmSlug, renderExtra }: { kind: E
     );
   }
 
+  const onAction = (type: "edit" | "reschedule" | "cancel" | "held" | "notes" | "delete", e: EventRecord) => {
+    if (kind === "meeting" && (type === "edit" || type === "held")) setDrawer({ meeting: e });
+    else setDialog({ type, event: e });
+  };
   const section = (title: string, items: EventRecord[], color: string, emptyText: string, extra?: React.ReactNode) => (
     <section style={{ marginBottom: 18 }} aria-label={`${title} ${ui.one}s`}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
@@ -159,7 +172,7 @@ export function EventPanel({ kind, projectId, firmSlug, renderExtra }: { kind: E
       {items.length === 0 ? <div style={{ padding: "14px 16px", border: `1px dashed ${C.line}`, borderRadius: 10, fontSize: 12, color: C.muted }}>{emptyText}</div>
         : <div style={{ display: "grid", gap: 8 }}>{items.map((e) => (
           <EventCard key={e.id} kind={kind} event={e} firmSlug={firmSlug} showProject={!projectId} today={today} isAdmin={isAdmin} open={!!expanded[e.id]} renderExtra={renderExtra}
-            onToggle={() => setExpanded((x) => ({ ...x, [e.id]: !x[e.id] }))} onAction={(type) => setDialog({ type, event: e })} />
+            onToggle={() => setExpanded((x) => ({ ...x, [e.id]: !x[e.id] }))} onAction={(type) => onAction(type, e)} />
         ))}</div>}
     </section>
   );
@@ -185,14 +198,19 @@ export function EventPanel({ kind, projectId, firmSlug, renderExtra }: { kind: E
             {showCancelled && (cancelled.length === 0 ? <div style={{ padding: "14px 16px", border: `1px dashed ${C.line}`, borderRadius: 10, fontSize: 12, color: C.muted }}>No cancelled {ui.one}s.</div>
               : <div style={{ display: "grid", gap: 8 }}>{cancelled.map((e) => (
                 <EventCard key={e.id} kind={kind} event={e} firmSlug={firmSlug} showProject={!projectId} today={today} isAdmin={isAdmin} open={!!expanded[e.id]} renderExtra={renderExtra}
-                  onToggle={() => setExpanded((x) => ({ ...x, [e.id]: !x[e.id] }))} onAction={(type) => setDialog({ type, event: e })} />))}</div>)}
+                  onToggle={() => setExpanded((x) => ({ ...x, [e.id]: !x[e.id] }))} onAction={(type) => onAction(type, e)} />))}</div>)}
           </section>
           {rows.length === 0 && <div style={{ marginTop: 12, fontSize: 12, color: C.muted }}>No {ui.one}s match your filters.</div>}
         </>
       )}
 
+      {kind === "meeting" && (
+        <MeetingDrawer open={!!drawer} onClose={() => setDrawer(null)} projectId={projectId} projects={projectId ? undefined : schedulable.map((p) => ({ id: p.id, name: p.name }))}
+          meeting={drawer?.meeting ? (eventsQ.data ?? []).find((x) => x.id === drawer.meeting!.id) ?? drawer.meeting : undefined}
+          membersOf={membersOf} clientNameOf={clientNameOf} meId={user.id} today={today} />
+      )}
       {dialog?.type === "schedule" && (
-        <ScheduleDialog kind={kind} projects={projectId ? undefined : writableProjects.map((p) => ({ id: p.id, name: p.name }))} defaultProjectId={projectId} members={membersOf} today={today} onClose={() => setDialog(null)}
+        <ScheduleDialog kind={kind} projects={projectId ? undefined : schedulable.map((p) => ({ id: p.id, name: p.name }))} defaultProjectId={projectId} members={membersOf} today={today} onClose={() => setDialog(null)}
           onSubmit={async (v) => { await m.create.mutateAsync(v); toast(`${ui.One} scheduled`, "success"); }} />
       )}
       {dialog?.type === "edit" && <ScheduleDialog kind={kind} existing={dialog.event} members={membersOf} today={today} onClose={() => setDialog(null)} onSubmit={async (v) => { await m.update.mutateAsync({ id: dialog.event.id, data: v.data }); toast(`${ui.One} updated`, "success"); }} />}
@@ -269,10 +287,10 @@ function EventCard({ kind, event: e, firmSlug, showProject, today, isAdmin, open
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 2 }}>
               {e.canManage && e.status === "scheduled" && (
                 <>
-                  <button type="button" style={smallBtn()} onClick={() => onAction("edit")}><Pencil size={11} style={{ verticalAlign: "-1px" }} /> Edit</button>
+                  <button type="button" style={smallBtn()} onClick={() => onAction("edit")}><Pencil size={11} style={{ verticalAlign: "-1px" }} /> {kind === "meeting" ? "Open" : "Edit"}</button>
                   <button type="button" style={smallBtn()} onClick={() => onAction("reschedule")}>Reschedule</button>
                   <button type="button" style={smallBtn(false, future)} disabled={future} title={future ? `Can be marked held from ${e.date}` : undefined} onClick={() => onAction("held")}>Mark held</button>
-                  <button type="button" style={smallBtn(true)} onClick={() => onAction("cancel")}>Cancel</button>
+                  {(kind !== "meeting" || e.canCancel) && <button type="button" style={smallBtn(true)} onClick={() => onAction("cancel")}>Cancel</button>}
                 </>
               )}
               {e.canManage && e.status === "held" && <button type="button" style={smallBtn()} onClick={() => onAction("notes")}>Amend notes</button>}
