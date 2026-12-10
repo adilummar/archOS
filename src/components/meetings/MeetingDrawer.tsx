@@ -7,7 +7,8 @@
  * Quick schedule / Complete setup. Top fields: title, date, time (Reschedule for an existing one), meeting type (the firm's own
  * list, "+ Add type") and organiser. Complete setup adds the sections Details (duration, mode, location or link, agenda),
  * Team & invitees (members with leave / busy dots, client and consultants, warn-only clash check) and Meeting status
- * (mark held with attendance and outcome). Minutes, action items, time and follow-up come in later steps.
+ * (mark held with attendance and outcome). A saved meeting also has Action items (step 3, components/meetings/ActionItems.tsx;
+ * those save one by one, apart from Save changes). Minutes, time and follow-up come in later steps.
  *
  * Roles mirror the API: Admin, the project's Team Lead and the project's staff schedule and edit meetings; only the organiser,
  * the project's Team Lead or an Admin cancels one.
@@ -21,9 +22,10 @@ import { toast } from "@/lib/store/toast.store";
 import { C, CancelDialog, DeleteDialog, MODE_LABEL, RescheduleDialog, input, label, type Person } from "@/components/events/EventDialogs";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useEventClashes, useEventMutations, type ClashPerson, type EventRecord } from "@/hooks/useEvents";
+import { ActionItemsSection, useActionSummary } from "@/components/meetings/ActionItems";
 
 type Mode = "quick" | "complete";
-type SectionId = "details" | "team" | "status";
+type SectionId = "details" | "team" | "actions" | "status";
 type SectionState = "not_started" | "in_progress" | "completed";
 type TargetStatus = "scheduled" | "held" | "cancelled";
 type MeetingMode = "in_person" | "phone" | "google_meet" | "teams";
@@ -92,7 +94,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
 
   const [mode, setMode] = useState<Mode>(isNew ? "quick" : "complete");
   const [closed, setClosed] = useState<Set<SectionId>>(new Set());
-  const allIds: SectionId[] = ["details", "team", "status"];
+  const allIds: SectionId[] = isNew ? ["details", "team", "status"] : ["details", "team", "actions", "status"];
   const allClosed = allIds.every((id) => closed.has(id));
   const toggle = (id: SectionId) => setClosed((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
@@ -157,7 +159,9 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
 
   // ── Section states ──────────────────────────────────────────────────────────────────────────────────────────────────
   const place = ONLINE(meetingMode) ? link.trim() : location.trim();
+  const actionSummary = useActionSummary(projectId, meeting, today);
   const state: Record<SectionId, SectionState> = {
+    actions: !actionSummary || actionSummary.total === 0 ? "not_started" : actionSummary.open > 0 ? "in_progress" : "completed",
     details: place && agenda.trim() ? "completed" : place || agenda.trim() ? "in_progress" : "not_started",
     team: chosen.length > 0 || client || consultants.length > 0 ? "completed" : "not_started",
     status: (isNew ? "scheduled" : target) === "scheduled" ? "not_started" : "completed",
@@ -166,6 +170,8 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
   const stateLabel: Record<SectionId, string> = {
     details: { completed: "Completed", in_progress: "In progress", not_started: "Not started" }[state.details],
     team: invitedCount > 0 ? `${invitedCount} invited` : "Nobody invited",
+    actions: !actionSummary ? "" : actionSummary.total === 0 ? "None yet" : actionSummary.open === 0 ? "All done"
+      : `${actionSummary.open} open${actionSummary.overdue ? ` · ${actionSummary.overdue} overdue` : ""}`,
     status: { scheduled: "Scheduled", held: "Held", cancelled: "Cancelled" }[isNew ? "scheduled" : target],
   };
   const progressParts = [!!title.trim(), DATE_RE.test(date) && TIME_RE.test(time), !!typeId, state.details === "completed", state.team === "completed", state.status === "completed"];
@@ -290,6 +296,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
   };
 
   const sectionBody: Record<SectionId, React.ReactNode> = {
+    actions: meeting ? <ActionItemsSection meeting={meeting} members={members} today={today} canManage={meeting.canManage} /> : null,
     details: (
       <div style={{ display: "grid", gap: 12 }}>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr", gap: 10 }}>
@@ -385,6 +392,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
     details: { title: "Details", sub: "Duration, mode, location, agenda" },
     team: { title: "Team & invitees", sub: "Members, client and clash check" },
     status: { title: "Meeting status", sub: "Held, attendance and outcome" },
+    actions: { title: "Action items", sub: "Who does what by when; earlier items to review" },
   };
 
   const section = (id: SectionId) => {
@@ -480,7 +488,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
       {topFields}
       {twoCols ? (
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 12, alignItems: "start" }}>
-          <div style={{ display: "grid", gap: 12 }}>{section("details")}</div>
+          <div style={{ display: "grid", gap: 12 }}>{section("details")}{!isNew && section("actions")}</div>
           <div style={{ display: "grid", gap: 12 }}>{section("team")}{section("status")}</div>
         </div>
       ) : (

@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
-import { invalidateEventData } from "@/lib/query-invalidation";
+import { invalidateEventData, invalidateTaskData } from "@/lib/query-invalidation";
 
 /**
  * Meetings and site visits (two separate records with the same lifecycle), over the /api/v1 endpoints.
@@ -189,5 +189,43 @@ export function useSiteIssueMutations() {
     resolve: useMutation({ mutationFn: (v: { id: string; note?: string | null }) => api.post<SiteIssueRecord>(`/api/v1/site-issues/${v.id}/resolve`, { note: v.note ?? null }), ...opts }),
     reopen: useMutation({ mutationFn: (id: string) => api.post<SiteIssueRecord>(`/api/v1/site-issues/${id}/reopen`, {}), ...opts }),
     check: useMutation({ mutationFn: (v: { id: string; siteVisitId: string; checked: boolean }) => api.post<SiteIssueRecord>(`/api/v1/site-issues/${v.id}/checks`, { siteVisitId: v.siteVisitId, checked: v.checked }), ...opts }),
+  };
+}
+
+// ─── Meeting action items (meetings step 3) ─────────────────────────────────────────────────────────────────────────
+export interface ActionItemRecord {
+  id: string; projectId: string; title: string;
+  meetingId: string | null; meetingTitle: string | null; meetingCode: string | null; meetingDate: string | null; meetingStartsAt: string | null;
+  ownerKind: "staff" | "client" | "consultant"; ownerId: string | null; ownerName: string | null; ownerLabel: string;
+  dueDate: string | null; status: "open" | "done"; doneAt: string | null; doneById: string | null; doneByName: string | null;
+  taskId: string | null; taskTitle: string | null; taskStatus: string | null;
+  siteIssueId: string | null; siteIssueTitle: string | null; siteIssueStatus: string | null;
+  createdById: string; createdByName: string | null; createdAt: string;
+  reviews: Array<{ meetingId: string; reviewedById: string; reviewedByName: string | null; reviewedAt: string }>;
+  canDelete: boolean;
+}
+export function useActionItems(firmId: string, projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["meeting-action-items", firmId, projectId] as const,
+    queryFn: () => api.get<ActionItemRecord[]>(`/api/v1/projects/${projectId}/meeting-action-items`),
+    enabled: enabled && !!firmId && !!projectId,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+}
+export function useActionItemMutations() {
+  const qc = useQueryClient();
+  const refresh = () => invalidateEventData(qc);
+  const opts = { onSuccess: refresh, onError: refresh };
+  return {
+    add: useMutation({ mutationFn: (v: { projectId: string; data: Record<string, unknown> }) => api.post<ActionItemRecord>(`/api/v1/projects/${v.projectId}/meeting-action-items`, v.data), ...opts }),
+    update: useMutation({ mutationFn: (v: { id: string; data: Record<string, unknown> }) => api.patch<ActionItemRecord>(`/api/v1/meeting-action-items/${v.id}`, v.data), ...opts }),
+    remove: useMutation({ mutationFn: (id: string) => api.delete<{ id: string; deleted: boolean }>(`/api/v1/meeting-action-items/${id}`), ...opts }),
+    review: useMutation({ mutationFn: (v: { id: string; meetingId: string; reviewed: boolean }) => api.post<ActionItemRecord>(`/api/v1/meeting-action-items/${v.id}/review`, { meetingId: v.meetingId, reviewed: v.reviewed }), ...opts }),
+    // Converting creates a task or a site issue, so the task screens refresh too.
+    convert: useMutation({
+      mutationFn: (v: { id: string; data: { to: "task" | "issue"; stageId?: string; priority?: string } }) => api.post<ActionItemRecord>(`/api/v1/meeting-action-items/${v.id}/convert`, v.data),
+      onSuccess: () => { refresh(); invalidateTaskData(qc); }, onError: refresh,
+    }),
   };
 }

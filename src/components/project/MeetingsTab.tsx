@@ -5,8 +5,8 @@
  *
  * Tiles (this week, this month, held, open site issues, time in meetings), the next meeting (Open / Join), the meetings list
  * (Upcoming / This week / This month / Held, plus Cancelled when there are any), and on the right the project's open site
- * issues and the time spent in meetings by type and by person. Every meeting opens in the MeetingDrawer.
- * Open action items arrive with step 3.
+ * issues, the open action items (step 3) and the time spent in meetings by type and by person. Every meeting opens in the
+ * MeetingDrawer; an action item opens the meeting it was agreed in.
  *
  * Feature off or the Accounts role: the existing EventPanel, which already handles those states.
  */
@@ -15,7 +15,8 @@ import { format, parseISO } from "date-fns";
 import { CalendarDays, Plus, Video } from "lucide-react";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useProjects } from "@/hooks/useProjects";
-import { useEvents, useSiteIssues, type EventRecord } from "@/hooks/useEvents";
+import { useActionItems, useEvents, useSiteIssues, type ActionItemRecord, type EventRecord } from "@/hooks/useEvents";
+import { isItemOverdue } from "@/components/meetings/ActionItems";
 import { EventPanel } from "@/components/events/EventPanel";
 import { C, MODE_LABEL, type Person } from "@/components/events/EventDialogs";
 import { MeetingDrawer } from "@/components/meetings/MeetingDrawer";
@@ -61,6 +62,7 @@ function MeetingsOverview({ projectId, onShowSiteVisits }: { projectId: string; 
   const meetingsQ = useEvents("meeting", firmId, projectId);
   const issuesQ = useSiteIssues(firmId, projectId, issuesOn);
   const projectsQ = useProjects(firmId);
+  const actionsQ = useActionItems(firmId, projectId);
 
   const [filter, setFilter] = useState<Filter>("upcoming");
   const [drawer, setDrawer] = useState<{ id?: string } | null>(null);
@@ -99,6 +101,10 @@ function MeetingsOverview({ projectId, onShowSiteVisits }: { projectId: string; 
   const resolvedCount = issues.filter((i) => i.status === "resolved").length;
   const overdueIssues = openIssues.filter((i) => isOverdue(i, today)).length;
 
+  // Open action items: overdue first, then by due date (undated last), then oldest first.
+  const openActions: ActionItemRecord[] = useMemo(() => (actionsQ.data ?? []).filter((i) => i.status === "open").sort((a, b) =>
+    Number(isItemOverdue(b, today)) - Number(isItemOverdue(a, today)) || (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.createdAt.localeCompare(b.createdAt)), [actionsQ.data, today]);
+  const overdueActions = openActions.filter((i) => isItemOverdue(i, today)).length;
   const drawerMeeting = drawer?.id ? meetings.find((m) => m.id === drawer.id) : undefined;
   const membersOf = () => members;
   const clientNameOf = () => project?.clientName || null;
@@ -243,6 +249,38 @@ function MeetingsOverview({ projectId, onShowSiteVisits }: { projectId: string; 
               </div>
             </div>
           )}
+
+          <div style={card} data-testid="meeting-actions">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+              <div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>Open action items</div>
+              {openActions.length > 0 && <span style={{ fontSize: 12, color: overdueActions ? C.red : C.muted }} data-testid="actions-count">{openActions.length} open{overdueActions ? ` · ${overdueActions} overdue` : ""}</span>}
+            </div>
+            <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Agreed in meetings</div>
+            {actionsQ.isError ? <div role="alert" style={{ fontSize: 12, color: C.red, marginTop: 10 }}>Could not load action items. <button type="button" style={{ background: "none", border: 0, color: C.green, cursor: "pointer" }} onClick={() => actionsQ.refetch()}>Retry</button></div>
+              : actionsQ.isLoading ? <div style={{ fontSize: 12, color: C.muted, marginTop: 10 }}>Loading…</div>
+              : openActions.length === 0 ? <div style={{ fontSize: 12, color: C.muted, marginTop: 10 }}>{(actionsQ.data ?? []).length ? "All action items are done." : "None yet. Add them inside a meeting."}</div>
+              : (
+                <div style={{ marginTop: 8 }}>
+                  {openActions.slice(0, 6).map((i) => {
+                    const from = i.meetingId ? meetings.find((x) => x.id === i.meetingId) : undefined;
+                    const od = isItemOverdue(i, today);
+                    return (
+                      <button key={i.id} type="button" onClick={() => from && setDrawer({ id: from.id })} disabled={!from} data-testid="meeting-action"
+                        style={{ display: "flex", gap: 10, width: "100%", textAlign: "left", padding: "8px 0", border: 0, borderTop: `1px solid ${C.line}`, background: "transparent", cursor: from ? "pointer" : "default", color: C.text }}>
+                        <span aria-hidden style={{ width: 7, height: 7, borderRadius: "50%", background: od ? C.red : C.amber, marginTop: 6, flexShrink: 0 }} />
+                        <span style={{ minWidth: 0 }}>
+                          <span style={{ display: "block", fontSize: 13, overflowWrap: "anywhere" }}>{i.title}</span>
+                          <span style={{ display: "block", fontSize: 11, color: od ? C.red : C.muted, marginTop: 2 }}>
+                            {[i.ownerLabel, i.dueDate ? `${od ? "overdue since" : "due"} ${fmt(i.dueDate, "d MMM")}` : null, i.meetingCode ?? i.meetingTitle].filter(Boolean).join(" · ")}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {openActions.length > 6 && <div style={{ fontSize: 12, color: C.muted, borderTop: `1px solid ${C.line}`, paddingTop: 8 }}>{openActions.length - 6} more: open a meeting to see them all.</div>}
+                </div>
+              )}
+          </div>
 
           <div style={card} data-testid="meeting-time">
             <div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>Time spent in meetings</div>
