@@ -68,7 +68,7 @@ function Row({ item, firmId, onOpen }: { item: ReviewQueueItem; firmId: string; 
           {item.submittedAt ? `Submitted ${format(new Date(item.submittedAt), "dd MMM, p")}` : "Submission time unknown"}
           <div style={{ color: "#FFC38A" }}>Waiting {formatWaiting(item.waitingSeconds)}</div>
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div className="m-wrap" style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <button type="button" onClick={() => onOpen(item.id)} className="staff-pill" style={{ cursor: "pointer", gap: 4 }}>
             <Eye size={12} strokeWidth={1.5} /> Open
           </button>

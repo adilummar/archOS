@@ -531,7 +531,7 @@ export default function RFIPage() {
         </div>
 
         {/* ── Filter Tabs ── */}
-        <div
+        <div className="m-scroll"
           style={{
             display: "flex",
             alignItems: "flex-end",

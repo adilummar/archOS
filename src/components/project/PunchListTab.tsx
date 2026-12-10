@@ -281,7 +281,7 @@ function AddItemForm({
             onBlur={(e) => (e.currentTarget.style.borderColor = "var(--color-border)")}
           />
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           <div>
             <label style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", display: "block", marginBottom: 4 }}>
               Location / Area *

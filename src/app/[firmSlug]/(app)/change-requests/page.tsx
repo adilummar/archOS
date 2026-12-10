@@ -537,7 +537,7 @@ export default function ChangeRequestsPage() {
               overflowX: "auto",
             }}
           >
-            <table
+            <table className="m-cards"
               style={{
                 width: "100%",
                 borderCollapse: "collapse",
@@ -601,7 +601,7 @@ export default function ChangeRequestsPage() {
                       </td>
 
                       {/* Title + description */}
-                      <td style={{ padding: "14px 16px", maxWidth: 260 }}>
+                      <td data-label="Request" style={{ padding: "14px 16px", maxWidth: 260 }}>
                         <p
                           style={{
                             margin: 0,
@@ -646,7 +646,7 @@ export default function ChangeRequestsPage() {
                       </td>
 
                       {/* Requester */}
-                      <td style={{ padding: "14px 16px" }}>
+                      <td data-label="Requester" style={{ padding: "14px 16px" }}>
                         <div
                           style={{
                             display: "flex",
@@ -668,7 +668,7 @@ export default function ChangeRequestsPage() {
                       </td>
 
                       {/* Project */}
-                      <td style={{ padding: "14px 16px" }}>
+                      <td data-label="Project" style={{ padding: "14px 16px" }}>
                         {project ? (
                           <button
                             onClick={(e) => {
@@ -719,17 +719,17 @@ export default function ChangeRequestsPage() {
                       </td>
 
                       {/* Due date */}
-                      <td style={{ padding: "14px 16px" }}>
+                      <td data-label="Due Date" style={{ padding: "14px 16px" }}>
                         <DueDateBadge dateStr={req.responseDueDate} />
                       </td>
 
                       {/* Status */}
-                      <td style={{ padding: "14px 16px" }}>
+                      <td data-label="Status" style={{ padding: "14px 16px" }}>
                         <StatusBadge status={req.status} size="sm" />
                       </td>
 
                       {/* Reviewed by */}
-                      <td style={{ padding: "14px 16px" }}>
+                      <td data-label="Reviewed By" style={{ padding: "14px 16px" }}>
                         {reviewedBy ? (
                           <div
                             style={{
@@ -766,7 +766,7 @@ export default function ChangeRequestsPage() {
                       </td>
 
                       {/* Raised date */}
-                      <td style={{ padding: "14px 16px" }}>
+                      <td data-label="Raised" style={{ padding: "14px 16px" }}>
                         <span
                           style={{
                             fontSize: "var(--text-xs)",
@@ -780,7 +780,7 @@ export default function ChangeRequestsPage() {
 
                       {/* Actions */}
                       {canAction && (
-                        <td
+                        <td data-label="Actions"
                           style={{
                             padding: "14px 16px",
                             textAlign: "right",

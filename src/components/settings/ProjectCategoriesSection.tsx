@@ -269,7 +269,7 @@ export function ProjectCategoriesSection() {
           </div>
         ) : (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+            <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
               <thead>
                 <tr
                   style={{
@@ -316,7 +316,7 @@ export function ProjectCategoriesSection() {
                         </div>
                       </td>
 
-                      <td style={{ padding: "14px 20px" }}>
+                      <td data-label="Status" style={{ padding: "14px 20px" }}>
                         {cat.isActive ? (
                           <span
                             style={{
@@ -356,7 +356,7 @@ export function ProjectCategoriesSection() {
                         )}
                       </td>
 
-                      <td style={{ padding: "14px 20px" }}>
+                      <td data-label="In-Use Projects" style={{ padding: "14px 20px" }}>
                         <span
                           style={{
                             fontSize: 12,
@@ -372,7 +372,7 @@ export function ProjectCategoriesSection() {
                         </span>
                       </td>
 
-                      <td style={{ padding: "14px 20px", textAlign: "right" }}>
+                      <td data-label="Actions" style={{ padding: "14px 20px", textAlign: "right" }}>
                         <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                           {/* Toggle Active Button */}
                           <button
@@ -454,7 +454,7 @@ export function ProjectCategoriesSection() {
 
       {/* ─── ADD CATEGORY MODAL ─── */}
       {isAddOpen && (
-        <div
+        <div className="m-dialog"
           style={{
             position: "fixed",
             inset: 0,
@@ -613,7 +613,7 @@ export function ProjectCategoriesSection() {
 
       {/* ─── EDIT / RENAME CATEGORY MODAL ─── */}
       {editingCategory && (
-        <div
+        <div className="m-dialog"
           style={{
             position: "fixed",
             inset: 0,
@@ -770,7 +770,7 @@ export function ProjectCategoriesSection() {
 
       {/* ─── DELETE / REASSIGNMENT MODAL ─── */}
       {deletingCategory && (
-        <div
+        <div className="m-dialog"
           style={{
             position: "fixed",
             inset: 0,

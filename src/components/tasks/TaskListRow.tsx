@@ -103,7 +103,7 @@ function TaskListRowImpl({ task, project, firmTimezone, todayLocalStr, onOpen, o
   return (
     <div
       onClick={() => onOpen(task.id)}
-      className="staff-grid hover:bg-white/[0.03]"
+      className="staff-grid hover:bg-white/[0.03] m-task"
       style={{
         gridTemplateColumns: TASK_ROW_GRID,
         padding: "12px 20px",

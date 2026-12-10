@@ -293,7 +293,7 @@ export default function StaffTasksView({
                 <div style={{ overflowX: "auto" }}>
                   {/* Header Columns */}
                   <div
-                    className="staff-grid"
+                    className="staff-grid m-hide"
                     style={{
                       gridTemplateColumns: "1fr 160px 100px 100px 130px 150px",
                       padding: "8px 20px",
@@ -366,7 +366,7 @@ export default function StaffTasksView({
                       <div
                         key={task.id}
                         onClick={() => onTaskClick(task.id)}
-                        className="staff-grid hover:bg-white/[0.03]"
+                        className="staff-grid hover:bg-white/[0.03] m-task"
                         style={{
                           gridTemplateColumns: "1fr 160px 100px 100px 130px 150px",
                           padding: "12px 20px",

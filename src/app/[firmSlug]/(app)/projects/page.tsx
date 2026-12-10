@@ -352,12 +352,12 @@ export default function ProjectsPage() {
     return (
       <div style={{ position: "relative", minHeight: "100%", background: "#080808", color: "#FFFFFF", fontFamily: "var(--font-sans)", overflow: "hidden" }}>
         <div aria-hidden="true" className="obsidian-glow" />
-        <div style={{ position: "relative", zIndex: 1, padding: "24px 32px 48px 32px", maxWidth: 1400, margin: "0 auto", display: "flex", flexDirection: "column", gap: "24px" }}>
+        <div className="m-pad" style={{ position: "relative", zIndex: 1, padding: "24px 32px 48px 32px", maxWidth: 1400, margin: "0 auto", display: "flex", flexDirection: "column", gap: "24px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <div style={{ width: "180px", height: "36px", background: "rgba(255,255,255,0.04)", borderRadius: "8px" }} />
             <div style={{ width: "130px", height: "44px", background: "rgba(255,255,255,0.04)", borderRadius: "99px" }} />
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "20px" }}>
+          <div className="m-auto1" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "20px" }}>
             {[1, 2, 3, 4, 5, 6].map((i) => (
               <div key={i} className="t" style={{ height: "230px", borderRadius: "10px" }} />
             ))}
@@ -428,7 +428,7 @@ export default function ProjectsPage() {
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "16px", alignItems: "center" }}>
           {/* Status Tabs */}
           {/* min-width: max-content keeps every tab visible; the controls wrap onto their own line instead of squeezing the tabs. */}
-          <div style={{ display: "flex", gap: "8px", borderBottom: "1px solid #2B2B2B", flex: 1, minWidth: "max-content" }}>
+          <div className="m-scroll" style={{ display: "flex", gap: "8px", borderBottom: "1px solid #2B2B2B", flex: 1, minWidth: "max-content" }}>
             {(["all", "active", "on_hold", "completed", "cancelled"] as const).map((status) => {
               const isSelected = statusFilter === status;
               const isCancelledTab = status === "cancelled";
@@ -498,7 +498,7 @@ export default function ProjectsPage() {
           </div>
 
           {/* Controls: Search, Sort, View Toggle */}
-          <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", marginLeft: "auto" }}>
+          <div className="m-filters" style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", marginLeft: "auto" }}>
             <div style={{ position: "relative" }}>
               <Search size={15} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "#8A8580" }} />
               <input
@@ -750,7 +750,7 @@ export default function ProjectsPage() {
             </div>
           </div>
         ) : view === "grid" ? (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "20px" }}>
+          <div className="m-auto1" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "20px" }}>
             {visibleProjects.map((p) => {
               const { pct: progressPct, total: totalTasks, done: closedTasks } = statsOf(p);
               const progress = progressPct ?? 0;
@@ -899,7 +899,7 @@ export default function ProjectsPage() {
           </div>
         ) : (
           <div style={{ background: "#141414", borderRadius: 10, border: "1px solid rgba(255, 255, 255, 0.06)", overflow: "hidden", overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+            <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
               <thead>
                 <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.06)", background: "rgba(0, 0, 0, 0.22)" }}>
                   <th style={{ padding: "12px 16px", fontSize: 12, fontWeight: 500, color: "#8A8580" }}>Project Name</th>
@@ -936,8 +936,8 @@ export default function ProjectsPage() {
                       className="hover:bg-white/[0.03]"
                     >
                       <td style={{ padding: "14px 16px", fontSize: 13, fontWeight: 500, color: "#FFFFFF" }}>{p.name}</td>
-                      <td style={{ padding: "14px 16px", fontSize: 13, color: "#CFCAC4" }}>{p.clientName}</td>
-                      <td style={{ padding: "14px 16px", fontSize: 12 }}>
+                      <td data-label="Client" style={{ padding: "14px 16px", fontSize: 13, color: "#CFCAC4" }}>{p.clientName}</td>
+                      <td data-label="Category" style={{ padding: "14px 16px", fontSize: 12 }}>
                         {p.category?.name ? (
                           <span
                             style={{
@@ -957,14 +957,14 @@ export default function ProjectsPage() {
                           <span style={{ color: "#666" }}>—</span>
                         )}
                       </td>
-                      <td style={{ padding: "14px 16px" }}><StatusBadge status={p.status} size="sm" /></td>
-                      <td style={{ padding: "14px 16px", fontSize: 13, color: "#CFCAC4" }}>
+                      <td data-label="Status" style={{ padding: "14px 16px" }}><StatusBadge status={p.status} size="sm" /></td>
+                      <td data-label="Stage" style={{ padding: "14px 16px", fontSize: 13, color: "#CFCAC4" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                           <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#6FDC95", display: "inline-block" }} />
                           {stage?.name || "—"}
                         </div>
                       </td>
-                      <td style={{ padding: "14px 16px" }}>
+                      <td data-label="Progress" style={{ padding: "14px 16px" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                           <div style={{ width: "54px", height: "5px", background: "rgba(0, 0, 0, 0.35)", borderRadius: 99, overflow: "hidden" }}>
                             <div style={{ height: "100%", background: "#6FDC95", width: `${progress}%` }} />
@@ -972,7 +972,7 @@ export default function ProjectsPage() {
                           <span style={{ fontSize: 11, color: "#8A8580", fontFamily: "var(--font-mono)" }}>{progressPct === null ? "—" : `${progress}%`}</span>
                         </div>
                       </td>
-                      <td style={{ padding: "14px 16px" }}>
+                      <td data-label="Team" style={{ padding: "14px 16px" }}>
                         <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                           {assignedStaff.length > 0 ? (
                             <AvatarGroup items={assignedStaff} max={4} />
@@ -986,16 +986,16 @@ export default function ProjectsPage() {
                           </span>
                         </div>
                       </td>
-                      <td style={{ padding: "14px 16px", fontSize: 12, color: isPast ? "#FF9A8F" : isWarning ? "#FFC38A" : "#8A8580", fontWeight: isPast || isWarning ? 500 : 400 }}>
+                      <td data-label="Deadline" style={{ padding: "14px 16px", fontSize: 12, color: isPast ? "#FF9A8F" : isWarning ? "#FFC38A" : "#8A8580", fontWeight: isPast || isWarning ? 500 : 400 }}>
                         {(p.expectedEndDate ? format(parseISO(p.expectedEndDate), "d MMM yyyy") : "")}
                       </td>
                       {canSeeFinance && (
-                        <td style={{ padding: "14px 16px", fontSize: 13, fontWeight: 500, color: "#FFFFFF", textAlign: "right", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
+                        <td data-label="Value" style={{ padding: "14px 16px", fontSize: 13, fontWeight: 500, color: "#FFFFFF", textAlign: "right", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
                           {formatLakhs(p.feeAgreed)}
                         </td>
                       )}
                       {isAdmin && (
-                        <td style={{ padding: "14px 16px", textAlign: "center" }}>
+                        <td data-label="Actions" style={{ padding: "14px 16px", textAlign: "center" }}>
                           <div style={{ display: "flex", gap: 6, justifyContent: "center" }}>
                             <button
                               type="button"

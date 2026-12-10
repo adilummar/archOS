@@ -272,9 +272,10 @@ export function WorkingDaysHolidaysSection() {
           padding: "24px",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
+        <div className="m-wrap" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <div
+              className="m-noshrink"
               style={{
                 width: 40,
                 height: 40,
@@ -449,9 +450,10 @@ export function WorkingDaysHolidaysSection() {
           padding: "24px",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
+        <div className="m-wrap" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <div
+              className="m-noshrink"
               style={{
                 width: 40,
                 height: 40,
@@ -563,7 +565,7 @@ export function WorkingDaysHolidaysSection() {
           </div>
         ) : (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+            <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
               <thead>
                 <tr style={{ borderBottom: "1px solid var(--color-border)", textAlign: "left" }}>
                   <th style={{ padding: "10px 12px", color: "var(--color-text-muted)", fontWeight: 500 }}>Date</th>
@@ -585,10 +587,10 @@ export function WorkingDaysHolidaysSection() {
                     <td style={{ padding: "12px", color: "var(--color-text-primary)", fontWeight: 500 }}>
                       {h.date}
                     </td>
-                    <td style={{ padding: "12px", color: "var(--color-text-primary)", fontWeight: 600 }}>
+                    <td data-label="Holiday Name" style={{ padding: "12px", color: "var(--color-text-primary)", fontWeight: 600 }}>
                       {h.name}
                     </td>
-                    <td style={{ padding: "12px" }}>
+                    <td data-label="Type" style={{ padding: "12px" }}>
                       {h.isRecurring ? (
                         <span
                           style={{
@@ -617,10 +619,10 @@ export function WorkingDaysHolidaysSection() {
                         </span>
                       )}
                     </td>
-                    <td style={{ padding: "12px", color: "var(--color-text-muted)", fontSize: "12px" }}>
+                    <td data-label="Description" style={{ padding: "12px", color: "var(--color-text-muted)", fontSize: "12px" }}>
                       {h.description || "—"}
                     </td>
-                    <td style={{ padding: "12px", textAlign: "right" }}>
+                    <td data-label="Actions" style={{ padding: "12px", textAlign: "right" }}>
                       <div style={{ display: "inline-flex", gap: 6 }}>
                         <button
                           type="button"
@@ -807,7 +809,7 @@ export function WorkingDaysHolidaysSection() {
                   </div>
                 ) : null}
 
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
+                <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
                   <thead>
                     <tr style={{ borderBottom: "1px solid var(--color-border)", textAlign: "left" }}>
                       <th style={{ padding: "8px 10px", color: "var(--color-text-muted)" }}>Task</th>
@@ -824,20 +826,20 @@ export function WorkingDaysHolidaysSection() {
                         <td style={{ padding: "10px", color: "var(--color-text-primary)", fontWeight: 500 }}>
                           {item.title}
                         </td>
-                        <td style={{ padding: "10px", color: "var(--color-text-muted)" }}>
+                        <td data-label="Project / Milestone" style={{ padding: "10px", color: "var(--color-text-muted)" }}>
                           {item.projectName}
                           {item.stageName ? ` • ${item.stageName}` : ""}
                         </td>
-                        <td style={{ padding: "10px", color: "#EF4444", textDecoration: "line-through" }}>
+                        <td data-label="Current Due Date" style={{ padding: "10px", color: "#EF4444", textDecoration: "line-through" }}>
                           {item.oldDueDate}
                         </td>
-                        <td style={{ padding: "10px", color: "var(--color-text-muted)" }}>
+                        <td data-label="Reason" style={{ padding: "10px", color: "var(--color-text-muted)" }}>
                           {item.nonWorkingReason}
                         </td>
-                        <td style={{ padding: "10px", color: "var(--color-accent)", fontWeight: 600 }}>
+                        <td data-label="Proposed Working Day" style={{ padding: "10px", color: "var(--color-accent)", fontWeight: 600 }}>
                           {item.newDueDate}
                         </td>
-                        <td style={{ padding: "10px" }}>
+                        <td data-label="Status" style={{ padding: "10px" }}>
                           {item.isAtRisk ? (
                             <span
                               style={{
@@ -878,7 +880,7 @@ export function WorkingDaysHolidaysSection() {
 
       {/* ── Modal: Add / Edit Holiday ── */}
       {holidayModalOpen && (
-        <div
+        <div className="m-dialog"
           style={{
             position: "fixed",
             inset: 0,

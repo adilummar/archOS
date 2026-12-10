@@ -185,7 +185,7 @@ function MeetingsOverview({ projectId, onShowSiteVisits }: { projectId: string; 
 
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.75fr) minmax(260px, 1fr)", gap: 16, alignItems: "start" }} className="mt-grid">
         {/* Left column */}
-        <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
+        <div className="m-stack" style={{ display: "grid", gap: 16, minWidth: 0 }}>
           <div style={{ ...card, borderColor: next ? "rgba(111,220,149,0.35)" : C.line, background: next ? "linear-gradient(180deg, rgba(111,220,149,0.07), rgba(20,20,20,1) 70%)" : C.bg }} data-testid="next-meeting">
             {next ? (
               <>
@@ -225,12 +225,12 @@ function MeetingsOverview({ projectId, onShowSiteVisits }: { projectId: string; 
               </div>
             </div>
             {list.length === 0 ? <div style={{ fontSize: 12, color: C.muted, padding: "10px 2px" }}>{emptyText[filter]}</div>
-              : <div style={{ display: "grid" }}>{list.map(row)}</div>}
+              : <div className="m-stack" style={{ display: "grid" }}>{list.map(row)}</div>}
           </div>
         </div>
 
         {/* Right column */}
-        <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
+        <div className="m-stack" style={{ display: "grid", gap: 16, minWidth: 0 }}>
           {issuesOn && (
             <div style={card} data-testid="meeting-site-issues">
               <div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>Open site issues</div>

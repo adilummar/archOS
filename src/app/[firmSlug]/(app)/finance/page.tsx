@@ -167,7 +167,7 @@ function FinanceSkeleton() {
           <div key={i} style={{ height: 34, width: 120, background: "var(--color-bg-card)", borderRadius: 99 }} />
         ))}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
         <StatSkeleton />
         <StatSkeleton />
         <StatSkeleton />
@@ -534,7 +534,7 @@ function ExpensesTab() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       {/* Stats */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
         <StatCard label="This Month" value={rupees(totalThisMonth)} icon={<TrendingUp size={16} strokeWidth={1.5} />} />
         <StatCard label="Pending" value={rupees(totalPending)} icon={<Clock size={16} strokeWidth={1.5} />} warning={totalPending > 0} />
         <StatCard label="Paid" value={rupees(totalPaid)} icon={<CheckCircle size={16} strokeWidth={1.5} />} accent={totalPaid > 0} />
@@ -583,7 +583,7 @@ function ExpensesTab() {
           <p style={{ margin: 0, fontWeight: 600, fontSize: "var(--text-sm)", color: "var(--color-text-primary)" }}>
             New Expense
           </p>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             {/* Category */}
             <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
               <label style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", fontWeight: 500 }}>
@@ -924,7 +924,7 @@ function InvoicesTab() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       {/* Stats */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
         <StatCard label="Total Invoiced" value={rupees(totalInvoiced)} icon={<FileText size={16} strokeWidth={1.5} />} />
         <StatCard label="Total Paid" value={rupees(totalPaid)} icon={<CheckCircle size={16} strokeWidth={1.5} />} accent={totalPaid > 0} />
         <StatCard label="Outstanding" value={rupees(totalOutstanding)} icon={<AlertTriangle size={16} strokeWidth={1.5} />} warning={totalOutstanding > 0} />
@@ -1077,7 +1077,7 @@ function InvoicesTab() {
                           <p style={{ margin: 0, fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-primary)" }}>
                             Record Payment — {inv.invoiceNumber}
                           </p>
-                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 2fr", gap: 10 }}>
+                          <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 2fr", gap: 10 }}>
                             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                               <label style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", fontWeight: 500 }}>Amount (₹) *</label>
                               <input
@@ -1199,7 +1199,7 @@ function SalaryTab() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       {/* Stats */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
         <StatCard label="Total Payroll" value={rupees(totalAll)} icon={<Banknote size={16} strokeWidth={1.5} />} />
         <StatCard label="Pending" value={rupees(totalPending)} icon={<Clock size={16} strokeWidth={1.5} />} warning={totalPending > 0} />
         <StatCard label="Paid" value={rupees(totalPaid)} icon={<CheckCircle size={16} strokeWidth={1.5} />} accent={totalPaid > 0} />

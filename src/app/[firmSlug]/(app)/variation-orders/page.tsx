@@ -142,7 +142,7 @@ function RejectNoteModal({
   const [note, setNote] = useState("");
 
   return (
-    <div
+    <div className="m-dialog"
       style={{
         position: "fixed",
         inset: 0,
@@ -154,7 +154,7 @@ function RejectNoteModal({
       }}
       onClick={onCancel}
     >
-      <div
+      <div className="m-full"
         onClick={(e) => e.stopPropagation()}
         style={{
           background: "var(--color-bg-card)",

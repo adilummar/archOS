@@ -7,6 +7,7 @@
  * Click row/card → TaskDrawer.
  */
 
+import { useActiveTabInView } from "@/hooks/useActiveTabInView";
 import { useState, useMemo, useCallback, useDeferredValue } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -144,6 +145,7 @@ export default function TasksPage() {
     (requestedSection === "workload" && !canSeeWorkload) || (requestedSection === "approvals" && !canSeeApprovals)
       ? "tasks"
       : requestedSection;
+  const tabStripRef = useActiveTabInView<HTMLDivElement>(section);
   // URL edits only ever happen in response to a click (never from an effect), so there is no replace → re-render loop.
   const replaceParams = (edit: (p: URLSearchParams) => void) => {
     const nextParams = new URLSearchParams(searchParams?.toString() || "");
@@ -505,7 +507,7 @@ export default function TasksPage() {
       {/* Ambient Green Background Glow */}
       <div aria-hidden="true" className="obsidian-glow" />
 
-      <div
+      <div className="m-pad"
         style={{
           position: "relative",
           zIndex: 1,
@@ -584,7 +586,7 @@ export default function TasksPage() {
 
         {/* Section tabs: Team Workload · Tasks · Approvals (staff only have their own task list) */}
         {(canSeeWorkload || canSeeApprovals) && (
-          <div role="tablist" aria-label="Tasks sections" style={{ display: "flex", gap: 4, flexWrap: "wrap", borderBottom: "1px solid #232323" }}>
+          <div ref={tabStripRef} className="m-scroll" role="tablist" aria-label="Tasks sections" style={{ display: "flex", gap: 4, flexWrap: "wrap", borderBottom: "1px solid #232323" }}>
             {([
               { id: "workload" as const, label: "Team Workload", Icon: Users, show: canSeeWorkload, badge: 0 },
               { id: "tasks" as const, label: "Tasks", Icon: CheckSquare, show: true, badge: counts.all },
@@ -822,7 +824,7 @@ export default function TasksPage() {
           </div>
 
           {/* 2. Secondary Filter Toolbar */}
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+          <div className="m-filters" style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
             {/* Search */}
             <div style={{ position: "relative" }}>
               <Search
@@ -958,7 +960,7 @@ export default function TasksPage() {
               <div style={{ overflowX: "auto" }}>
                 {/* Table Header */}
                 <div
-                  className="staff-grid"
+                  className="staff-grid m-hide"
                   style={{
                     gridTemplateColumns: "1fr 180px 140px 100px 130px 150px 36px",
                     padding: "10px 20px",

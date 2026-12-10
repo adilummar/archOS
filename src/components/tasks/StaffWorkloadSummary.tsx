@@ -36,8 +36,8 @@ export function StaffWorkloadSummary({ rows, onSelect }: Props) {
         <span style={{ fontSize: 11, color: "#8C877D" }}>Select a person to filter</span>
       </div>
       <div style={{ overflowX: "auto", maxHeight: 280, overflowY: "auto" }}>
-        <div style={{ minWidth: 640 }}>
-          <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 8, padding: "0 8px 6px" }}>
+        <div className="m-min0" style={{ minWidth: 640 }}>
+          <div className="m-hide" style={{ display: "grid", gridTemplateColumns: COLS, gap: 8, padding: "0 8px 6px" }}>
             <div style={{ fontSize: 11, color: "#8C877D" }}>Team</div>
             <div style={{ fontSize: 11, color: "#8C877D" }}>Working now</div>
             <div style={head}>Total</div>
@@ -51,7 +51,7 @@ export function StaffWorkloadSummary({ rows, onSelect }: Props) {
               type="button"
               onClick={() => onSelect(r.id)}
               aria-label={`Filter tasks by ${r.name}`}
-              className="hover:bg-white/[0.03]"
+              className="hover:bg-white/[0.03] m-work"
               style={{
                 display: "grid",
                 gridTemplateColumns: COLS,
@@ -72,7 +72,7 @@ export function StaffWorkloadSummary({ rows, onSelect }: Props) {
                 <Avatar name={r.name} color={r.avatarColor} initials={r.avatarInitials} size="sm" />
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name}</span>
               </span>
-              <span style={{ minWidth: 0, fontSize: 12 }} title={r.workingOn ? `${r.workingOn.taskTitle} · ${r.workingOn.projectName}` : "No task timer running"}>
+              <span data-empty={r.workingOn ? undefined : ""} style={{ minWidth: 0, fontSize: 12 }} title={r.workingOn ? `${r.workingOn.taskTitle} · ${r.workingOn.projectName}` : "No task timer running"}>
                 {r.workingOn ? (
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 6, maxWidth: "100%", padding: "2px 8px", borderRadius: 99, background: "rgba(111, 220, 149, 0.12)", color: "#9FE8B5" }}>
                     <span aria-hidden style={{ width: 6, height: 6, borderRadius: "50%", background: "#6FDC95", flexShrink: 0 }} />
@@ -82,10 +82,10 @@ export function StaffWorkloadSummary({ rows, onSelect }: Props) {
                   <span style={{ color: "#8C877D" }}>—</span>
                 )}
               </span>
-              <span className="staff-mono" style={{ textAlign: "right", fontSize: 13 }}>{r.total}</span>
-              <span className="staff-mono" style={{ textAlign: "right", fontSize: 13, color: r.completed > 0 ? "#9FE8B5" : "#8C877D" }}>{r.completed}</span>
-              <span className="staff-mono" style={{ textAlign: "right", fontSize: 13 }}>{r.inProgress}</span>
-              <span className="staff-mono" style={{ textAlign: "right", fontSize: 13, color: r.overdue > 0 ? "#FF9A8F" : "#8C877D" }}>{r.overdue}</span>
+              <span className="staff-mono" data-label="Total" style={{ textAlign: "right", fontSize: 13 }}>{r.total}</span>
+              <span className="staff-mono" data-label="Completed" style={{ textAlign: "right", fontSize: 13, color: r.completed > 0 ? "#9FE8B5" : "#8C877D" }}>{r.completed}</span>
+              <span className="staff-mono" data-label="In progress" style={{ textAlign: "right", fontSize: 13 }}>{r.inProgress}</span>
+              <span className="staff-mono" data-label="Overdue" style={{ textAlign: "right", fontSize: 13, color: r.overdue > 0 ? "#FF9A8F" : "#8C877D" }}>{r.overdue}</span>
             </button>
           ))}
         </div>

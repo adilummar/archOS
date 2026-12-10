@@ -1,5 +1,6 @@
 "use client";
 
+import { useActiveTabInView } from "@/hooks/useActiveTabInView";
 import React, { useState, useMemo, Component, type ErrorInfo } from "react";
 import dynamic from "next/dynamic";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -193,6 +194,7 @@ export default function ProjectDetailPage() {
   const [activeTab, setActiveTab] = useState<TabId>(
     TABS.some((t) => t.id === tabParam) ? (tabParam as TabId) : "description"
   );
+  const tabStripRef = useActiveTabInView<HTMLDivElement>(activeTab);
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
   const [isNewMilestoneOpen, setIsNewMilestoneOpen] = useState(false);
   const [isEditDrawerOpen, setIsEditDrawerOpen] = useState(false);
@@ -457,7 +459,7 @@ export default function ProjectDetailPage() {
       {/* Obsidian Background Glow */}
       <div aria-hidden="true" className="obsidian-glow" />
 
-      <main
+      <main className="m-pad"
         style={{
           position: "relative",
           zIndex: 1,
@@ -534,7 +536,7 @@ export default function ProjectDetailPage() {
           }}
         >
           <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <div className="m-wrap" style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <h1
                 style={{
                   margin: 0,
@@ -658,6 +660,8 @@ export default function ProjectDetailPage() {
 
           {/* Five navigation tabs: Description, Overview, Task, Meetings, Site Visits */}
           <div
+            ref={tabStripRef}
+            className="m-scroll"
             style={{
               display: "flex",
               gap: 4,

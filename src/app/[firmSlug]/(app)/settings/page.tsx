@@ -579,6 +579,7 @@ function FirmProfileSection() {
       <Card>
         {/* Header row */}
         <div
+          className="m-wrap"
           style={{
             display: "flex",
             alignItems: "flex-start",
@@ -656,6 +657,7 @@ function FirmProfileSection() {
         </div>
 
         <div
+          className="m-stack"
           style={{
             display: "grid",
             gridTemplateColumns: "1fr 1fr",
@@ -918,7 +920,7 @@ function AttendanceHoursSection() {
           </div>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+        <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
           <div>
             <FieldLabel>Office Start Time (HH:MM)</FieldLabel>
             <Input
@@ -1186,7 +1188,7 @@ function FinanceDefaultsSection() {
           </div>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+        <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
           <div>
             <FieldLabel>Default Billing Currency</FieldLabel>
             <select
@@ -1332,6 +1334,7 @@ function StaffRow({
 
   return (
     <div
+      className="m-staffrow"
       style={{
         display: "grid",
         gridTemplateColumns: STAFF_GRID_COLUMNS,
@@ -1407,7 +1410,8 @@ function StaffRow({
         disabled={isDiscontinued}
       />
 
-      {/* Cost rate */}
+      {/* Cost rate (the column heading is hidden on phones, so the field gets its own label there) */}
+      <span className="m-only" style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>Cost (₹/hr)</span>
       <Input
         type="number"
         value={row.costRatePerHour}
@@ -1598,7 +1602,7 @@ function StaffRolesSection() {
 
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
+      <div className="m-wrap" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
         <div>
           <SectionTitle>Team &amp; Roles</SectionTitle>
           <SectionSubtitle>
@@ -1613,6 +1617,7 @@ function StaffRolesSection() {
       {/* Column headers */}
       {active.length > 0 && (
         <div
+          className="m-staffhead"
           style={{
             display: "grid",
             gridTemplateColumns: STAFF_GRID_COLUMNS,
@@ -1729,7 +1734,7 @@ function StaffRolesSection() {
 
       {/* ── ADD STAFF MODAL ── */}
       {showAddModal && (
-        <div style={{ position: "fixed", zIndex: 9999, inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div className="m-dialog" style={{ position: "fixed", zIndex: 9999, inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)" }} onClick={() => setShowAddModal(false)} />
           <div style={{ position: "relative", width: "100%", maxWidth: 520, maxHeight: "92vh", background: "var(--color-bg-card)", borderRadius: "var(--radius-lg)", border: "1px solid var(--color-border)", overflowX: "hidden", overflowY: "auto", display: "flex", flexDirection: "column", boxShadow: "0 20px 40px rgba(0,0,0,0.2)" }}>
             <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--color-border)", display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--color-bg-canvas)" }}>
@@ -1740,14 +1745,14 @@ function StaffRolesSection() {
               <div><FieldLabel>Name</FieldLabel><Input name="name" value={undefined as any} onChange={() => {}} placeholder="Full Name" required /></div>
               <div><FieldLabel>Email</FieldLabel><Input name="email" type="email" value={undefined as any} onChange={() => {}} placeholder="email@studio.com" required /></div>
               <div><FieldLabel>Password</FieldLabel><Input name="password" type="text" value={undefined as any} onChange={() => {}} placeholder="Temporary Password" required /></div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div><FieldLabel>Role</FieldLabel><select name="role" style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}><option value="staff">Team</option><option value="team_lead">Team Lead</option><option value="admin">Admin</option><option value="accounts">Accounts</option></select></div>
                 <div><FieldLabel>Cost / Hr</FieldLabel><Input name="costRatePerHour" type="number" value={undefined as any} onChange={() => {}} placeholder="₹" /></div>
               </div>
               <div><FieldLabel>Designation</FieldLabel><Input name="designation" value={undefined as any} onChange={() => {}} placeholder="e.g. Senior Architect" /></div>
               <details data-testid="settings-add-more-details">
                 <summary style={{ cursor: "pointer", fontSize: "var(--text-sm)", color: "var(--color-accent)" }}>More details (optional): employee ID, department, employment type, date of birth, emergency contact</summary>
-                <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div className="m-stack" style={{ marginTop: 14, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                   <div><FieldLabel>Employee ID</FieldLabel><Input name="employeeId" value={undefined as any} onChange={() => {}} placeholder="e.g. ARCH-001" /></div>
                   <div>
                     <FieldLabel>Department</FieldLabel>
@@ -1780,7 +1785,7 @@ function StaffRolesSection() {
 
       {/* ── CHANGE PASSWORD MODAL ── */}
       {showPasswordModal && (
-        <div style={{ position: "fixed", zIndex: 9999, inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div className="m-dialog" style={{ position: "fixed", zIndex: 9999, inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)" }} onClick={() => { setShowPasswordModal(null); setNewPassword(""); }} />
           <div style={{ position: "relative", width: "100%", maxWidth: 360, background: "var(--color-bg-card)", borderRadius: "var(--radius-lg)", border: "1px solid var(--color-border)", overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: "0 20px 40px rgba(0,0,0,0.2)" }}>
             <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--color-border)", display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--color-bg-canvas)" }}>
@@ -1808,7 +1813,7 @@ function StaffRolesSection() {
 
       {/* ── EDIT STAFF MODAL ── */}
       {editUser && (
-        <div style={{ position: "fixed", zIndex: 9999, inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div className="m-dialog" style={{ position: "fixed", zIndex: 9999, inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)" }} onClick={() => setEditUser(null)} />
           <div style={{ position: "relative", width: "100%", maxWidth: 440, background: "var(--color-bg-card)", borderRadius: "var(--radius-lg)", border: "1px solid var(--color-border)", overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: "0 20px 40px rgba(0,0,0,0.2)" }}>
             <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--color-border)", display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--color-bg-canvas)" }}>
@@ -1818,7 +1823,7 @@ function StaffRolesSection() {
             <form onSubmit={handleEditSubmit} style={{ padding: 24, display: "flex", flexDirection: "column", gap: 16 }}>
               <div><FieldLabel>Name</FieldLabel><Input name="name" value={editUser.name} onChange={(v) => setEditUser({...editUser, name: v})} placeholder="Full Name" /></div>
               <div><FieldLabel>Email</FieldLabel><Input name="email" type="email" value={editUser.email} onChange={(v) => setEditUser({...editUser, email: v})} placeholder="email@studio.com" /></div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div>
                   <FieldLabel>Role</FieldLabel>
                   <select name="role" value={editUser.role} onChange={(e) => setEditUser({...editUser, role: e.target.value as any})} style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}>
@@ -2715,7 +2720,25 @@ function SettingsContent() {
         />
 
         {/* ── Left sidebar nav ── */}
-        <nav aria-label="Settings navigation" className="w-full md:w-[240px] shrink-0 border-b md:border-b-0 md:border-r border-[#2B2B2B] p-4 md:py-6 md:px-3 flex flex-row md:flex-col items-center md:items-stretch gap-1.5 overflow-x-auto md:overflow-y-auto whitespace-nowrap sticky top-0 md:h-[calc(100vh-52px)] z-10 bg-[#0B0B0B]">
+        {/* Phones pick a section from one menu instead of the long nav strip */}
+        <div className="m-only" style={{ position: "sticky", top: 0, zIndex: 20, background: "#0B0B0B", borderBottom: "1px solid #2B2B2B", padding: "10px 16px" }}>
+          <select
+            aria-label="Settings section"
+            value={activeSection}
+            onChange={(e) => handleSectionChange(e.target.value as Section)}
+            style={{ width: "100%", minHeight: 44, padding: "0 12px", borderRadius: 8, border: "1px solid #2B2B2B", background: "#141414", color: "#FFFFFF" }}
+          >
+            {navGroups.map((group) => (
+              <optgroup key={group.id} label={group.label}>
+                {group.items.map((item) => (
+                  <option key={item.id} value={item.id}>{item.label}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </div>
+
+        <nav aria-label="Settings navigation" className="m-hide w-full md:w-[240px] shrink-0 border-b md:border-b-0 md:border-r border-[#2B2B2B] p-4 md:py-6 md:px-3 flex flex-row md:flex-col items-center md:items-stretch gap-1.5 overflow-x-auto md:overflow-y-auto whitespace-nowrap sticky top-0 md:h-[calc(100vh-52px)] z-10 bg-[#0B0B0B]">
           <Link
             href={`/${firmSlug}/dashboard`}
             style={{
@@ -2940,7 +2963,7 @@ function SortableStageItem({
         <GripVertical size={16} />
       </div>
 
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className="m-min0" style={{ flex: 1, display: "flex", flexDirection: "column", gap: 16 }}>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-center">
           <div>
             <label style={{ fontSize: 10, color: "var(--color-text-muted)", display: "block", marginBottom: 4 }}>
@@ -3034,7 +3057,7 @@ function SortableStageItem({
         </div>
 
         {/* Tasks List */}
-        <div style={{ paddingLeft: 12, borderLeft: "2px solid var(--color-border)", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="m-fields" style={{ paddingLeft: 12, borderLeft: "2px solid var(--color-border)", display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <span style={{ fontSize: 10, color: "var(--color-text-muted)", fontWeight: 600, letterSpacing: 0.5 }}>PRE-DEFINED TASKS</span>
             <button
@@ -3329,7 +3352,7 @@ function ProjectTemplatesSection() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 32 }}>
       <Card>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
+        <div className="m-wrap" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
           <div>
             <h2 style={{ fontSize: "var(--text-lg)", fontWeight: 600, color: "var(--color-text-primary)", margin: "0 0 4px" }}>
               Project Templates

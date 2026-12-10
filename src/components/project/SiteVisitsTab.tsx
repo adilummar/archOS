@@ -211,7 +211,7 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
 
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.7fr) minmax(280px, 1fr)", gap: 16, alignItems: "start" }} className="sv-grid">
         {/* Left column */}
-        <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
+        <div className="m-stack" style={{ display: "grid", gap: 16, minWidth: 0 }}>
           {/* Next visit */}
           <div style={{ ...card, borderColor: next ? "rgba(111,220,149,0.35)" : C.line, background: next ? "linear-gradient(180deg, rgba(111,220,149,0.07), rgba(20,20,20,1) 70%)" : C.bg }} data-testid="next-visit">
             {next ? (
@@ -275,7 +275,7 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
             </div>
             {held.length === 0 && !(showCancelled && cancelled.length) ? <div style={{ fontSize: 12, color: C.muted, padding: "10px 2px" }}>No visit has been held yet.</div> : (
               <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
                   <thead>
                     <tr style={{ color: C.muted, textAlign: "left" }}>
                       {["Date", "Visit", "Team", "Time on site", "Report", "Issues"].map((h) => <th key={h} style={{ fontWeight: 400, padding: "8px 6px", borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap" }}>{h}</th>)}
@@ -289,13 +289,13 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
                       return (
                         <tr key={v.id} onClick={() => setDrawer({ visitId: v.id })} style={{ cursor: "pointer", color: C.text, opacity: v.status === "cancelled" ? 0.7 : 1 }} data-testid="history-row">
                           <td style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap", fontWeight: 600 }}>{fmt(v.date, "d MMM")}</td>
-                          <td style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}`, textDecoration: v.status === "cancelled" ? "line-through" : "none" }}>{v.purpose}</td>
-                          <td style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}`, color: C.muted }}>{teamOf(v)}</td>
-                          <td style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap", color: mins === null ? C.muted : C.text }} title={mins === null ? "Planned duration (no arrived / left times)" : "From arrived / left"}>{v.status === "held" ? `${hm(mins ?? v.durationMinutes)}${mins === null ? " (planned)" : ""}` : "—"}</td>
-                          <td style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}` }}>
+                          <td data-label="Visit" style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}`, textDecoration: v.status === "cancelled" ? "line-through" : "none" }}>{v.purpose}</td>
+                          <td data-label="Team" style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}`, color: C.muted }}>{teamOf(v)}</td>
+                          <td data-label="Time on site" style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}`, whiteSpace: "nowrap", color: mins === null ? C.muted : C.text }} title={mins === null ? "Planned duration (no arrived / left times)" : "From arrived / left"}>{v.status === "held" ? `${hm(mins ?? v.durationMinutes)}${mins === null ? " (planned)" : ""}` : "—"}</td>
+                          <td data-label="Report" style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}` }}>
                             {v.status === "cancelled" ? <span style={pill(C.muted)}>Cancelled</span> : n > 0 ? <span style={pill(C.green)}>Filed</span> : <span style={pill(C.amber)} data-testid="report-missing">Missing</span>}
                           </td>
-                          <td style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}` }}>{raised > 0 ? raised : "–"}</td>
+                          <td data-label="Issues" style={{ padding: "10px 6px", borderBottom: `1px solid ${C.line}` }}>{raised > 0 ? raised : "–"}</td>
                         </tr>
                       );
                     })}
@@ -307,7 +307,7 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
         </div>
 
         {/* Right column */}
-        <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
+        <div className="m-stack" style={{ display: "grid", gap: 16, minWidth: 0 }}>
           <div style={card} data-testid="site-issues">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
               <div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>Site issues</div>

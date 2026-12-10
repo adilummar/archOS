@@ -22,7 +22,7 @@ interface Props {
 export function TaskGroupHeader({ name, count, collapsed, onToggle, avatarInitials, avatarColor, unassigned, project, href }: Props) {
   const Chevron = collapsed ? ChevronRight : ChevronDown;
   return (
-    <div style={{ position: "sticky", left: 0, minWidth: 800 }}>
+    <div className="m-min0" style={{ position: "sticky", left: 0, minWidth: 800 }}>
       <button
         type="button"
         onClick={onToggle}

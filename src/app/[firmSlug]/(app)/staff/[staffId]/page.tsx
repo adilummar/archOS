@@ -1,5 +1,6 @@
 "use client";
 
+import { useActiveTabInView } from "@/hooks/useActiveTabInView";
 import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -71,6 +72,7 @@ export default function StaffDetailPage() {
       : "overview";
 
   const [activeTab, setActiveTab] = useState<ProfileTab>(initialTab);
+  const tabStripRef = useActiveTabInView<HTMLDivElement>(activeTab);
 
   const switchTab = (tab: ProfileTab) => {
     setActiveTab(tab);
@@ -673,7 +675,7 @@ export default function StaffDetailPage() {
           </div>
 
           {/* 4 Stats Grid */}
-          <div className="staff-grid" style={{ gridTemplateColumns: "repeat(5, 110px)", gap: 14, textAlign: "right" }}>
+          <div className="staff-grid m-cols3 m-left" style={{ gridTemplateColumns: "repeat(5, 110px)", gap: 14, textAlign: "right" }}>
             <div>
               <div className="staff-mono" style={{ fontSize: 22, fontWeight: 700, color: overdueCount > 0 ? "#FFC38A" : "#6FDC95" }}>{overdueCount}</div>
               <div className="staff-label-caps" style={{ color: "#8C877D" }}>Overdue</div>
@@ -699,7 +701,8 @@ export default function StaffDetailPage() {
 
         {/* Profile Primary Tabs Row */}
         <div
-          className="staff-flex-row"
+          ref={tabStripRef}
+          className="staff-flex-row m-scroll"
           style={{
             gap: 8,
             borderBottom: "1px solid #2B2B2B",
@@ -777,7 +780,7 @@ export default function StaffDetailPage() {
         )}
 
         {activeTab === "calendar" && (
-          <div className="staff-grid" style={{ gridTemplateColumns: "1fr 1fr", gap: 20, alignItems: "start" }}>
+          <div className="staff-grid m-stack" style={{ gridTemplateColumns: "1fr 1fr", gap: 20, alignItems: "start" }}>
             {/* Left Column: Logs */}
             <div className="staff-grid" style={{ gap: 20, alignContent: "start" }}>
               {/* Activity Log */}
@@ -1127,7 +1130,7 @@ export default function StaffDetailPage() {
         {activeTab === "tasks" && (
           <div>
             {/* Filter Chips */}
-            <div className="staff-flex-row" style={{ gap: 10, marginBottom: 16 }}>
+            <div className="staff-flex-row m-wrap" style={{ gap: 10, marginBottom: 16 }}>
               <button
                 type="button"
                 className="staff-pill"
@@ -1230,7 +1233,7 @@ export default function StaffDetailPage() {
                     return (
                       <div
                         key={task.id}
-                        className="staff-grid"
+                        className="staff-grid m-task"
                         style={{
                           gridTemplateColumns: "1fr 160px 100px 100px 130px 150px",
                           padding: "12px 20px",
@@ -1312,7 +1315,7 @@ export default function StaffDetailPage() {
         {activeTab === "projects" && (
           <div>
             {/* Filter Chips */}
-            <div className="staff-flex-row" style={{ gap: 10, marginBottom: 16 }}>
+            <div className="staff-flex-row m-wrap" style={{ gap: 10, marginBottom: 16 }}>
               <button
                 type="button"
                 className="staff-pill"
@@ -1362,7 +1365,7 @@ export default function StaffDetailPage() {
                 No projects found for this team member.
               </div>
             ) : (
-              <div className="staff-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 20 }}>
+              <div className="staff-grid m-auto1" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 20 }}>
                 {filteredProjects.map((p: any) => (
                   <div key={p.id} className="staff-card" style={{ padding: "20px 22px" }}>
                     <div style={{ fontSize: 16, fontWeight: 700, color: "#F5F2EB", marginBottom: 4, display: "flex", alignItems: "center", gap: 8 }}>
@@ -1448,11 +1451,11 @@ export default function StaffDetailPage() {
         {/* SCREEN 5 · TAB: ATTENDANCE + LEAVE REQUEST                                */}
         {/* ========================================================================= */}
         {activeTab === "attendance" && (
-          <div className="staff-grid" style={{ gridTemplateColumns: "1fr 380px", gap: 20, alignItems: "start" }}>
+          <div className="staff-grid m-stack" style={{ gridTemplateColumns: "1fr 380px", gap: 20, alignItems: "start" }}>
             {/* Left Column: Summary Tiles and Daily Records */}
             <div className="staff-grid" style={{ gap: 20, alignContent: "start" }}>
               {/* 4 Charcoal Gradient Summary Tiles */}
-              <div className="staff-grid" style={{ gridTemplateColumns: "repeat(4, 1fr)", gap: 14 }}>
+              <div className="staff-grid m-cols2" style={{ gridTemplateColumns: "repeat(4, 1fr)", gap: 14 }}>
                 <div className="staff-tile">
                   <div className="staff-label-caps" style={{ color: "#CFCAC4" }}>Present</div>
                   <div className="staff-mono" style={{ fontSize: 26, fontWeight: 700, color: "#9FE8B5", marginTop: 6, lineHeight: 1 }}>
@@ -1592,7 +1595,7 @@ export default function StaffDetailPage() {
                     </select>
                   </div>
 
-                  <div className="staff-grid" style={{ gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                  <div className="staff-grid m-stack" style={{ gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                     <div>
                       <label className="staff-label">From</label>
                       <input
@@ -1722,7 +1725,7 @@ export default function StaffDetailPage() {
         {/* TAB 5: CREDENTIALS & ACCESS CONTROL (Admin only)                           */}
         {/* ========================================================================= */}
         {activeTab === "credentials" && isAdmin && (
-          <div className="staff-grid" style={{ gridTemplateColumns: "1.4fr 1fr", gap: 20 }}>
+          <div className="staff-grid m-stack" style={{ gridTemplateColumns: "1.4fr 1fr", gap: 20 }}>
             {/* Credentials Editor Form */}
             <div className="staff-card" style={{ padding: "26px 28px" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20, flexWrap: "wrap", gap: 12 }}>
@@ -1753,7 +1756,7 @@ export default function StaffDetailPage() {
                   <div className="staff-label-caps" style={{ color: "#6FDC95", marginBottom: 12 }}>
                     Profile Information
                   </div>
-                  <div className="staff-grid" style={{ gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+                  <div className="staff-grid m-stack" style={{ gridTemplateColumns: "1fr 1fr", gap: 14 }}>
                     <div>
                       <label className="staff-label">Full Name *</label>
                       <input
@@ -1777,7 +1780,7 @@ export default function StaffDetailPage() {
                     </div>
                   </div>
 
-                  <div className="staff-grid" style={{ gridTemplateColumns: "1fr 1fr", gap: 14, marginTop: 8 }}>
+                  <div className="staff-grid m-stack" style={{ gridTemplateColumns: "1fr 1fr", gap: 14, marginTop: 8 }}>
                     <div>
                       <label className="staff-label">Phone Number</label>
                       <input
@@ -2005,7 +2008,7 @@ export default function StaffDetailPage() {
 
         {/* Modal: Edit Credentials Dialog */}
         {showEditModal && isAdmin && (
-          <div
+          <div className="m-dialog"
             style={{
               position: "fixed",
               inset: 0,
@@ -2078,7 +2081,7 @@ export default function StaffDetailPage() {
 
               <form onSubmit={handleSaveCredentials}>
                 {/* Profile fields */}
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                   <div>
                     <label className="staff-label">Full Name *</label>
                     <input
@@ -2152,7 +2155,7 @@ export default function StaffDetailPage() {
                 </div>
 
                 {/* Role & Status */}
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 12 }}>
+                <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 12 }}>
                   <div>
                     <label className="staff-label">System Role *</label>
                     <select
@@ -2180,7 +2183,7 @@ export default function StaffDetailPage() {
                 </div>
 
                 {/* Phone & Hourly Rate */}
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 12 }}>
+                <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 12 }}>
                   <div>
                     <label className="staff-label">Phone Number</label>
                     <input

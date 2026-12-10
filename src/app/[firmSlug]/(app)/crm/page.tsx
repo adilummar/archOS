@@ -491,7 +491,7 @@ function AddLeadForm({ firmId, users, onClose }: AddLeadFormProps) {
       </div>
 
       <form onSubmit={handleSubmit}>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           {/* Name */}
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <label style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", fontWeight: 500 }}>
@@ -769,7 +769,7 @@ function LeadDetailPanel({ lead, onClose, firmUsers, currentUserId, isAdmin }: L
   };
 
   return (
-    <div
+    <div className="m-full"
       style={{
         width: 380,
         flexShrink: 0,
@@ -1294,7 +1294,7 @@ export default function CrmPage() {
         )}
 
         {/* Kanban + Detail Panel */}
-        <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flex: 1 }}>
+        <div className="m-col" style={{ display: "flex", gap: 16, alignItems: "flex-start", flex: 1 }}>
           {/* Scrollable Kanban */}
           <div
             style={{

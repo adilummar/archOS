@@ -1,5 +1,6 @@
 "use client";
 
+import { useActiveTabInView } from "@/hooks/useActiveTabInView";
 import { useState, useMemo, useEffect } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useAuthStore } from "@/lib/store/auth.store";
@@ -85,6 +86,7 @@ export default function AttendancePage() {
       : "my";
 
   const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
+  const tabStripRef = useActiveTabInView<HTMLDivElement>(activeTab);
 
   const switchTab = (tab: TabKey) => {
     setActiveTab(tab);
@@ -510,7 +512,7 @@ export default function AttendancePage() {
       {/* Ambient Green Background Glow */}
       <div aria-hidden="true" className="obsidian-glow" />
 
-      <div
+      <div className="m-pad"
         style={{
           position: "relative",
           zIndex: 1,
@@ -555,6 +557,8 @@ export default function AttendancePage() {
 
           {/* Tab Navigation */}
           <div
+            ref={tabStripRef}
+            className="m-scroll"
             style={{
               display: "flex",
               gap: 20,
@@ -566,7 +570,8 @@ export default function AttendancePage() {
             {isPrivileged && (
               <button
                 type="button"
-                onClick={() => switchTab("daily")}
+                data-active={activeTab === "daily"}
+              onClick={() => switchTab("daily")}
                 style={{
                   border: "none",
                   background: "none",
@@ -590,7 +595,8 @@ export default function AttendancePage() {
             {isPrivileged && (
               <button
                 type="button"
-                onClick={() => switchTab("weekly")}
+                data-active={activeTab === "weekly"}
+              onClick={() => switchTab("weekly")}
                 style={{
                   border: "none",
                   background: "none",
@@ -613,6 +619,7 @@ export default function AttendancePage() {
 
             <button
               type="button"
+              data-active={activeTab === "leave"}
               onClick={() => switchTab("leave")}
               style={{
                 border: "none",
@@ -654,6 +661,7 @@ export default function AttendancePage() {
 
             <button
               type="button"
+              data-active={activeTab === "my"}
               onClick={() => switchTab("my")}
               style={{
                 border: "none",
@@ -677,7 +685,8 @@ export default function AttendancePage() {
             {isPrivileged && (
               <button
                 type="button"
-                onClick={() => switchTab("missed")}
+                data-active={activeTab === "missed"}
+              onClick={() => switchTab("missed")}
                 style={{
                   border: "none",
                   background: "none",
@@ -730,7 +739,7 @@ export default function AttendancePage() {
       {activeTab === "daily" && isPrivileged && (
           <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
             {/* Top 5 Metric Cards — Obsidian Gradient Tiles */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
+            <div className="m-cols2" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
               <div className="t">
                 <div className="s" style={{ textTransform: "uppercase", letterSpacing: ".06em", fontSize: 11 }}>
                   Present today
@@ -793,7 +802,7 @@ export default function AttendancePage() {
             </div>
 
             {/* Main Grid: Left Table (1.6fr), Right Clock-In Widget (1fr) */}
-            <div style={{ display: "grid", gridTemplateColumns: "1.6fr 1fr", gap: 16, alignItems: "start" }}>
+            <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1.6fr 1fr", gap: 16, alignItems: "start" }}>
               {/* Left: Today's Attendance Table Card */}
               <div
                 style={{
@@ -804,6 +813,7 @@ export default function AttendancePage() {
                 }}
               >
                 <div
+                  className="m-wrap"
                   style={{
                     display: "flex",
                     justifyContent: "space-between",
@@ -819,7 +829,7 @@ export default function AttendancePage() {
                   </div>
 
                   {/* Filter Pills */}
-                  <div style={{ display: "flex", gap: 6 }}>
+                  <div className="m-scroll" style={{ display: "flex", gap: 6 }}>
                     {(["all", "late", "on_leave", "absent"] as const).map((filterKey) => (
                       <button
                         key={filterKey}
@@ -886,7 +896,7 @@ export default function AttendancePage() {
 
                 {/* Table */}
                 <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                  <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                     <thead>
                       <tr
                         style={{
@@ -950,16 +960,16 @@ export default function AttendancePage() {
                                   </div>
                                 </div>
                               </td>
-                              <td style={{ padding: "12px 12px", color: staff.derivedStatus === "late" ? "#FFC38A" : "#FFFFFF" }}>
+                              <td data-label="In-time" style={{ padding: "12px 12px", color: staff.derivedStatus === "late" ? "#FFC38A" : "#FFFFFF" }}>
                                 {staff.inTime}
                                 {staff.lateNote && (
                                   <div style={{ fontSize: 11, color: staff.session?.lateStatus === "late" ? "#FFC38A" : "#8A8580" }}>{staff.lateNote}</div>
                                 )}
                               </td>
-                              <td style={{ padding: "12px 12px", color: "#CFCAC4" }}>
+                              <td data-label="Out-time" style={{ padding: "12px 12px", color: "#CFCAC4" }}>
                                 {staff.outTime}
                               </td>
-                              <td style={{ padding: "12px 12px", color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }}>
+                              <td data-label="Total hours" style={{ padding: "12px 12px", color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }}>
                                 {isWorkingNow && staff.session?.checkInTime ? (
                                   <span style={{ color: "#9FE8B5", fontWeight: 600 }}>
                                     <ElapsedTimer startTime={staff.session.checkInTime} />
@@ -968,7 +978,7 @@ export default function AttendancePage() {
                                   staff.hoursWorked
                                 )}
                               </td>
-                              <td style={{ padding: "12px 12px", maxWidth: 240 }}>
+                              <td data-label="Working on" style={{ padding: "12px 12px", maxWidth: 240 }}>
                                 {(() => {
                                   const cur = workTimeData?.users?.[staff.id]?.current;
                                   return cur ? (
@@ -984,7 +994,7 @@ export default function AttendancePage() {
                                   );
                                 })()}
                               </td>
-                              <td style={{ padding: "12px 16px", textAlign: "right" }}>
+                              <td data-label="Status" style={{ padding: "12px 16px", textAlign: "right" }}>
                                 <span
                                   style={{
                                     display: "inline-flex",
@@ -1806,7 +1816,7 @@ export default function AttendancePage() {
               </div>
 
               {/* Status Filters */}
-              <div style={{ display: "flex", gap: 6 }}>
+              <div className="m-scroll" style={{ display: "flex", gap: 6 }}>
                 {(["pending", "approved", "rejected", "all"] as const).map((filterKey) => (
                   <button
                     key={filterKey}
@@ -1832,7 +1842,7 @@ export default function AttendancePage() {
             </div>
 
             <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+              <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                 <thead>
                   <tr
                     style={{
@@ -1870,19 +1880,19 @@ export default function AttendancePage() {
                         <td style={{ padding: "12px 16px", fontWeight: 500, color: "#FFFFFF" }}>
                           {lr.user?.name || "Team Member"}
                         </td>
-                        <td style={{ padding: "12px 12px", textTransform: "capitalize", color: "#CFCAC4" }}>
+                        <td data-label="Type" style={{ padding: "12px 12px", textTransform: "capitalize", color: "#CFCAC4" }}>
                           {lr.type}
                         </td>
-                        <td style={{ padding: "12px 12px", color: "#CFCAC4" }}>
+                        <td data-label="Period" style={{ padding: "12px 12px", color: "#CFCAC4" }}>
                           {format(parseISO(lr.startDate), "MMM d")} → {format(parseISO(lr.endDate), "MMM d, yyyy")}
                         </td>
-                        <td style={{ padding: "12px 12px", fontVariantNumeric: "tabular-nums", color: "#FFFFFF" }}>
+                        <td data-label="Days" style={{ padding: "12px 12px", fontVariantNumeric: "tabular-nums", color: "#FFFFFF" }}>
                           {lr.days}
                         </td>
-                        <td style={{ padding: "12px 12px", color: "#8A8580", maxWidth: 200, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        <td data-label="Reason" style={{ padding: "12px 12px", color: "#8A8580", maxWidth: 200, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                           {lr.reason || "—"}
                         </td>
-                        <td style={{ padding: "12px 16px", textAlign: "right" }}>
+                        <td data-label="Status" style={{ padding: "12px 16px", textAlign: "right" }}>
                           <span
                             style={{
                               display: "inline-flex",
@@ -1957,7 +1967,7 @@ export default function AttendancePage() {
                 <div style={{ fontSize: 13, color: "#CFCAC4", marginBottom: 16 }}>
                   Your daily attendance session is completed and finalized.
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, fontSize: 13 }}>
+                <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, fontSize: 13 }}>
                   <div style={{ background: "rgba(0, 0, 0, 0.3)", padding: "12px 14px", borderRadius: 8 }}>
                     <div style={{ color: "#8A8580", fontSize: 11, textTransform: "uppercase", letterSpacing: ".05em" }}>Total Work</div>
                     <div style={{ fontWeight: 600, fontSize: 16, color: "#FFFFFF", marginTop: 4 }}>{formatMinutes(session.effectiveWorkMinutes ?? session.totalWorkMinutes)}</div>
@@ -2013,7 +2023,7 @@ export default function AttendancePage() {
                   </div>
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto auto", gap: 10, alignItems: "end" }}>
+                <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto auto", gap: 10, alignItems: "end" }}>
                   <div>
                     <label style={{ display: "block", fontSize: 11, fontWeight: 500, color: "#CFCAC4", marginBottom: 6 }}>
                       Return Project
@@ -2107,7 +2117,7 @@ export default function AttendancePage() {
                 </div>
               </div>
             ) : !session ? (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 12, alignItems: "end", maxWidth: 700 }}>
+              <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 12, alignItems: "end", maxWidth: 700 }}>
                 <div>
                   <label style={{ display: "block", fontSize: 11, fontWeight: 500, color: "#CFCAC4", marginBottom: 6 }}>
                     Select Project
@@ -2497,7 +2507,7 @@ export default function AttendancePage() {
 
       {/* ── CREATE LEAVE REQUEST MODAL ── */}
       {showCreateLeaveModal && (
-        <div
+        <div className="m-dialog"
           role="dialog"
           aria-modal="true"
           style={{
@@ -2559,7 +2569,7 @@ export default function AttendancePage() {
                 </select>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                 <div>
                   <label style={{ display: "block", fontSize: 11, fontWeight: 500, marginBottom: 6, color: "#CFCAC4" }}>Start Date *</label>
                   <input
@@ -2687,7 +2697,7 @@ export default function AttendancePage() {
               </div>
             ) : (
               <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                   <thead>
                     <tr
                       style={{
@@ -2717,13 +2727,13 @@ export default function AttendancePage() {
                         <td style={{ padding: "12px 16px", fontWeight: 500, color: "#FFFFFF" }}>
                           {sess.user?.name || sess.userId}
                         </td>
-                        <td style={{ padding: "12px 12px", color: "#CFCAC4" }}>
+                        <td data-label="Date" style={{ padding: "12px 12px", color: "#CFCAC4" }}>
                           {sess.date}
                         </td>
-                        <td style={{ padding: "12px 12px", color: "#CFCAC4" }}>
+                        <td data-label="Check-In Time" style={{ padding: "12px 12px", color: "#CFCAC4" }}>
                           {getTimeInTimezone(sess.checkInTime, firmTimezone).formatted}
                         </td>
-                        <td style={{ padding: "12px 12px" }}>
+                        <td data-label="Status / Flag" style={{ padding: "12px 12px" }}>
                           <span
                             style={{
                               display: "inline-flex",
@@ -2740,7 +2750,7 @@ export default function AttendancePage() {
                             {sess.flaggedReason || "Missed Checkout"}
                           </span>
                         </td>
-                        <td style={{ padding: "12px 16px", textAlign: "right" }}>
+                        <td data-label="Action" style={{ padding: "12px 16px", textAlign: "right" }}>
                           <button
                             type="button"
                             onClick={() => {
@@ -2773,7 +2783,7 @@ export default function AttendancePage() {
 
       {/* ── RESOLVE MISSED CHECKOUT MODAL ── */}
       {selectedMissedSession && (
-        <div
+        <div className="m-dialog"
           role="dialog"
           aria-modal="true"
           style={{
@@ -2916,7 +2926,7 @@ export default function AttendancePage() {
 
       {/* ── OPTION B: REPLACEMENT TASK PICKER MODAL ── */}
       {showReplacementModal && (
-        <div
+        <div className="m-dialog"
           role="dialog"
           aria-modal="true"
           style={{
@@ -3043,7 +3053,7 @@ export default function AttendancePage() {
 
       {/* ── CHECKOUT SUMMARY PREVIEW & CONFIRMATION MODAL ── */}
       {showCheckoutModal && (
-        <div
+        <div className="m-dialog"
           role="dialog"
           aria-modal="true"
           style={{
@@ -3084,7 +3094,7 @@ export default function AttendancePage() {
             ) : previewData ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 14, marginBottom: 18 }}>
                 {/* Stats Grid */}
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+                <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
                   <div style={{ background: "rgba(0, 0, 0, 0.3)", padding: "12px 10px", borderRadius: 8, textAlign: "center" }}>
                     <div style={{ fontSize: 10, color: "#8A8580", textTransform: "uppercase", letterSpacing: ".05em" }}>Work Time</div>
                     <div style={{ fontSize: 18, fontWeight: 600, color: "#9FE8B5", marginTop: 4, fontVariantNumeric: "tabular-nums" }}>

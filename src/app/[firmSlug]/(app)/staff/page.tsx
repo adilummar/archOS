@@ -266,7 +266,7 @@ export default function StaffPage() {
 
       <div className="relative z-1">
         {/* Header */}
-        <div className="staff-flex-row" style={{ justifyContent: "space-between", marginBottom: 24 }}>
+        <div className="staff-flex-row m-wrap" style={{ justifyContent: "space-between", marginBottom: 24 }}>
           <div>
             <div className="staff-label-caps" style={{ color: "#8C877D" }}>Arch OS · Team</div>
             <h1 style={{ margin: "4px 0 0", fontSize: 26, fontWeight: 700, letterSpacing: "-0.03em", color: "#F5F2EB" }}>
@@ -288,7 +288,7 @@ export default function StaffPage() {
         </div>
 
         {/* 4 KPI Charcoal Gradient Tiles */}
-        <div className="staff-grid" style={{ gridTemplateColumns: "repeat(4, 1fr)", gap: 16, marginBottom: 24 }}>
+        <div className="staff-grid m-cols2" style={{ gridTemplateColumns: "repeat(4, 1fr)", gap: 16, marginBottom: 24 }}>
           {/* Total Staff Tile */}
           <div className="staff-tile">
             <div className="staff-label-caps" style={{ color: "#CFCAC4" }}>Active team</div>
@@ -345,7 +345,7 @@ export default function StaffPage() {
         {/* Search, Filter Pills, and Open-tasks Legend */}
         <div className="staff-flex-row" style={{ gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
           {/* Search Box */}
-          <div
+          <div className="m-full"
             style={{
               width: 320,
               display: "flex",
@@ -454,7 +454,7 @@ export default function StaffPage() {
         <div className="staff-card" style={{ overflow: "hidden" }}>
           {/* Table Column Headers */}
           <div
-            className="staff-table-row staff-label-caps"
+            className="staff-table-row staff-label-caps m-hide"
             style={{
               borderTop: 0,
               background: "rgba(0, 0, 0, 0.25)",
@@ -510,7 +510,7 @@ export default function StaffPage() {
                 {group.staff.map((s) => (
                   <div
                     key={s.id}
-                    className="staff-table-row"
+                    className="staff-table-row m-person"
                     onClick={() => router.push(`/${params.firmSlug}/staff/${s.id}`)}
                     style={{ cursor: "pointer" }}
                   >
@@ -575,7 +575,7 @@ export default function StaffPage() {
                     </div>
 
                     {/* Open tasks (real counts) */}
-                    <div className="staff-flex-row" style={{ gap: 10 }}>
+                    <div data-label="Open tasks" className="staff-flex-row" style={{ gap: 10 }}>
                       <div className="staff-bar-track" style={{ background: "#242424" }}>
                         <i style={{ width: `${!s.openTasks ? 0 : Math.max(6, Math.round((s.openTasks / maxOpenTasks) * 100))}%`, background: s.overdueTasks > 0 ? "#FFC38A" : "#9FE8B5" }} />
                       </div>
@@ -624,7 +624,7 @@ export default function StaffPage() {
                         )}
                       </div>
                     ) : (
-                      <div className="staff-mono" style={{ fontSize: 12, textAlign: "right", color: "#CFCAC4" }}>
+                      <div data-label="Check-in" className="staff-mono" style={{ fontSize: 12, textAlign: "right", color: "#CFCAC4" }}>
                         {s.checkInTimeFormatted}
                       </div>
                     )}
@@ -638,7 +638,7 @@ export default function StaffPage() {
 
       {/* ── ADD STAFF MODAL ── */}
       {showAddModal && (
-        <div style={{ position: "fixed", inset: 0, zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div className="m-dialog" style={{ position: "fixed", inset: 0, zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div
             style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.75)", backdropFilter: "blur(6px)" }}
             onClick={() => setShowAddModal(false)}
@@ -704,7 +704,7 @@ export default function StaffPage() {
                 />
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div>
                   <label className="staff-label">Designation</label>
                   <input

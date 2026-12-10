@@ -184,7 +184,7 @@ export function FinanceTab({ project }: { project: Project }) {
           </div>
         ) : (
           <div style={{ background: "var(--color-bg-card)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-md)", overflow: "hidden" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr style={{ borderBottom: "1px solid var(--color-border)", background: "var(--color-bg-subtle)" }}>
                   {["Invoice #", "Issued", "Due", "Amount", "GST", "Total", "Status", ""].map((h) => (
@@ -212,22 +212,22 @@ export function FinanceTab({ project }: { project: Project }) {
                     <td style={{ padding: "12px 14px", fontFamily: "var(--font-mono)", fontSize: "var(--text-xs)", color: "var(--color-accent)" }}>
                       {inv.invoiceNumber}
                     </td>
-                    <td style={{ padding: "12px 14px", fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+                    <td data-label="Issued" style={{ padding: "12px 14px", fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
                       {format(parseISO(inv.issuedDate), "d MMM yyyy")}
                     </td>
-                    <td style={{ padding: "12px 14px", fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+                    <td data-label="Due" style={{ padding: "12px 14px", fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
                       {format(parseISO(inv.dueDate), "d MMM yyyy")}
                     </td>
-                    <td style={{ padding: "12px 14px", fontSize: "var(--text-xs)", color: "var(--color-text-secondary)" }}>
+                    <td data-label="Amount" style={{ padding: "12px 14px", fontSize: "var(--text-xs)", color: "var(--color-text-secondary)" }}>
                       {formatINR(inv.subtotal)}
                     </td>
-                    <td style={{ padding: "12px 14px", fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+                    <td data-label="GST" style={{ padding: "12px 14px", fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
                       {formatINR(inv.gstTotal)}
                     </td>
-                    <td style={{ padding: "12px 14px", fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-primary)", fontFamily: "var(--font-mono)" }}>
+                    <td data-label="Total" style={{ padding: "12px 14px", fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-primary)", fontFamily: "var(--font-mono)" }}>
                       {formatINR(inv.total)}
                     </td>
-                    <td style={{ padding: "12px 14px" }}>
+                    <td data-label="Status" style={{ padding: "12px 14px" }}>
                       <StatusBadge status={inv.status} size="sm" />
                     </td>
                     <td style={{ padding: "12px 14px" }}>
@@ -297,7 +297,7 @@ export function FinanceTab({ project }: { project: Project }) {
             Project Expenses
           </h4>
           <div style={{ background: "var(--color-bg-card)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-md)", overflow: "hidden" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr style={{ borderBottom: "1px solid var(--color-border)", background: "var(--color-bg-subtle)" }}>
                   {["Category", "Description", "Date", "Amount", "Status"].map((h) => (
@@ -313,16 +313,16 @@ export function FinanceTab({ project }: { project: Project }) {
                     <td style={{ padding: "10px 14px", fontSize: "var(--text-xs)", color: "var(--color-text-secondary)", textTransform: "capitalize" }}>
                       {exp.category.replace(/_/g, " ")}
                     </td>
-                    <td style={{ padding: "10px 14px", fontSize: "var(--text-xs)", color: "var(--color-text-secondary)" }}>
+                    <td data-label="Description" style={{ padding: "10px 14px", fontSize: "var(--text-xs)", color: "var(--color-text-secondary)" }}>
                       {exp.description}
                     </td>
-                    <td style={{ padding: "10px 14px", fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+                    <td data-label="Date" style={{ padding: "10px 14px", fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
                       {format(parseISO(exp.date), "d MMM yyyy")}
                     </td>
-                    <td style={{ padding: "10px 14px", fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-primary)" }}>
+                    <td data-label="Amount" style={{ padding: "10px 14px", fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-primary)" }}>
                       ₹{exp.amount.toLocaleString()}
                     </td>
-                    <td style={{ padding: "10px 14px" }}>
+                    <td data-label="Status" style={{ padding: "10px 14px" }}>
                       <StatusBadge status={exp.status} size="sm" />
                     </td>
                   </tr>
