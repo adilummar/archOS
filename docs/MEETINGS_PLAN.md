@@ -35,6 +35,6 @@ Built from the owner's three mockups (2026-12-10): the project Meetings tab, and
    forward to later meetings of the project with a "reviewed" tick.
 4. **Minutes + time.** DONE locally 2026-12-10 (TASKS rows 134-137; migration 20261214 local only). Decisions reuse the existing "outcome" field; Discussion is new. The timer and attendance save at once. Discussion notes and decisions, draft / finalised (locked; organiser or Admin may amend, with history).
    Server-saved timer, Join / Start opens the link and starts the timer, present / absent per attendee.
-5. **Follow-up.** Next meeting date auto-creates the meeting. In-app reminder through the Alert Centre.
+5. **Follow-up.** DONE locally 2026-12-10 (TASKS rows 138-141; migration 20261215 local only). Reminder = Alert Centre rule "Meeting reminder" (Admin can change days / recipients); no email or push. Next meeting date auto-creates the meeting. In-app reminder through the Alert Centre.
 
 Migrations go to the local test DB (archos_cr_test) only. Staging needs a backup, a rehearsal and separate approval.
