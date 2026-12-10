@@ -3,8 +3,10 @@
  * exposed per kind (see meeting.service.ts / sitevisit.service.ts). Everything runs through withAuthTx (RLS + explicit firm filters).
  *
  * Role matrix (project scope = projects the person leads or belongs to):
- *  - Admin: everything.  Team Lead: everything on their own projects.  Staff: VIEW items of projects they belong to, no writes
- *    (the organiser marks attendance).  Accounts: counts only (no titles / notes).  Anyone else / another team's lead: nothing (404).
+ *  - Admin: everything.  Team Lead: everything on their own projects.  Staff: VIEW site visits of projects they belong to, no writes;
+ *    MEETINGS of their projects they may schedule, edit, reschedule and mark held (owner decision 2026-12-10), but a meeting is
+ *    cancelled only by its organiser, the project's Team Lead or an Admin.  Accounts: counts only (no titles / notes).
+ *    Anyone else / another team's lead: nothing (404).
  * Lifecycle: create / edit / reschedule / cancel / mark held only while `scheduled`; a held record is history (notes can be amended,
  * never deleted); cancelled is final and stays visible; permanent delete is Admin-only and only for cancelled records or a scheduled one
  * that was never rescheduled (entered by mistake). Overdue = still scheduled but its time has passed: it counts as scheduled and is flagged.
@@ -46,21 +48,23 @@ async function guarded<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 // ─── Scope ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-interface Scope { all: boolean; viewIds: Set<string>; manageIds: Set<string> }
+/** leadIds = projects the caller leads (Team Lead scope); staff manage MEETINGS of their projects (owner decision 2026-12-10). */
+interface Scope { all: boolean; viewIds: Set<string>; manageIds: Set<string>; leadIds: Set<string> }
 
-async function scopeOf(tx: AuthTx, ctx: AuthContext): Promise<Scope> {
-  if (isAdminRole(ctx)) return { all: true, viewIds: new Set(), manageIds: new Set() };
+async function scopeOf(tx: AuthTx, ctx: AuthContext, kind?: EventKind): Promise<Scope> {
+  if (isAdminRole(ctx)) return { all: true, viewIds: new Set(), manageIds: new Set(), leadIds: new Set() };
   if (ctx.role === "team_lead") {
     const rows = await tx.project.findMany({
       where: { firmId: ctx.firmId, ...leadProjectScope(ctx.userId) },
       select: { id: true },
     });
     const ids = new Set(rows.map((r) => r.id));
-    return { all: false, viewIds: ids, manageIds: ids };
+    return { all: false, viewIds: ids, manageIds: ids, leadIds: ids };
   }
   if (ctx.role === "staff") {
     const rows = await tx.projectStaff.findMany({ where: { userId: ctx.userId, status: "active", project: { firmId: ctx.firmId } }, select: { projectId: true } });
-    return { all: false, viewIds: new Set(rows.map((r) => r.projectId)), manageIds: new Set() };
+    const ids = new Set(rows.map((r) => r.projectId));
+    return { all: false, viewIds: ids, manageIds: kind === "meeting" ? ids : new Set(), leadIds: new Set() };
   }
   throw httpError("Forbidden", 403); // accounts and anything else: counts only (see getEventCounts)
 }
@@ -138,12 +142,53 @@ async function assertAttendees(tx: AuthTx, ctx: AuthContext, project: Awaited<Re
  * created at the same moment never get the same number (the unique (firmId, code) index is the backstop).
  */
 export async function allocateSiteVisitCodeTx(tx: AuthTx, firmId: string): Promise<string> {
-  await tx.$queryRawUnsafe(`SELECT pg_advisory_xact_lock(hashtext($1))::text`, `site-visit-code:${firmId}`);
+  return allocateCodeTx(tx, firmId, "siteVisit", "SV", "site-visit-code");
+}
+/** Next MT-YYYY-NNN meeting number for the firm (same locking as site visits). */
+export async function allocateMeetingCodeTx(tx: AuthTx, firmId: string): Promise<string> {
+  return allocateCodeTx(tx, firmId, "meeting", "MT", "meeting-code");
+}
+async function allocateCodeTx(tx: AuthTx, firmId: string, model: "siteVisit" | "meeting", letters: string, lockName: string): Promise<string> {
+  await tx.$queryRawUnsafe(`SELECT pg_advisory_xact_lock(hashtext($1))::text`, `${lockName}:${firmId}`);
   const year = new Date().getUTCFullYear();
-  const prefix = `SV-${year}-`;
-  const rows = await tx.siteVisit.findMany({ where: { firmId, code: { startsWith: prefix } }, select: { code: true } });
+  const prefix = `${letters}-${year}-`;
+  const where = { firmId, code: { startsWith: prefix } };
+  const rows = model === "meeting" ? await tx.meeting.findMany({ where, select: { code: true } }) : await tx.siteVisit.findMany({ where, select: { code: true } });
   const max = rows.reduce((m, r) => Math.max(m, Number((r.code ?? "").slice(prefix.length)) || 0), 0);
   return `${prefix}${String(max + 1).padStart(3, "0")}`;
+}
+
+// ─── Meeting extras (type, organiser, consultants) ──────────────────────────────────────────────────────────────────
+/** Validates meetingTypeId / organiserId / consultants from input (undefined = not sent). The organiser must be a project member or an Admin. */
+async function meetingExtras(tx: AuthTx, ctx: AuthContext, project: Awaited<ReturnType<typeof loadProject>>, input: Record<string, unknown>, current?: { meetingTypeId: string | null }) {
+  const data: Record<string, unknown> = {};
+  if (input.meetingTypeId !== undefined) {
+    if (input.meetingTypeId === null || input.meetingTypeId === "") data.meetingTypeId = null;
+    else {
+      if (typeof input.meetingTypeId !== "string") throw httpError("Invalid meeting type", 422);
+      const t = await tx.meetingType.findFirst({ where: { id: input.meetingTypeId, firmId: ctx.firmId }, select: { id: true, archivedAt: true } });
+      if (!t || (t.archivedAt && current?.meetingTypeId !== t.id)) throw httpError("Unknown or archived meeting type", 422);
+      data.meetingTypeId = t.id;
+    }
+  }
+  if (input.organiserId !== undefined) {
+    if (typeof input.organiserId !== "string" || !input.organiserId) throw httpError("A meeting needs an organiser", 422);
+    try { await assertAttendees(tx, ctx, project, [input.organiserId]); } catch { throw httpError("The organiser must be an active member of the project (or an Admin)", 422); }
+    data.organiserId = input.organiserId;
+  }
+  if (input.consultants !== undefined) {
+    if (!Array.isArray(input.consultants) || (input.consultants as unknown[]).some((c) => typeof c !== "string")) throw httpError("Consultants must be a list of names", 422);
+    const names: string[] = [];
+    for (const raw of input.consultants as string[]) {
+      const n = raw.trim().replace(/\s+/g, " ");
+      if (!n) continue;
+      if (n.length > 80) throw httpError("A consultant name can be at most 80 characters", 422);
+      if (!names.some((x) => x.toLowerCase() === n.toLowerCase())) names.push(n);
+    }
+    if (names.length > 10) throw httpError("At most 10 consultants per meeting", 422);
+    data.consultants = names;
+  }
+  return data;
 }
 
 /** Validates visitTypeId / assigneeId / locationLink from input (undefined = not sent). The assignee must be a project member or an Admin. */
@@ -199,9 +244,22 @@ async function present(tx: AuthTx, cfg: KindConfig, rows: any[], scope: Scope, n
   ]);
   const tname = new Map(types.map((t) => [t.id, t.name]));
   const aname = new Map(assignees.map((u) => [u.id, u.name]));
+  const mTypeIds = cfg.model === "meeting" ? Array.from(new Set(rows.map((r) => r.meetingTypeId).filter(Boolean))) as string[] : [];
+  const organiserIds = cfg.model === "meeting" ? Array.from(new Set(rows.map((r) => r.organiserId).filter(Boolean))) as string[] : [];
+  const [mTypes, organisers] = await Promise.all([
+    mTypeIds.length ? tx.meetingType.findMany({ where: { id: { in: mTypeIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
+    organiserIds.length ? tx.user.findMany({ where: { id: { in: organiserIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
+  ]);
+  const mtname = new Map(mTypes.map((t) => [t.id, t.name]));
+  const oname = new Map(organisers.map((u) => [u.id, u.name]));
   return rows.map((r) => ({
     ...r,
     ...(cfg.model === "siteVisit" ? { visitTypeName: r.visitTypeId ? tname.get(r.visitTypeId) ?? null : null, assigneeName: r.assigneeId ? aname.get(r.assigneeId) ?? null : null } : {}),
+    ...(cfg.model === "meeting" ? {
+      meetingTypeName: r.meetingTypeId ? mtname.get(r.meetingTypeId) ?? null : null,
+      organiserName: r.organiserId ? oname.get(r.organiserId) ?? null : null,
+      canCancel: scope.all || scope.leadIds.has(r.projectId) || (canManage(scope, r.projectId) && r.organiserId === ctx.userId),
+    } : {}),
     ...(seeExpense ? {} : { expenseNote: undefined }),
     projectName: pname.get(r.projectId) ?? null,
     attendees: attendees.filter((a: any) => a[cfg.fk] === r.id).map((a: any) => ({ userId: a.userId, name: a.user.name, avatarInitials: a.user.avatarInitials, avatarColor: a.user.avatarColor, attended: a.attended })),
@@ -237,7 +295,7 @@ export function makeEventService(kind: EventKind) {
   /** List, optionally for one project / status / date range. Staff and Team Leads only get their own scope. */
   async function list(ctx: AuthContext, opts: { projectId?: string; status?: string; from?: string; to?: string } = {}) {
     return withAuthTx(ctx, async (tx) => {
-      const scope = await scopeOf(tx, ctx);
+      const scope = await scopeOf(tx, ctx, kind);
       if (opts.projectId && !canView(scope, opts.projectId)) throw httpError("Project not found", 404);
       if (opts.status && !["scheduled", "held", "cancelled"].includes(opts.status)) throw httpError("Invalid status", 422);
       const where: any = { firmId: ctx.firmId };
@@ -252,7 +310,7 @@ export function makeEventService(kind: EventKind) {
 
   async function get(ctx: AuthContext, id: string) {
     return withAuthTx(ctx, async (tx) => {
-      const scope = await scopeOf(tx, ctx);
+      const scope = await scopeOf(tx, ctx, kind);
       const row = await loadRow(tx, ctx, cfg, id, scope);
       return (await present(tx, cfg, [row], scope, new Date(), ctx))[0];
     });
@@ -260,7 +318,7 @@ export function makeEventService(kind: EventKind) {
 
   async function create(ctx: AuthContext, projectId: string, input: Record<string, any>) {
     return guarded(() => withAuthTx(ctx, async (tx) => {
-      const scope = await scopeOf(tx, ctx);
+      const scope = await scopeOf(tx, ctx, kind);
       assertManage(scope, projectId);
       const project = await loadProject(tx, ctx, projectId);
       if (project.status === "cancelled") throw httpError(`Cannot schedule a ${cfg.label.toLowerCase()} on a cancelled project`, 409, "PROJECT_CANCELLED");
@@ -280,6 +338,9 @@ export function makeEventService(kind: EventKind) {
         if (!MEETING_MODES.includes(input.mode)) throw httpError("Invalid meeting mode", 422);
         data.mode = input.mode;
         data.meetingLink = linkText(input.meetingLink) ?? null;
+        Object.assign(data, await meetingExtras(tx, ctx, project, input));
+        if (!data.organiserId) data.organiserId = ctx.userId;
+        data.code = await allocateMeetingCodeTx(tx, ctx.firmId);
       } else {
         Object.assign(data, await siteVisitExtras(tx, ctx, project, input));
         data.code = await allocateSiteVisitCodeTx(tx, ctx.firmId);
@@ -287,7 +348,7 @@ export function makeEventService(kind: EventKind) {
       const row = await d(tx, cfg).create({ data });
       if (attendeeIds.length) await (tx as any)[cfg.attendee].createMany({ data: attendeeIds.map((userId) => ({ [cfg.fk]: row.id, userId })) });
       await logActivity(tx, ctx, cfg, projectId, row.id, "scheduled", `${cfg.label} scheduled: ${title} on ${date} ${time}`, { date, time, attendees: attendeeIds.length });
-      const scopeNow = await scopeOf(tx, ctx);
+      const scopeNow = await scopeOf(tx, ctx, kind);
       return (await present(tx, cfg, [row], scopeNow, new Date(), ctx))[0];
     }));
   }
@@ -295,7 +356,7 @@ export function makeEventService(kind: EventKind) {
   /** Edit the details of a SCHEDULED record (date / time / duration go through reschedule so the history is kept). */
   async function update(ctx: AuthContext, id: string, input: Record<string, any>) {
     return guarded(() => withAuthTx(ctx, async (tx) => {
-      const scope = await scopeOf(tx, ctx);
+      const scope = await scopeOf(tx, ctx, kind);
       let row = await loadRow(tx, ctx, cfg, id, scope);
       assertManage(scope, row.projectId);
       await lockRow(tx, cfg, id);
@@ -313,6 +374,7 @@ export function makeEventService(kind: EventKind) {
       if (kind === "meeting") {
         if (input.mode !== undefined) { if (!MEETING_MODES.includes(input.mode)) throw httpError("Invalid meeting mode", 422); data.mode = input.mode; }
         const l = linkText(input.meetingLink); if (l !== undefined) data.meetingLink = l;
+        Object.assign(data, await meetingExtras(tx, ctx, await loadProject(tx, ctx, row.projectId), input, row));
       } else {
         Object.assign(data, await siteVisitExtras(tx, ctx, await loadProject(tx, ctx, row.projectId), input, row));
       }
@@ -334,7 +396,7 @@ export function makeEventService(kind: EventKind) {
   /** Move a scheduled record to a new date / time / duration; the old values and who changed them are kept as history. */
   async function reschedule(ctx: AuthContext, id: string, input: Record<string, any>) {
     return guarded(() => withAuthTx(ctx, async (tx) => {
-      const scope = await scopeOf(tx, ctx);
+      const scope = await scopeOf(tx, ctx, kind);
       let row = await loadRow(tx, ctx, cfg, id, scope);
       assertManage(scope, row.projectId);
       await lockRow(tx, cfg, id);
@@ -355,9 +417,13 @@ export function makeEventService(kind: EventKind) {
   /** Cancel a scheduled record with a reason; it stays visible as cancelled. */
   async function cancel(ctx: AuthContext, id: string, input: Record<string, any>) {
     return guarded(() => withAuthTx(ctx, async (tx) => {
-      const scope = await scopeOf(tx, ctx);
+      const scope = await scopeOf(tx, ctx, kind);
       let row = await loadRow(tx, ctx, cfg, id, scope);
       assertManage(scope, row.projectId);
+      // Meetings: anyone on the project may schedule and edit, but only the organiser, the project's Team Lead or an Admin cancels.
+      if (kind === "meeting" && !scope.all && !scope.leadIds.has(row.projectId) && row.organiserId !== ctx.userId) {
+        throw httpError("Only the organiser, the project's Team Lead or an Admin can cancel this meeting", 403);
+      }
       const reason = reasonText(input.reason);
       await lockRow(tx, cfg, id);
       row = await loadRow(tx, ctx, cfg, id, scope);
@@ -371,7 +437,7 @@ export function makeEventService(kind: EventKind) {
   /** Mark a scheduled record held. The organiser confirms who attended (default: everyone invited). Not allowed before its date. */
   async function markHeld(ctx: AuthContext, id: string, input: Record<string, any>) {
     return guarded(() => withAuthTx(ctx, async (tx) => {
-      const scope = await scopeOf(tx, ctx);
+      const scope = await scopeOf(tx, ctx, kind);
       let row = await loadRow(tx, ctx, cfg, id, scope);
       assertManage(scope, row.projectId);
       await lockRow(tx, cfg, id);
@@ -394,7 +460,7 @@ export function makeEventService(kind: EventKind) {
   /** Amend the free-text notes of a HELD record (the only thing that may change after it was held). */
   async function amendNotes(ctx: AuthContext, id: string, input: Record<string, any>) {
     return guarded(() => withAuthTx(ctx, async (tx) => {
-      const scope = await scopeOf(tx, ctx);
+      const scope = await scopeOf(tx, ctx, kind);
       const row = await loadRow(tx, ctx, cfg, id, scope);
       assertManage(scope, row.projectId);
       if (row.status !== "held") throw httpError("Only the notes of a held record can be amended", 409, "NOT_HELD");
@@ -412,7 +478,7 @@ export function makeEventService(kind: EventKind) {
   async function remove(ctx: AuthContext, id: string) {
     if (!isAdminRole(ctx)) throw httpError("Forbidden: only an Admin can permanently delete a record (cancel it instead)", 403);
     return guarded(() => withAuthTx(ctx, async (tx) => {
-      const scope = await scopeOf(tx, ctx);
+      const scope = await scopeOf(tx, ctx, kind);
       let row = await loadRow(tx, ctx, cfg, id, scope);
       await lockRow(tx, cfg, id);
       row = await loadRow(tx, ctx, cfg, id, scope);

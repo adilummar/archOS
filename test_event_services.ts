@@ -56,7 +56,8 @@ async function main() {
     check(a.startsAt instanceof Date && a.startsAt.toISOString() === new Date(`${FUTURE}T05:00:00.000Z`).toISOString(), "startsAt is the firm-local time converted to UTC (10:30 IST = 05:00Z)");
     check(!!(await mk({}, tl)).id, "the team lead of the project creates one");
     check(!!(await mk({}, tlMember)).id, "a team lead who is a MEMBER of the project creates one");
-    await expectError(() => mk({}, s1), (e) => e.statusCode === 403, "staff (even a member) cannot create (403)");
+    if (K.model === "meeting") check((await mk({}, s1)).organiserId === s1.id, "meetings: a staff member of the project creates one and is its organiser (owner decision 2026-12-10)");
+    else await expectError(() => mk({}, s1), (e) => e.statusCode === 403, "staff (even a member) cannot create (403)");
     await expectError(() => mk({}, tlOther), (e) => e.statusCode === 403, "another team's lead cannot create (403: not in their scope)");
     await expectError(() => mk({}, accounts), (e) => e.statusCode === 403, "accounts cannot create (403)");
     await expectError(() => mk({}, admin2), (e) => e.statusCode === 404, "an admin of another firm: 404");
@@ -77,7 +78,7 @@ async function main() {
     const adminList = await S.list(ctxOf(admin), {});
     check(ids(adminList).includes(a.id), "admin sees it");
     check(ids(await S.list(ctxOf(tl), { projectId: P1.id })).includes(a.id), "team lead of the project sees it");
-    check(ids(await S.list(ctxOf(s1), {})).includes(a.id) && (await S.list(ctxOf(s1), {})).every((r: any) => r.canManage === false), "staff member sees it, read-only (canManage false)");
+    check(ids(await S.list(ctxOf(s1), {})).includes(a.id) && (await S.list(ctxOf(s1), {})).every((r: any) => r.canManage === (K.model === "meeting")), K.model === "meeting" ? "staff member sees it and may manage meetings of their project" : "staff member sees it, read-only (canManage false)");
     check(!ids(await S.list(ctxOf(tlOther), {})).includes(a.id), "another team's lead does NOT see it in the firm-wide list");
     await expectError(() => S.list(ctxOf(tlOther), { projectId: P1.id }), (e) => e.statusCode === 404, "...and gets 404 asking for the project");
     check((await S.list(ctxOf(sOut), {})).length === 0, "a staff member of another project sees none");
@@ -94,7 +95,9 @@ async function main() {
     const ed = await S.update(ctxOf(tl), a.id, { [K.title]: "Renamed", location: "Site office", attendeeIds: [s1.id] });
     check(ed[K.title] === "Renamed" && ed.location === "Site office" && ed.attendees.length === 1, "edit changes details and replaces attendees");
     await expectError(() => S.update(ctxOf(tl), a.id, { date: FUTURE2 }), (e) => e.statusCode === 422, "changing the date through edit is refused (use reschedule)");
-    await expectError(() => S.update(ctxOf(s1), a.id, { location: "x" }), (e) => e.statusCode === 403, "staff cannot edit (403)");
+    if (K.model === "meeting") check((await S.update(ctxOf(s1), a.id, { agenda: "Added by staff" })).agenda === "Added by staff", "meetings: staff of the project can edit");
+    else await expectError(() => S.update(ctxOf(s1), a.id, { location: "x" }), (e) => e.statusCode === 403, "staff cannot edit (403)");
+    await expectError(() => S.update(ctxOf(sOut), a.id, { location: "x" }), (e) => e.statusCode === 404, "staff of another project: 404");
     await expectError(() => S.update(ctxOf(tlOther), a.id, { location: "x" }), (e) => e.statusCode === 404, "another team's lead: 404");
     await expectError(() => S.update(ctxOf(admin), a.id, { [K.title]: "" }), (e) => e.statusCode === 422, "empty title refused");
 
@@ -105,7 +108,8 @@ async function main() {
     const r2 = await S.reschedule(ctxOf(admin), a.id, { date: FUTURE2, time: "15:00", durationMinutes: 45 });
     check(r2.scheduleChanges.length === 2 && r2.durationMinutes === 45 && r2.scheduleChanges[1].changedByName !== null, "a second change appends (duration only changed), with the changer's name");
     await expectError(() => S.reschedule(ctxOf(admin), a.id, { date: FUTURE2, time: "15:00", durationMinutes: 45 }), (e) => e.statusCode === 422, "an unchanged 'reschedule' is refused");
-    await expectError(() => S.reschedule(ctxOf(s1), a.id, { date: FUTURE, time: "09:00" }), (e) => e.statusCode === 403, "staff cannot reschedule (403)");
+    if (K.model === "meeting") { const sr = await mk({}); check((await S.reschedule(ctxOf(s1), sr.id, { date: FUTURE2, time: "09:00" })).date === FUTURE2, "meetings: staff of the project can reschedule"); }
+    else await expectError(() => S.reschedule(ctxOf(s1), a.id, { date: FUTURE, time: "09:00" }), (e) => e.statusCode === 403, "staff cannot reschedule (403)");
     await expectError(() => S.reschedule(ctxOf(admin), a.id, { date: "nope", time: "09:00" }), (e) => e.statusCode === 422, "bad date refused");
     check((await prisma.activityLog.count({ where: { entityId: a.id, action: "rescheduled" } })) === 2, "each reschedule is in the activity log");
 
@@ -127,7 +131,8 @@ async function main() {
     await expectError(() => S.held(ctxOf(tl), hFuture.id, {}), (e) => e.statusCode === 409 && e.code === "NOT_YET", "a future-dated record cannot be marked held yet (409)");
     const h = await mk({ date: PAST, attendeeIds: [s1.id, s2.id, admin.id] });
     check(h.overdue === true, "a past-dated scheduled record is flagged overdue");
-    await expectError(() => S.held(ctxOf(s1), h.id, {}), (e) => e.statusCode === 403, "staff cannot mark held / mark their own attendance (403)");
+    if (K.model === "meeting") { const sh = await mk({ date: PAST, attendeeIds: [s1.id] }); check((await S.held(ctxOf(s1), sh.id, {})).status === "held", "meetings: staff of the project can mark held"); }
+    else await expectError(() => S.held(ctxOf(s1), h.id, {}), (e) => e.statusCode === 403, "staff cannot mark held / mark their own attendance (403)");
     await expectError(() => S.held(ctxOf(tl), h.id, { attendedUserIds: [tl.id] }), (e) => e.statusCode === 422, "attendedUserIds must be invited people (422)");
     const [h1, h2] = await Promise.allSettled([S.held(ctxOf(tl), h.id, { attendedUserIds: [s1.id, admin.id], [K.notes]: "Approved" }), S.held(ctxOf(admin), h.id, {})]);
     check([h1, h2].filter((x) => x.status === "fulfilled").length === 1 && [h1, h2].filter((x) => x.status === "rejected").length === 1, "two simultaneous 'mark held': exactly one wins, the other gets a conflict");
@@ -145,7 +150,8 @@ async function main() {
     console.log(`\n[${K.name} 7] Amend the notes of a held record`);
     const am = await S.amend(ctxOf(tl), h.id, { [K.notes]: "Approved with minor changes" });
     check(am[K.notes] === "Approved with minor changes", "notes of a held record can be amended");
-    await expectError(() => S.amend(ctxOf(s1), h.id, { [K.notes]: "x" }), (e) => e.statusCode === 403, "staff cannot amend (403)");
+    if (K.model === "meeting") check((await S.amend(ctxOf(s1), h.id, { [K.notes]: "Approved with minor changes (staff)" }))[K.notes] === "Approved with minor changes (staff)", "meetings: staff of the project can amend notes (finalised minutes come in step 4)");
+    else await expectError(() => S.amend(ctxOf(s1), h.id, { [K.notes]: "x" }), (e) => e.statusCode === 403, "staff cannot amend (403)");
     await expectError(() => S.amend(ctxOf(admin), a.id, { [K.notes]: "x" }), (e) => e.statusCode === 409, "a scheduled record has no notes to amend yet (409)");
 
     console.log(`\n[${K.name} 8] Delete (Admin only; cancelled or never-rescheduled scheduled; never held)`);
@@ -259,7 +265,8 @@ async function main() {
   };
   const created = await call(meetingsPost, tl.id, "http://x/api", "POST", { title: "Via API", mode: "teams", date: FUTURE, time: "09:00" }, { projectId: P1.id });
   check(created.status === 201 && created.body.status === "scheduled", "POST /projects/{id}/meetings: 201");
-  check((await call(meetingsPost, s1.id, "http://x/api", "POST", { title: "x", mode: "teams", date: FUTURE, time: "09:00" }, { projectId: P1.id })).status === 403, "staff POST: 403");
+  check((await call(meetingsPost, s1.id, "http://x/api", "POST", { title: "x", mode: "teams", date: FUTURE, time: "09:00" }, { projectId: P1.id })).status === 201, "staff of the project POST: 201 (meetings, owner decision 2026-12-10)");
+  check((await call(meetingsPost, sOut.id, "http://x/api", "POST", { title: "x", mode: "teams", date: FUTURE, time: "09:00" }, { projectId: P1.id })).status === 403, "staff of another project POST: 403 (not in their scope)");
   check((await call(meetingsPost, tlOther.id, "http://x/api", "POST", { title: "x", mode: "teams", date: FUTURE, time: "09:00" }, { projectId: P1.id })).status === 403, "another team's lead POST: 403");
   check((await call(meetingsPost, tl.id, "http://x/api", "POST", { title: "", mode: "teams", date: FUTURE, time: "09:00" }, { projectId: P1.id })).status === 422, "invalid body: 422");
   check((await call(reschedulePost, tl.id, "http://x/api", "POST", { date: FUTURE2, time: "09:00" }, { id: created.body.id })).status === 200, "POST /meetings/{id}/reschedule: 200");
