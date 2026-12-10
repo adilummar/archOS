@@ -33,7 +33,7 @@ Built from the owner's three mockups (2026-12-10): the project Meetings tab, and
    issues panel (reused), open action items.
 3. **Action items.** DONE locally 2026-12-10 (TASKS rows 131-133; migration 20261213 local only). Converting marks the item done and links it; only Admin / Team Lead make tasks (staff cannot create tasks anywhere in the app). New table, owner (staff or Client / Consultant), due / overdue, convert to Task or Site issue, carried
    forward to later meetings of the project with a "reviewed" tick.
-4. **Minutes + time.** Discussion notes and decisions, draft / finalised (locked; organiser or Admin may amend, with history).
+4. **Minutes + time.** DONE locally 2026-12-10 (TASKS rows 134-137; migration 20261214 local only). Decisions reuse the existing "outcome" field; Discussion is new. The timer and attendance save at once. Discussion notes and decisions, draft / finalised (locked; organiser or Admin may amend, with history).
    Server-saved timer, Join / Start opens the link and starts the timer, present / absent per attendee.
 5. **Follow-up.** Next meeting date auto-creates the meeting. In-app reminder through the Alert Centre.
 
