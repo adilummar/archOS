@@ -31,7 +31,7 @@ Built from the owner's three mockups (2026-12-10): the project Meetings tab, and
    Note: the project's Team Lead may also cancel (as well as the organiser and Admin), matching their rights everywhere else.
 2. **Meetings tab.** DONE locally 2026-12-10 (TASKS rows 129-130, f0f4147, f572f68). Tiles, next meeting card, list with Upcoming / This week / This month / Held, time spent panel, site
    issues panel (reused), open action items.
-3. **Action items.** New table, owner (staff or Client / Consultant), due / overdue, convert to Task or Site issue, carried
+3. **Action items.** DONE locally 2026-12-10 (TASKS rows 131-133; migration 20261213 local only). Converting marks the item done and links it; only Admin / Team Lead make tasks (staff cannot create tasks anywhere in the app). New table, owner (staff or Client / Consultant), due / overdue, convert to Task or Site issue, carried
    forward to later meetings of the project with a "reviewed" tick.
 4. **Minutes + time.** Discussion notes and decisions, draft / finalised (locked; organiser or Admin may amend, with history).
    Server-saved timer, Join / Start opens the link and starts the timer, present / absent per attendee.
