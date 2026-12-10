@@ -94,7 +94,7 @@ async function loadSnapshot(tx: AuthTx, ctx: AuthContext, now: Date) {
     features.includes("MEETINGS") ? tx.meeting.findMany({
       where: { firmId: ctx.firmId, projectId: { in: projectIds }, status: { not: "cancelled" }, OR: [{ date: { gte: lookback, lte: until } }, { createdAt: { gte: windowStartAt } }] },
       select: { id: true, projectId: true, title: true, date: true, time: true, startsAt: true, durationMinutes: true, status: true, createdById: true,
-        createdAt: true, outcome: true, attendees: { select: { userId: true } } },
+        createdAt: true, outcome: true, minutesNotes: true, organiserId: true, actualStartAt: true, attendees: { select: { userId: true } } },
     }) : none,
     features.includes("SITE_REPORTS") ? tx.siteVisit.findMany({
       where: { firmId: ctx.firmId, projectId: { in: projectIds }, status: { not: "cancelled" }, OR: [{ date: { gte: lookback, lte: until } }, { createdAt: { gte: windowStartAt } }] },
@@ -161,7 +161,8 @@ async function loadSnapshot(tx: AuthTx, ctx: AuthContext, now: Date) {
     cycles: cycles.map((c) => ({ taskId: c.taskId, status: c.statusRequested as "revision_requested" | "approved", at: c.createdAt, reviewerId: c.reviewerId, remark: c.remark || null, revisionNumber: c.revisionNumber })),
     events: [
       ...meetings.map((m) => ({ kind: "meeting" as const, id: m.id, projectId: m.projectId, title: m.title, date: m.date, startsAt: m.startsAt, durationMinutes: m.durationMinutes,
-        status: m.status, createdById: m.createdById, assigneeId: null, attendeeIds: m.attendees.map((a) => a.userId), createdAt: m.createdAt, hasNotes: !!m.outcome?.trim() })),
+        status: m.status, createdById: m.createdById, assigneeId: null, attendeeIds: m.attendees.map((a) => a.userId), createdAt: m.createdAt,
+        hasNotes: !!(m.outcome?.trim() || m.minutesNotes?.trim()), time: m.time, organiserId: m.organiserId, started: !!m.actualStartAt })),
       ...visits.map((v) => ({ kind: "siteVisit" as const, id: v.id, projectId: v.projectId, title: v.purpose, date: v.date, startsAt: v.startsAt, durationMinutes: v.durationMinutes,
         status: v.status, createdById: v.createdById, assigneeId: v.assigneeId, attendeeIds: v.attendees.map((a) => a.userId), createdAt: v.createdAt, hasNotes: reported.has(v.id) })),
     ],

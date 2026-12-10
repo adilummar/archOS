@@ -259,6 +259,45 @@ console.log("\n[report / minutes missing]");
   check(of(run(i).alerts, "minutes_missing").length === 0, "meetings off: nothing");
 }
 
+console.log("\n[meeting reminder]");
+{
+  const i = base();
+  const mt = (o: Partial<AlertInput["events"][number]>) => ({ kind: "meeting" as const, id: "m", projectId: "P1", title: "Client review", date: "2026-12-11", time: "11:00",
+    startsAt: ist("2026-12-11T11:00"), durationMinutes: 60, status: "scheduled", createdById: L, assigneeId: null, attendeeIds: [S1, S2], createdAt: ist("2026-12-01T10:00"),
+    hasNotes: false, organiserId: S1, started: false, ...o });
+  i.events = [
+    mt({ id: "r1" }),                                                                          // tomorrow 11:00
+    mt({ id: "r2", date: "2026-12-10", time: "15:00", startsAt: ist("2026-12-10T15:00") }),     // today, later
+    mt({ id: "r3", date: "2026-12-10", time: "10:00", startsAt: ist("2026-12-10T10:00") }),     // today, already past start
+    mt({ id: "r4", date: "2026-12-14", startsAt: ist("2026-12-14T11:00") }),                     // Monday: too far for 1 day
+    mt({ id: "r5", date: "2026-12-10", time: "15:00", startsAt: ist("2026-12-10T15:00"), started: true }), // timer running
+    mt({ id: "r6", status: "held" }),
+    mt({ id: "r7", projectId: "P2", attendeeIds: [], organiserId: null, createdById: A }),
+  ];
+  const r = of(run(i).alerts, "meeting_reminder");
+  check(same(r.map((a) => a.key.split(":")[1]), ["r1", "r2", "r7"]), "reminds for scheduled meetings from 1 day before until they start (not past, running, held or too far ahead)");
+  const r1 = r.find((a) => a.key.includes("r1"))!, r2 = r.find((a) => a.key.includes("r2"))!;
+  check(r1.title === "Meeting tomorrow at 11:00" && r1.badge === "Tomorrow" && r2.title === "Meeting today at 15:00" && r2.badge === "Today", "wording: today / tomorrow");
+  check(r1.detail === `"Client review", 2 people invited.` && r1.dueDay === "2026-12-11" && r1.link?.kind === "meeting" && r1.severity === "update", "detail, due day, link, update severity");
+  check(same(r1.recipientIds, [S1, S2]), "sent to everyone invited and the organiser");
+  check(same(r.find((a) => a.key.includes("r7"))!.recipientIds, [A]), "no invitees and no organiser: the person who scheduled it");
+  check(r1.key === "meeting_reminder:r1:2026-12-11T11:00", "key includes date and time, so a reschedule is unread again");
+  i.rules = mergeRules([{ key: "meeting_reminder", days: 0 }]);
+  check(same(of(run(i).alerts, "meeting_reminder").map((a) => a.key.split(":")[1]), ["r2"]), "0 days: on the day only");
+  i.rules = mergeRules([{ key: "meeting_reminder", days: 4 }]);
+  check(of(run(i).alerts, "meeting_reminder").some((a) => a.key.includes("r4") && a.title === "Meeting on 14 Dec at 11:00"), "4 days ahead: Monday's meeting, with its date");
+  i.rules = mergeRules([{ key: "meeting_reminder", sentTo: ["creator"] }]);
+  check(same(of(run(i).alerts, "meeting_reminder").find((a) => a.key.includes("r1"))!.recipientIds, [S1]), "organiser only when Admin sends it to the organiser only");
+  i.rules = mergeRules([{ key: "meeting_reminder", enabled: false }]);
+  check(of(run(i).alerts, "meeting_reminder").length === 0, "rule off: nothing");
+  i.rules = mergeRules([]); i.features.meetings = false;
+  check(of(run(i).alerts, "meeting_reminder").length === 0, "meetings off: nothing");
+  // minutes missing now goes to the organiser, and Discussion alone counts as minutes (hasNotes is set by the service)
+  const j = base();
+  j.events = [mt({ id: "h1", status: "held", date: "2026-12-08", startsAt: ist("2026-12-08T10:00"), organiserId: S2 })];
+  check(same(of(run(j).alerts, "minutes_missing")[0]?.recipientIds ?? [], [S2]), "minutes missing goes to the organiser");
+}
+
 console.log("\n[rules merge]");
 {
   const r = mergeRules([{ ruleKey: "task_overdue", days: 9, severity: "bogus", sentTo: ["admin", "nobody"] }, { ruleKey: "not_a_rule", days: 1 }, { ruleKey: "task_submitted", days: 4 }]);

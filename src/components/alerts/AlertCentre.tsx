@@ -27,7 +27,7 @@ const AREA_LABEL: Record<AlertArea, string> = { projects: "Projects", tasks: "Ta
 export const RULE_TAG: Record<AlertRuleKey, string> = {
   task_untouched: "Untouched", task_unassigned: "Unassigned", task_overdue: "Overdue", project_inactive: "Inactive", milestone_at_risk: "Milestone",
   task_submitted: "Submitted", task_returned: "Returned", task_approved: "Approved", leave_clash: "Leave clash", staff_load: "Over load",
-  late_checkins: "Attendance", visit_report_missing: "Report missing", minutes_missing: "Minutes", escalation: "Escalation",
+  late_checkins: "Attendance", visit_report_missing: "Report missing", minutes_missing: "Minutes", meeting_reminder: "Reminder", escalation: "Escalation",
 };
 const SEV_COLOR = { critical: C.red, warning: C.amber, update: C.blue, done: C.green } as const;
 

@@ -27,7 +27,7 @@ export const ALERT_RULE_KEYS = [
   "task_untouched", "task_unassigned", "task_overdue", "project_inactive", "milestone_at_risk",
   "task_submitted", "task_returned", "task_approved",
   "leave_clash", "staff_load", "late_checkins",
-  "visit_report_missing", "minutes_missing",
+  "visit_report_missing", "minutes_missing", "meeting_reminder",
   "escalation",
 ] as const;
 export type AlertRuleKey = (typeof ALERT_RULE_KEYS)[number];
@@ -69,6 +69,8 @@ export const ALERT_RULE_META: Record<AlertRuleKey, AlertRuleMeta> = {
   late_checkins: { label: "Late check-ins", area: "staff", kind: "watch", thresholdLabel: "late check-ins this month", thresholdRange: [1, 31], feature: "ATTENDANCE" },
   visit_report_missing: { label: "Site visit report missing", area: "events", kind: "watch", daysLabel: "days after the visit", daysRange: [1, 30], feature: "SITE_REPORTS" },
   minutes_missing: { label: "Meeting minutes missing", area: "events", kind: "watch", daysLabel: "days after the meeting", daysRange: [1, 30], feature: "MEETINGS" },
+  // Meetings step 5: in-app reminder before a scheduled meeting (no email / push). "Assignee" = everyone invited.
+  meeting_reminder: { label: "Meeting reminder", area: "events", kind: "watch", daysLabel: "days before the meeting (0 = on the day)", daysRange: [0, 14], feature: "MEETINGS" },
   escalation: { label: "Unresolved alerts move up one level", area: null, kind: "setting", daysLabel: "days open before a warning becomes critical", daysRange: [1, 60] },
 };
 
@@ -90,6 +92,7 @@ export const ALERT_RULE_DEFAULTS: Record<AlertRuleKey, AlertRuleSetting> = {
   late_checkins: rule("late_checkins", null, 3, "warning", ["admin"]),
   visit_report_missing: rule("visit_report_missing", 1, null, "warning", ["assignee"]),
   minutes_missing: rule("minutes_missing", 1, null, "warning", ["creator"]),
+  meeting_reminder: rule("meeting_reminder", 1, null, "update", ["assignee", "creator"]),
   // 7 days (owner 2026-12-10; the mockups said 3, which turned almost every alert critical on real data).
   escalation: rule("escalation", 7, null, "critical", []),
 };
@@ -144,8 +147,10 @@ export interface AlertTask {
 export interface AlertEvent {
   kind: "meeting" | "siteVisit"; id: string; projectId: string; title: string; date: string; startsAt: Date; durationMinutes: number;
   status: string; createdById: string; assigneeId: string | null; attendeeIds: string[]; createdAt: Date;
-  /** Meetings: minutes (outcome) written. Site visits: a report exists. */
+  /** Meetings: minutes (discussion or decisions) written. Site visits: a report exists. */
   hasNotes: boolean;
+  /** Meetings: HH:MM, the organiser (falls back to the creator) and whether the timer was started. */
+  time?: string; organiserId?: string | null; started?: boolean;
 }
 export interface AlertLeave { id: string; userId: string; startDate: string; endDate: string; status: string; createdAt: Date }
 export interface AlertProjectStatusChange { id: string; projectId: string; userId: string | null; at: Date; description: string }
@@ -575,9 +580,37 @@ export function computeAlerts(input: AlertInput): AlertOutput {
       title: e.kind === "meeting" ? "Meeting minutes not written" : "Site visit report is missing",
       detail: `"${e.title}" on ${dayLabel(e.date)} has no ${e.kind === "meeting" ? "minutes" : "report"} after ${hours >= 48 ? plural(Math.floor(hours / 24), "day") : plural(hours, "hour")}.`,
       badge: null, projectId: e.projectId, projectName: proj(e.projectId), subjectUserId: e.assigneeId ?? e.createdById,
-      recipientIds: resolve(rules[k].sentTo, { projectId: e.projectId, assigneeId: e.assigneeId ?? e.createdById, creatorId: e.createdById }),
+      recipientIds: resolve(rules[k].sentTo, { projectId: e.projectId, assigneeId: e.assigneeId ?? e.organiserId ?? e.createdById, creatorId: e.organiserId ?? e.createdById }),
       link: { kind: e.kind, id: e.id, projectId: e.projectId }, dueDay: null,
     });
+  }
+
+  // Meeting reminder: from N days before a scheduled meeting until it starts (or its timer is started). "Assignee" = everyone
+  // invited; "Organiser" (creator) = the organiser. A reschedule gives a new key, so the reminder is unread again.
+  if (on("meeting_reminder")) {
+    const n = rules.meeting_reminder.days ?? 1;
+    const tomorrow = addDays(today, 1);
+    const sentTo = rules.meeting_reminder.sentTo;
+    for (const e of liveEvents) {
+      if (e.kind !== "meeting" || e.status !== "scheduled" || e.started || e.startsAt.getTime() <= now.getTime()) continue;
+      const from = addDays(e.date, -n);
+      if (today < from) continue;
+      const organiser = e.organiserId ?? e.createdById;
+      const ids = new Set(resolve(sentTo.filter((r) => r !== "assignee"), { projectId: e.projectId, creatorId: organiser }));
+      if (sentTo.includes("assignee")) e.attendeeIds.forEach((u) => ids.add(u));
+      const created = day(e.createdAt);
+      const firedDay = created > from ? created : from;
+      const firedAt = created > from ? e.createdAt : new Date(Math.min(now.getTime(), e.startsAt.getTime() - n * 86_400_000));
+      const when = e.date === today ? "today" : e.date === tomorrow ? "tomorrow" : `on ${dayLabel(e.date)}`;
+      push({
+        key: `meeting_reminder:${e.id}:${e.date}T${e.time ?? ""}`, rule: "meeting_reminder", firedDay, firedAt: firedAt.toISOString(),
+        title: `Meeting ${when}${e.time ? ` at ${e.time}` : ""}`,
+        detail: `"${e.title}"${e.attendeeIds.length ? `, ${plural(e.attendeeIds.length, "person", "people")} invited` : ""}.`,
+        badge: e.date === today ? "Today" : e.date === tomorrow ? "Tomorrow" : null,
+        projectId: e.projectId, projectName: proj(e.projectId), subjectUserId: organiser, recipientIds: [...ids],
+        link: { kind: "meeting", id: e.id, projectId: e.projectId }, dueDay: e.date,
+      });
+    }
   }
 
   // Activity feed (history, read state does not apply): submissions, review outcomes, scheduling, project status changes.

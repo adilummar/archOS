@@ -14,6 +14,8 @@ import { useAlertRules, useSaveAlertRules, useSetProjectInactiveDays, type Alert
 const SEV_COLOR: Record<string, string> = { critical: C.red, warning: C.amber, update: C.blue, done: C.green };
 const SEV_LABEL: Record<string, string> = { critical: "Critical", warning: "Warning", update: "Update", done: "Done" };
 const RECIPIENT_LABEL: Record<string, string> = { assignee: "Assignee", team_lead: "Team lead", admin: "Admin", creator: "Organiser" };
+/** For the meeting reminder, "assignee" means everyone invited to the meeting. */
+const recipientLabel = (ruleKey: string, p: string) => (ruleKey === "meeting_reminder" && p === "assignee" ? "Invited" : RECIPIENT_LABEL[p] ?? p);
 
 const card: React.CSSProperties = { background: C.bg, borderWidth: 1, borderStyle: "solid", borderColor: C.line, borderRadius: 12, padding: 16 };
 const label: React.CSSProperties = { fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: C.muted, fontWeight: 700 };
@@ -69,7 +71,7 @@ function ReadOnlyRules({ rules }: { rules: AlertRuleView[] }) {
         <tr key={r.key} style={{ opacity: r.enabled ? 1 : 0.5 }}>
           <td style={cell}>{r.label}</td>
           <td data-label="Fires after" style={{ ...cell, color: C.muted }}>{firesAfter(r)}</td>
-          <td data-label="Sent to" style={cell}>{r.sentTo.map((s) => RECIPIENT_LABEL[s] ?? s).join(", ")}</td>
+          <td data-label="Sent to" style={cell}>{r.sentTo.map((s) => recipientLabel(r.key, s)).join(", ")}</td>
           <td data-label="Severity" style={cell}><span style={{ color: SEV_COLOR[r.severity], fontWeight: 600, fontSize: 12 }}>{SEV_LABEL[r.severity]}</span></td>
           <td style={{ ...cell, color: C.muted, fontSize: 12 }}>{r.enabled ? "" : "Off"}</td>
         </tr>
@@ -162,7 +164,7 @@ function RuleEditor({ rules }: { rules: AlertRuleView[] }) {
                     {ALERT_RECIPIENTS.map((p) => {
                       const on = d.sentTo.includes(p);
                       return <button key={p} type="button" aria-pressed={on} style={chip(on)}
-                        onClick={() => set(r.key, { sentTo: on ? d.sentTo.filter((x) => x !== p) : [...d.sentTo, p] })}>{RECIPIENT_LABEL[p]}</button>;
+                        onClick={() => set(r.key, { sentTo: on ? d.sentTo.filter((x) => x !== p) : [...d.sentTo, p] })}>{recipientLabel(r.key, p)}</button>;
                     })}
                   </div>
                 </td>
