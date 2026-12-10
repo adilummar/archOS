@@ -245,7 +245,10 @@ async function present(tx: AuthTx, cfg: KindConfig, rows: any[], scope: Scope, n
   const tname = new Map(types.map((t) => [t.id, t.name]));
   const aname = new Map(assignees.map((u) => [u.id, u.name]));
   const mTypeIds = cfg.model === "meeting" ? Array.from(new Set(rows.map((r) => r.meetingTypeId).filter(Boolean))) as string[] : [];
-  const organiserIds = cfg.model === "meeting" ? Array.from(new Set(rows.map((r) => r.organiserId).filter(Boolean))) as string[] : [];
+  const organiserIds = cfg.model === "meeting" ? Array.from(new Set(rows.flatMap((r) => [r.organiserId, r.minutesFinalisedById]).filter(Boolean))) as string[] : [];
+  const revisionCounts = cfg.model === "meeting"
+    ? new Map((await tx.meetingMinutesRevision.groupBy({ by: ["meetingId"], where: { meetingId: { in: ids } }, _count: { _all: true } })).map((g) => [g.meetingId, g._count._all]))
+    : new Map<string, number>();
   const [mTypes, organisers] = await Promise.all([
     mTypeIds.length ? tx.meetingType.findMany({ where: { id: { in: mTypeIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
     organiserIds.length ? tx.user.findMany({ where: { id: { in: organiserIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
@@ -259,6 +262,10 @@ async function present(tx: AuthTx, cfg: KindConfig, rows: any[], scope: Scope, n
       meetingTypeName: r.meetingTypeId ? mtname.get(r.meetingTypeId) ?? null : null,
       organiserName: r.organiserId ? oname.get(r.organiserId) ?? null : null,
       canCancel: scope.all || scope.leadIds.has(r.projectId) || (canManage(scope, r.projectId) && r.organiserId === ctx.userId),
+      // Step 4: finalising / amending final minutes and correcting a held meeting's times: the organiser or an Admin.
+      canFinalise: scope.all || (canManage(scope, r.projectId) && r.organiserId === ctx.userId),
+      minutesFinalisedByName: r.minutesFinalisedById ? oname.get(r.minutesFinalisedById) ?? null : null,
+      minutesRevisionCount: revisionCounts.get(r.id) ?? 0,
     } : {}),
     ...(seeExpense ? {} : { expenseNote: undefined }),
     projectName: pname.get(r.projectId) ?? null,
@@ -466,6 +473,9 @@ export function makeEventService(kind: EventKind) {
       if (row.status !== "held") throw httpError("Only the notes of a held record can be amended", 409, "NOT_HELD");
       const data: any = {};
       const n = optText(input[cfg.notesField], cfg.notesField); if (n !== undefined) data[cfg.notesField] = n;
+      if (kind === "meeting" && n !== undefined && row.minutesStatus === "final" && n !== row.outcome) {
+        throw httpError("These minutes are final: amend them in the Minutes section (the change is kept in the history)", 409, "MINUTES_FINAL");
+      }
       if (kind === "meeting") { const x = optText(input.expenseNote, "Expense note", 1000); if (x !== undefined) data.expenseNote = x; }
       if (!Object.keys(data).length) throw httpError("Nothing to amend", 422);
       const updated = await d(tx, cfg).update({ where: { id }, data });
@@ -552,3 +562,21 @@ export async function projectHasEventRecordsTx(tx: AuthTx, projectId: string): P
   const [m, v, r, i] = await Promise.all([tx.meeting.count({ where: { projectId } }), tx.siteVisit.count({ where: { projectId } }), tx.siteReport.count({ where: { projectId } }), tx.siteIssue.count({ where: { projectId } })]);
   return m + v + r + i > 0;
 }
+
+// ─── Meeting helpers for the step 4 services (minutes, timer, attendance) ────────────────────────────────────────────
+/** Loads a meeting the caller can see (row locked when `lock`), with what they may do to it. */
+export async function meetingContextTx(tx: AuthTx, ctx: AuthContext, id: string, lock = false) {
+  const scope = await scopeOf(tx, ctx, "meeting");
+  let row = await loadRow(tx, ctx, CONFIG.meeting, id, scope);
+  if (lock) { await lockRow(tx, CONFIG.meeting, id); row = await loadRow(tx, ctx, CONFIG.meeting, id, scope); }
+  const manage = canManage(scope, row.projectId);
+  return { row, scope, canManage: manage, isAdmin: scope.all, isOrganiser: manage && row.organiserId === ctx.userId };
+}
+/** The API shape of meetings (same as GET /meetings). */
+export async function presentMeetingsTx(tx: AuthTx, ctx: AuthContext, rows: object[], scope: Scope) {
+  return present(tx, CONFIG.meeting, rows, scope, new Date(), ctx);
+}
+export async function logMeetingActivityTx(tx: AuthTx, ctx: AuthContext, projectId: string, id: string, action: string, description: string, metadata: Record<string, unknown> = {}) {
+  return logActivity(tx, ctx, CONFIG.meeting, projectId, id, action, description, metadata);
+}
+export async function firmTodayTx(tx: AuthTx, firmId: string) { return getTodayInTimezone(await firmTimezone(tx, firmId)); }
