@@ -166,7 +166,7 @@ the Gate A dump discards anything written after the deploy.
     list has Meeting reminder (on, 1 day).
   - Each person's list: Admin and Staff One (organiser) may cancel and finalise; Demo Lead may cancel only; Staff Two neither.
 - Health 200 after; error log 42,125 B before and after.
-- **Test records left in the demo firm** (Demo Villa Project): meeting MT-2026-001 (held, final minutes, 1 amendment),
+- **Test records left in the demo firm** (owner 2026-12-10: keep them, for viewing the screens later) (Demo Villa Project): meeting MT-2026-001 (held, final minutes, 1 amendment),
   follow-up MT-2026-002 (scheduled tomorrow 09:00, so it raises reminders until then and then shows overdue), action item
   "Gate D test: send revised floor plan" → a task (assignee Demo Staff Two, due 2026-12-14, stage
   Concept Design), action item "Gate D test: client confirms tiles" (Client, open).
