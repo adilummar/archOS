@@ -73,8 +73,8 @@ Claude account). If a new account does not seem to know the facts below, read th
   no baseUrl).
 - Known failures that are NOT regressions (same on a clean baseline): `test_phase2a_scope`,
   `test_admin_tasks_verification`, `test_team_lead_auto_assign`, `test_task_sequence_blocker`,
-  `test_task_tab_alignment`; `test_phase2_remediation` depends on state; `test_weekly_attendance_privacy` fails
-  on weekends only; m5 purge-role checks are BLOCKED (they need a superuser GRANT). Check TASKS.md for the latest list.
+  `test_task_tab_alignment`; `test_phase2_remediation` depends on state; `test_weekly_attendance_privacy` failed
+  on weekends only until row 146 fixed it; m5 purge-role checks are BLOCKED (they need a superuser GRANT). Check TASKS.md for the latest list.
 
 ## 5. Staging and production (facts only, no credentials)
 
