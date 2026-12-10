@@ -422,7 +422,7 @@ export default function ProjectDetailPage() {
           />
         );
       case "meetings":
-        return <MeetingsTab project={project} />;
+        return <MeetingsTab project={project} onShowSiteVisits={() => setActiveTab("site-visits")} />;
       case "site-visits":
         return <SiteVisitsTab project={project} />;
       case "calendar":
