@@ -2,8 +2,8 @@
  * Numbers for the project Meetings tab (meetings redesign step 2, docs/MEETINGS_PLAN.md). Pure functions over the meetings the
  * API returned, so they can be unit-tested (test_meeting_stats.ts).
  *
- * Time in meetings = the scheduled duration of each HELD meeting. Step 4 adds actual start / end times; once a meeting has them,
- * they will replace its scheduled duration here.
+ * Time in meetings = each HELD meeting's actual time (timer start / end, step 4) where recorded, else its scheduled duration.
+ * "% of planned" compares actual with scheduled time over the held meetings that were timed.
  */
 import { addDays, endOfMonth, format, parseISO, startOfMonth, startOfWeek } from "date-fns";
 
@@ -16,7 +16,17 @@ export interface MeetingLike {
   overdue: boolean;
   meetingTypeName?: string | null;
   attendees: Array<{ userId: string; name: string; attended: boolean | null }>;
+  actualStartAt?: string | Date | null;
+  actualEndAt?: string | Date | null;
 }
+
+/** Actual minutes from the timer, or null when the meeting was not timed. */
+export function actualMinutesOf(m: Pick<MeetingLike, "actualStartAt" | "actualEndAt">): number | null {
+  if (!m.actualStartAt || !m.actualEndAt) return null;
+  return Math.round((new Date(m.actualEndAt).getTime() - new Date(m.actualStartAt).getTime()) / 60000);
+}
+/** Minutes a held meeting counts for: actual when timed, else scheduled. */
+export const spentMinutes = (m: MeetingLike) => actualMinutesOf(m) ?? m.durationMinutes;
 
 export interface Ranges { weekStart: string; weekEnd: string; monthStart: string; monthEnd: string }
 
@@ -39,6 +49,8 @@ export interface MeetingStats {
   scheduledThisWeekMinutes: number; // still scheduled, dated this week
   byType: TimeBreakdown[]; // held minutes per meeting type, largest first
   byPerson: TimeBreakdown[]; // held minutes per person who attended, largest first
+  timed: number; // held meetings with actual times
+  pctOfPlanned: number | null; // actual / scheduled over the timed held meetings, rounded %
 }
 
 function sortedBreakdown(map: Map<string, number>): TimeBreakdown[] {
@@ -49,13 +61,16 @@ export function meetingStats(meetings: MeetingLike[], today: string): MeetingSta
   const r = rangesFor(today);
   const live = meetings.filter((m) => m.status !== "cancelled");
   const held = meetings.filter((m) => m.status === "held");
-  const heldMinutes = held.reduce((s, m) => s + m.durationMinutes, 0);
+  const heldMinutes = held.reduce((s, m) => s + spentMinutes(m), 0);
+  const timed = held.filter((m) => actualMinutesOf(m) !== null);
+  const plannedTimed = timed.reduce((s, m) => s + m.durationMinutes, 0);
+  const actualTimed = timed.reduce((s, m) => s + (actualMinutesOf(m) ?? 0), 0);
   const byType = new Map<string, number>();
   const byPerson = new Map<string, number>();
   for (const m of held) {
     const type = m.meetingTypeName || "No type";
-    byType.set(type, (byType.get(type) ?? 0) + m.durationMinutes);
-    for (const a of m.attendees) if (a.attended === true) byPerson.set(a.name, (byPerson.get(a.name) ?? 0) + m.durationMinutes);
+    byType.set(type, (byType.get(type) ?? 0) + spentMinutes(m));
+    for (const a of m.attendees) if (a.attended === true) byPerson.set(a.name, (byPerson.get(a.name) ?? 0) + spentMinutes(m));
   }
   return {
     thisWeek: live.filter((m) => inRange(m.date, r.weekStart, r.weekEnd)).length,
@@ -66,6 +81,8 @@ export function meetingStats(meetings: MeetingLike[], today: string): MeetingSta
     scheduledThisWeekMinutes: meetings.filter((m) => m.status === "scheduled" && inRange(m.date, r.weekStart, r.weekEnd)).reduce((s, m) => s + m.durationMinutes, 0),
     byType: sortedBreakdown(byType),
     byPerson: sortedBreakdown(byPerson),
+    timed: timed.length,
+    pctOfPlanned: plannedTimed ? Math.round((actualTimed / plannedTimed) * 100) : null,
   };
 }
 

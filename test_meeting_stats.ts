@@ -2,7 +2,7 @@
  * Meetings tab numbers (src/lib/meeting-stats.ts). Pure functions: no database.
  * Run: npx ts-node --transpile-only --compiler-options '{"module":"CommonJS","moduleResolution":"node"}' test_meeting_stats.ts
  */
-import { agendaSummary, hm, meetingStats, rangesFor, startsIn, timeRange, type MeetingLike } from "./src/lib/meeting-stats";
+import { actualMinutesOf, agendaSummary, hm, meetingStats, rangesFor, startsIn, timeRange, type MeetingLike } from "./src/lib/meeting-stats";
 
 let pass = 0, fail = 0;
 function check(cond: unknown, label: string) { if (cond) { pass++; console.log(`  PASS  ${label}`); } else { fail++; console.log(`  FAIL  ${label}`); } }
@@ -51,6 +51,20 @@ check(timeRange("10:00", 60) === "10:00 – 11:00" && timeRange("23:30", 60) ===
 check(agendaSummary("1. Site brief\n2. Client requirements\n3. Scope & fee") === "Site brief · client requirements · scope & fee", "agenda summary drops list numbers");
 check(agendaSummary("- a\n- b\n- c\n- d\n- e\n- f") === "a · b · c · d · +2 more", "agenda summary caps at 4 items");
 check(agendaSummary(null) === "" && agendaSummary("  \n ") === "", "empty agenda");
+
+console.log("\n[4] Actual times (step 4 timer)");
+const timedList: MeetingLike[] = [
+  mk({ status: "held", durationMinutes: 60, meetingTypeName: "Design review", attendees: [att("Ziyad", true)], actualStartAt: "2026-12-08T04:30:00.000Z", actualEndAt: "2026-12-08T05:45:00.000Z" }),
+  mk({ status: "held", durationMinutes: 60, meetingTypeName: "Design review", attendees: [att("Ziyad", true)], actualStartAt: "2026-12-09T04:30:00.000Z", actualEndAt: "2026-12-09T05:15:00.000Z" }),
+  mk({ status: "held", durationMinutes: 30, meetingTypeName: null, attendees: [] }),
+  mk({ status: "held", durationMinutes: 45, attendees: [], actualStartAt: "2026-12-09T04:30:00.000Z", actualEndAt: null }),
+];
+const t = meetingStats(timedList, TODAY);
+check(t.heldMinutes === 75 + 45 + 30 + 45, `timed meetings count their actual minutes, the rest their scheduled length (got ${t.heldMinutes})`);
+check(t.timed === 2 && t.pctOfPlanned === 100, `% of planned covers timed meetings only: 120 of 120 min = 100% (got ${t.timed}, ${t.pctOfPlanned})`);
+check(t.byType[0].label === "Design review" && t.byType[0].minutes === 120 && t.byPerson[0].minutes === 120, "by type and by person use actual minutes too");
+check(meetingStats(list, TODAY).pctOfPlanned === null && meetingStats(list, TODAY).timed === 0, "no timed meetings: no % of planned");
+check(actualMinutesOf({ actualStartAt: "2026-12-09T04:30:00.000Z", actualEndAt: "2026-12-09T05:10:00.000Z" }) === 40 && actualMinutesOf({ actualStartAt: "2026-12-09T04:30:00.000Z" }) === null, "actualMinutesOf");
 
 console.log(`\n=== meeting stats: ${pass} passed, ${fail} failed ===`);
 if (fail) process.exit(1);

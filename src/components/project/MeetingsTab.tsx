@@ -15,7 +15,8 @@ import { format, parseISO } from "date-fns";
 import { CalendarDays, Plus, Video } from "lucide-react";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useProjects } from "@/hooks/useProjects";
-import { useActionItems, useEvents, useSiteIssues, type ActionItemRecord, type EventRecord } from "@/hooks/useEvents";
+import { useActionItems, useEvents, useMeetingMinutesMutations, useSiteIssues, type ActionItemRecord, type EventRecord } from "@/hooks/useEvents";
+import { toast } from "@/lib/store/toast.store";
 import { isItemOverdue } from "@/components/meetings/ActionItems";
 import { EventPanel } from "@/components/events/EventPanel";
 import { C, MODE_LABEL, type Person } from "@/components/events/EventDialogs";
@@ -39,6 +40,7 @@ const pill = (color: string): React.CSSProperties => ({ display: "inline-flex", 
 const smallBtn = (primary = false): React.CSSProperties => ({ minHeight: 32, padding: "0 14px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer", border: primary ? 0 : `1px solid ${C.line}`, background: primary ? C.green : "transparent", color: primary ? "#0B0B0B" : C.text, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, textDecoration: "none" });
 const seg = (on: boolean): React.CSSProperties => ({ padding: "5px 10px", fontSize: 11, borderRadius: 6, border: 0, cursor: "pointer", background: on ? "rgba(111,220,149,0.16)" : "transparent", color: on ? C.green : C.muted, fontWeight: on ? 600 : 400, whiteSpace: "nowrap" });
 const fmt = (d: string, f: string) => { try { return format(parseISO(d), f); } catch { return d; } };
+const running = (m: EventRecord) => !!m.actualStartAt && !m.actualEndAt;
 const STATUS: Record<EventRecord["status"], { color: string; label: string }> = { scheduled: { color: C.blue, label: "Scheduled" }, held: { color: C.green, label: "Held" }, cancelled: { color: C.red, label: "Cancelled" } };
 
 export function MeetingsTab({ project, onShowSiteVisits }: MeetingsTabProps) {
@@ -63,6 +65,7 @@ function MeetingsOverview({ projectId, onShowSiteVisits }: { projectId: string; 
   const issuesQ = useSiteIssues(firmId, projectId, issuesOn);
   const projectsQ = useProjects(firmId);
   const actionsQ = useActionItems(firmId, projectId);
+  const minutesMut = useMeetingMinutesMutations();
 
   const [filter, setFilter] = useState<Filter>("upcoming");
   const [drawer, setDrawer] = useState<{ id?: string } | null>(null);
@@ -83,8 +86,9 @@ function MeetingsOverview({ projectId, onShowSiteVisits }: { projectId: string; 
   const stats = useMemo(() => meetingStats(meetings, today), [meetings, today]);
   const r = rangesFor(today);
   const scheduled = meetings.filter((m) => m.status === "scheduled").sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-  const overdue = scheduled.filter((m) => m.overdue);
-  const next = scheduled.find((m) => !m.overdue);
+  // A meeting whose timer is running is in progress, not overdue: it shows as the next meeting.
+  const overdue = scheduled.filter((m) => m.overdue && !running(m));
+  const next = scheduled.find(running) ?? scheduled.find((m) => !m.overdue);
   const held = meetings.filter((m) => m.status === "held").sort((a, b) => b.startsAt.localeCompare(a.startsAt));
   const cancelled = meetings.filter((m) => m.status === "cancelled").sort((a, b) => b.startsAt.localeCompare(a.startsAt));
   const notCancelledAsc = meetings.filter((m) => m.status !== "cancelled").sort((a, b) => a.startsAt.localeCompare(b.startsAt));
@@ -131,9 +135,15 @@ function MeetingsOverview({ projectId, onShowSiteVisits }: { projectId: string; 
   const where = (m: EventRecord) => [m.mode ? MODE_LABEL[m.mode] ?? m.mode : null, m.location].filter(Boolean).join(" · ");
   const invited = (m: EventRecord) => m.attendees.length + (m.clientAttending ? 1 : 0) + (m.consultants?.length ?? 0);
   const joinHref = (m: EventRecord) => (isHttpUrl(m.meetingLink) ? m.meetingLink! : null);
+  // Join also starts the meeting timer (step 4) on the meeting's day, if nobody started it yet; the link opens either way.
+  const onJoin = (m: EventRecord) => {
+    if (m.canManage && m.status === "scheduled" && !m.actualStartAt && m.date <= today) {
+      minutesMut.timer.mutate({ id: m.id, data: { action: "start" } }, { onSuccess: () => toast("Meeting started: the timer is running", "success") });
+    }
+  };
 
   const row = (m: EventRecord) => {
-    const st = m.overdue ? { color: C.amber, label: "Overdue" } : STATUS[m.status];
+    const st = running(m) ? { color: C.green, label: "In progress" } : m.overdue ? { color: C.amber, label: "Overdue" } : STATUS[m.status];
     return (
       <button key={m.id} type="button" onClick={() => setDrawer({ id: m.id })} data-testid="meeting-row" data-status={m.status}
         style={{ display: "flex", gap: 12, alignItems: "center", textAlign: "left", padding: "10px 6px", border: 0, borderBottom: `1px solid ${C.line}`, background: "transparent", cursor: "pointer", color: C.text, width: "100%", opacity: m.status === "cancelled" ? 0.75 : 1 }}>
@@ -182,11 +192,11 @@ function MeetingsOverview({ projectId, onShowSiteVisits }: { projectId: string; 
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
                   <span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
                     <span style={pill(C.green)}>Next meeting</span>
-                    <span style={{ fontSize: 12, color: C.green }} data-testid="next-countdown">{startsIn(next.startsAt, now)}</span>
+                    <span style={{ fontSize: 12, color: C.green }} data-testid="next-countdown">{running(next) ? "in progress" : startsIn(next.startsAt, now)}</span>
                   </span>
                   <span style={{ display: "inline-flex", gap: 8 }}>
                     <button type="button" style={smallBtn()} onClick={() => setDrawer({ id: next.id })} data-testid="next-open">Open</button>
-                    {joinHref(next) && <a href={joinHref(next)!} target="_blank" rel="noopener noreferrer" style={smallBtn(true)} data-testid="next-join"><Video size={13} /> Join</a>}
+                    {joinHref(next) && <a href={joinHref(next)!} target="_blank" rel="noopener noreferrer" style={smallBtn(true)} data-testid="next-join" onClick={() => onJoin(next)}><Video size={13} /> Join</a>}
                   </span>
                 </div>
                 <div style={{ fontSize: 18, fontWeight: 600, color: C.text, margin: "10px 0 6px" }}>{next.title}</div>
@@ -293,9 +303,14 @@ function MeetingsOverview({ projectId, onShowSiteVisits }: { projectId: string; 
                 <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>
                   Avg {hm(stats.avgHeldMinutes ?? 0)} per meeting{stats.scheduledThisWeekMinutes ? ` · ${hm(stats.scheduledThisWeekMinutes)} scheduled this week` : ""}
                 </div>
+                {stats.pctOfPlanned !== null && (
+                  <div style={{ fontSize: 12, color: stats.pctOfPlanned > 110 ? C.amber : C.muted, marginTop: 4 }} data-testid="time-pct">
+                    {stats.pctOfPlanned}% of planned time ({stats.timed} of {stats.held} timed)
+                  </div>
+                )}
                 <div style={{ fontSize: 12, color: C.muted, marginTop: 10, lineHeight: 1.5 }} data-testid="time-by-type"><span style={{ color: C.text }}>By type:</span> {breakdown(stats.byType)}</div>
                 {stats.byPerson.length > 0 && <div style={{ fontSize: 12, color: C.muted, marginTop: 4, lineHeight: 1.5 }} data-testid="time-by-person"><span style={{ color: C.text }}>By person:</span> {breakdown(stats.byPerson)}</div>}
-                <div style={{ fontSize: 11, color: C.muted, marginTop: 10 }}>Uses each held meeting&apos;s scheduled length; actual start and end times come with the meeting timer.</div>
+                <div style={{ fontSize: 11, color: C.muted, marginTop: 10 }}>Uses the meeting timer where it was used, else the scheduled length.</div>
               </>
             )}
           </div>
