@@ -16,6 +16,7 @@ export interface EventScheduleChange {
   id: string; fromDate: string; fromTime: string; fromDuration: number; toDate: string; toTime: string; toDuration: number;
   reason: string | null; changedById: string; changedByName: string | null; changedAt: string;
 }
+export interface MeetingLink { id: string; code: string | null; title: string; date: string; time: string; status: "scheduled" | "held" | "cancelled" }
 export interface EventRecord {
   id: string; firmId: string; projectId: string; projectName: string | null;
   /** meeting: title; site visit: purpose */
@@ -37,6 +38,8 @@ export interface EventRecord {
   // Step 4: minutes (Discussion = minutesNotes, Decisions = outcome), the timer and who may finalise / correct a held meeting.
   minutesNotes?: string | null; minutesStatus?: "draft" | "final"; minutesFinalisedAt?: string | null; minutesFinalisedByName?: string | null;
   minutesRevisionCount?: number; canFinalise?: boolean; actualStartAt?: string | null; actualEndAt?: string | null;
+  // Step 5: the follow-up this meeting created (nextMeeting) and the meeting this one follows (followUpOf).
+  nextMeetingDate?: string | null; nextMeetingId?: string | null; nextMeeting?: MeetingLink | null; followUpOf?: MeetingLink | null;
 }
 
 export const eventKeys = {
@@ -251,6 +254,7 @@ export function useMeetingMinutesMutations() {
     save: useMutation({ mutationFn: (v: { id: string; data: { notes?: string | null; outcome?: string | null; reason?: string | null } }) => api.patch<EventRecord>(`/api/v1/meetings/${v.id}/minutes`, v.data), ...opts }),
     finalise: useMutation({ mutationFn: (id: string) => api.post<EventRecord>(`/api/v1/meetings/${id}/minutes/finalise`, {}), ...opts }),
     timer: useMutation({ mutationFn: (v: { id: string; data: { action: "start" | "stop" | "set"; actualStartAt?: string | null; actualEndAt?: string | null } }) => api.post<EventRecord>(`/api/v1/meetings/${v.id}/timer`, v.data), ...opts }),
+    nextMeeting: useMutation({ mutationFn: (v: { id: string; data: { date: string | null; time?: string; cancelExisting?: boolean } }) => api.put<EventRecord>(`/api/v1/meetings/${v.id}/next-meeting`, v.data), ...opts }),
     attendance: useMutation({ mutationFn: (v: { id: string; userId: string; attended: boolean | null }) => api.post<EventRecord>(`/api/v1/meetings/${v.id}/attendance`, { userId: v.userId, attended: v.attended }), ...opts }),
   };
 }

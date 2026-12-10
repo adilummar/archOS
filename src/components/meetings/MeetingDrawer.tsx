@@ -25,9 +25,10 @@ import { useAuthStore } from "@/lib/store/auth.store";
 import { useEventClashes, useEventMutations, type ClashPerson, type EventRecord } from "@/hooks/useEvents";
 import { ActionItemsSection, useActionSummary } from "@/components/meetings/ActionItems";
 import { MinutesSection, TimeSection, minutesState, timeState } from "@/components/meetings/MeetingMinutes";
+import { FollowUpSection, followUpState } from "@/components/meetings/MeetingFollowUp";
 
 type Mode = "quick" | "complete";
-type SectionId = "details" | "team" | "minutes" | "actions" | "time" | "status";
+type SectionId = "details" | "team" | "minutes" | "actions" | "time" | "follow" | "status";
 type SectionState = "not_started" | "in_progress" | "completed";
 type TargetStatus = "scheduled" | "held" | "cancelled";
 type MeetingMode = "in_person" | "phone" | "google_meet" | "teams";
@@ -96,7 +97,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
 
   const [mode, setMode] = useState<Mode>(isNew ? "quick" : "complete");
   const [closed, setClosed] = useState<Set<SectionId>>(new Set());
-  const allIds: SectionId[] = isNew ? ["details", "team", "status"] : ["details", "team", "minutes", "actions", "time", "status"];
+  const allIds: SectionId[] = isNew ? ["details", "team", "status"] : ["details", "team", "minutes", "actions", "time", "follow", "status"];
   const allClosed = allIds.every((id) => closed.has(id));
   const toggle = (id: SectionId) => setClosed((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
@@ -162,9 +163,11 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
   const actionSummary = useActionSummary(projectId, meeting, today);
   const mState = meeting ? minutesState(meeting) : null;
   const tState = meeting ? timeState(meeting) : null;
+  const fState = meeting ? followUpState(meeting) : null;
   const state: Record<SectionId, SectionState> = {
     minutes: mState?.state ?? "not_started",
     time: tState?.state ?? "not_started",
+    follow: fState?.state ?? "not_started",
     actions: !actionSummary || actionSummary.total === 0 ? "not_started" : actionSummary.open > 0 ? "in_progress" : "completed",
     details: place && agenda.trim() ? "completed" : place || agenda.trim() ? "in_progress" : "not_started",
     team: chosen.length > 0 || client || consultants.length > 0 ? "completed" : "not_started",
@@ -174,6 +177,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
   const stateLabel: Record<SectionId, string> = {
     minutes: mState?.label ?? "",
     time: tState?.label ?? "",
+    follow: fState?.label ?? "",
     details: { completed: "Completed", in_progress: "In progress", not_started: "Not started" }[state.details],
     team: invitedCount > 0 ? `${invitedCount} invited` : "Nobody invited",
     actions: !actionSummary ? "" : actionSummary.total === 0 ? "None yet" : actionSummary.open === 0 ? "All done"
@@ -302,6 +306,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
   const sectionBody: Record<SectionId, React.ReactNode> = {
     minutes: meeting ? <MinutesSection meeting={meeting} /> : null,
     time: meeting ? <TimeSection meeting={meeting} today={today} /> : null,
+    follow: meeting ? <FollowUpSection meeting={meeting} today={today} /> : null,
     actions: meeting ? <ActionItemsSection meeting={meeting} members={members} today={today} canManage={meeting.canManage} /> : null,
     details: (
       <div style={{ display: "grid", gap: 12 }}>
@@ -393,6 +398,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
     status: { title: "Meeting status", sub: "Scheduled, held or cancelled" },
     minutes: { title: "Minutes of meeting", sub: "Discussion and decisions; draft or final" },
     time: { title: "Time & attendance", sub: "Timer, actual time, who was present" },
+    follow: { title: "Next meeting", sub: "Schedules the follow-up and its reminder" },
     actions: { title: "Action items", sub: "Who does what by when; earlier items to review" },
   };
 
@@ -490,7 +496,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
       {twoCols ? (
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 12, alignItems: "start" }}>
           <div style={{ display: "grid", gap: 12 }}>{section("details")}{!isNew && section("minutes")}{!isNew && section("actions")}</div>
-          <div style={{ display: "grid", gap: 12 }}>{section("team")}{!isNew && section("time")}{section("status")}</div>
+          <div style={{ display: "grid", gap: 12 }}>{section("team")}{!isNew && section("time")}{!isNew && section("follow")}{section("status")}</div>
         </div>
       ) : (
         <div style={{ display: "grid", gap: 12 }}>{allIds.map(section)}</div>
