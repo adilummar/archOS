@@ -1,4 +1,4 @@
-# Staging rollout plan, 2026-12-10: Meetings redesign (steps 1-5). NOT STARTED: every gate needs the owner's go
+# Staging rollout plan, 2026-12-10: Meetings redesign (steps 1-5). Gate A DONE (backups 20261210_045326); Gates B-D pending the owner's go
 
 Each gate needs the owner's go in the session. Production is not part of it.
 
@@ -84,6 +84,28 @@ the Gate A dump discards anything written after the deploy.
 11. As demo Staff: can schedule and edit, cannot cancel someone else's meeting or finalise minutes, cannot make a task.
 12. As demo Team Lead (if a login exists): can cancel on own projects and make tasks; cannot finalise others' minutes.
 13. Site visits still work (shared guard): open a held visit, amend its observations.
+
+## 4a. Gate A record (server time 2026-12-10 04:53 UTC = 10:23 IST; owner said "Yes, run Gate A")
+
+- Read-only: RELEASE_COMMIT dffe4b4, BUILD_ID soGoWQVW0hBD4u0gDGPX2, health 200. archos-staging online (restarts 5, since
+  2026-12-10 03:06 UTC); archos-prod online (restarts 0, since 2026-12-04, untouched).
+- Migrations: 24, none unfinished, last 20261211_alert_centre (2026-12-09 20:01 UTC). None of the 4 meeting migrations, no
+  MeetingType / MeetingActionItem / MeetingActionItemReview / MeetingMinutesRevision, no new Meeting columns.
+- Migrate role archos_staging_dba owns Meeting, SiteVisit and fn_event_guard_update (CREATE OR REPLACE and DISABLE
+  TRIGGER will work). App roles present: archos_dba, archos_runtime, archos_app_role, archos_platform,
+  archos_staging_app_role, archos_staging_platform, archos_staging_runtime, archos_staging_dba.
+- Backfill size: **1 meeting** (archdemo, 2026, scheduled); 0 meetings with a creator from another firm.
+- Firms: archdemo [MEETINGS], demo [MEETINGS, ALERTS], dummy-1, staging-firm, z-plus-studio [none].
+- DB 22 MB; disk 80 GB free of 96 GB; error log 42,125 B.
+- Backups in /var/backups/archos_staging (timestamp 20261210_045326), all verified:
+  - archos_staging_pre_meetings_20261210_045326.dump: 1,553,663 B, sha256 0f4336845a02c941…, sha256sum -c OK,
+    pg_restore listing OK, 47 tables. Not restore-tested (no scratch DB on staging).
+  - release_prev_dffe4b4_20261210_045326.tgz (src, prisma, package files, RELEASE_COMMIT): 898,577 B, 467 files,
+    sha256 6537536d389dfb17…, sha256sum -c OK.
+  - next_prev_dffe4b4_20261210_045326: copy of .next (60 MB), BUILD_ID matches live.
+  - rowcounts_before_20261210_045326.txt (47 tables): Firm 5, User 31, Project 30, Task 489, Meeting 1,
+    MeetingAttendee 1, SiteVisit 3.
+- After: health 200, RELEASE_COMMIT still dffe4b4. Nothing in the app or data changed.
 
 ## 3a. Predeploy record
 
