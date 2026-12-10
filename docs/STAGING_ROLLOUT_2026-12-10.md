@@ -141,6 +141,21 @@ Additive and idempotent. Applied to the local `archos_cr_test` only (owner OK, 2
   API error logger. Health 200, archos-prod 200.
 - Polish idea (not a bug): the "unassigned tasks" alert links to the project's Overview tab; the Tasks tab would be more useful.
 
+## 4f. Follow-up code-only deploy (server time 2026-12-10 ~03:05 UTC; owner said "Yes, deploy to staging")
+
+- Rows 123 (unassigned / grouped overdue alerts open the project's Tasks tab) and 124 (phone and tablet layout). No migration,
+  no package or schema change; only src/components/alerts/AlertCentre.tsx, AlertRulesSettings.tsx and src/lib/alerts.ts differ from 206903e.
+- Local: predeploy-check passed (tsc); alerts engine 63/63. Package archos_staging_dffe4b4.tgz = `git archive HEAD src`, 435 files,
+  772,870 B, sha256 b2873808cd19c91b…0558d0 equal on both sides; no .env / key files.
+- Backups 20261210_030535: release_prev_206903e_20261210_030535.tgz (14,009,375 B) and next_prev_206903e_20261210_030535.
+- Dry run: 3 files changed content, the rest timestamp-only, no deletions. `rsync -a --delete` src, src identical to the package.
+  `npm run build` exit 0, BUILD_ID WZX32nnRND3ZjczLEp8tP -> soGoWQVW0hBD4u0gDGPX2; `pm2 restart archos-staging --update-env` only
+  (restarts 4 -> 5); RELEASE_COMMIT dffe4b4.
+- Checks: health 200 ×3; /demo/login 200; /demo/notifications 307 (signed out); /api/v1/alerts/count unauthenticated 401;
+  x-test-user-id probe 401; new layout CSS and the link fix present in the built chunks; error log 42,125 B before and after;
+  archos-prod online, restarts 0, health 200 (not touched).
+- Rollback: extract release_prev_206903e_20261210_030535.tgz, restore next_prev_206903e_20261210_030535 as .next, restart archos-staging.
+
 ## 5. Rollback
 
 - Code: extract `release_prev_6dc2e31_20261209_195856.tgz` into /opt/archos-staging, restore `next_prev_6dc2e31_20261209_195856`
