@@ -310,7 +310,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
     actions: meeting ? <ActionItemsSection meeting={meeting} members={members} today={today} canManage={meeting.canManage} /> : null,
     details: (
       <div style={{ display: "grid", gap: 12 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr", gap: 10 }}>
+        <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr", gap: 10 }}>
           <div>{fieldLabel("Duration (min)", "mt-dur")}
             <input id="mt-dur" type="number" min={5} max={1440} style={input} value={duration} onChange={(e) => setDuration(e.target.value)} disabled={!isNew || busy} title={!isNew ? "Use Reschedule to change it" : undefined} /></div>
           <div>{fieldLabel("Mode", "mt-mode")}
@@ -452,7 +452,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
       )}
       <div>{fieldLabel("Meeting title", "mt-title", true)}
         <input id="mt-title" style={input} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} disabled={!editable || busy} placeholder="e.g. Initial meeting" autoFocus={isNew} /></div>
-      <div style={{ display: "grid", gridTemplateColumns: isNew && mode === "quick" ? "1fr 1fr 0.8fr" : "1fr 1fr", gap: 10 }}>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: isNew && mode === "quick" ? "1fr 1fr 0.8fr" : "1fr 1fr", gap: 10 }}>
         <div>{fieldLabel("Date", "mt-date", true)}<input id="mt-date" type="date" style={input} value={date} onChange={(e) => setDate(e.target.value)} disabled={!isNew || busy} /></div>
         <div>{fieldLabel("Time", "mt-time", true)}<input id="mt-time" type="time" style={input} value={time} onChange={(e) => setTime(e.target.value)} disabled={!isNew || busy} /></div>
         {isNew && mode === "quick" && <div>{fieldLabel("Minutes", "mt-dur-q")}<input id="mt-dur-q" type="number" min={5} max={1440} style={input} value={duration} onChange={(e) => setDuration(e.target.value)} disabled={busy} /></div>}
@@ -465,7 +465,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
           {editable && <button type="button" style={smallBtn} onClick={() => setDialog("reschedule")} disabled={busy}><RefreshCw size={12} /> Reschedule</button>}
         </div>
       )}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
         <div>{fieldLabel("Meeting type", "mt-type", isNew)}<VisitTypePicker kind="meeting" id="mt-type" value={typeId} onChange={setTypeId} disabled={!editable || busy} /></div>
         <div>{fieldLabel("Organiser", "mt-organiser", true)}
           <select id="mt-organiser" style={input} value={organiserId} onChange={(e) => setOrganiserId(e.target.value)} disabled={!editable || busy || !projectId}>
@@ -478,7 +478,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
   const quickBody = (
     <div style={{ display: "grid", gap: 16 }}>
       {topFields}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr", gap: 10 }}>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr", gap: 10 }}>
         <div>{fieldLabel("Mode", "mt-mode-q")}
           <select id="mt-mode-q" style={input} value={meetingMode} onChange={(e) => setMeetingMode(e.target.value as MeetingMode)} disabled={!editable || busy}>
             {MODES.map((x) => <option key={x} value={x}>{MODE_LABEL[x]}</option>)}
@@ -494,7 +494,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
     <div style={{ display: "grid", gap: 16 }}>
       {topFields}
       {twoCols ? (
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 12, alignItems: "start" }}>
+        <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 12, alignItems: "start" }}>
           <div style={{ display: "grid", gap: 12 }}>{section("details")}{!isNew && section("minutes")}{!isNew && section("actions")}</div>
           <div style={{ display: "grid", gap: 12 }}>{section("team")}{!isNew && section("time")}{!isNew && section("follow")}{section("status")}</div>
         </div>

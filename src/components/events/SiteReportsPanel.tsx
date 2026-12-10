@@ -50,7 +50,7 @@ export function ReportDialog({ existing, projects, defaultProjectId, visitsFor, 
                 {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select></div>
           )}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             <div><label style={label} htmlFor="sr-date">Date</label><input id="sr-date" type="date" style={input} value={date} onChange={(e) => setDate(e.target.value)} disabled={busy} /></div>
             <div><label style={label} htmlFor="sr-visit">Linked site visit (optional)</label>
               <select id="sr-visit" style={input} value={visitId} onChange={(e) => setVisitId(e.target.value)} disabled={busy || !!fixedVisitId}>
@@ -61,7 +61,7 @@ export function ReportDialog({ existing, projects, defaultProjectId, visitsFor, 
           <div><label style={label} htmlFor="sr-work">Work completed</label><textarea id="sr-work" style={{ ...input, minHeight: 72, resize: "vertical" }} value={work} onChange={(e) => setWork(e.target.value)} disabled={busy} autoFocus /></div>
           <div><label style={label} htmlFor="sr-issues">Issues / mistakes found</label><textarea id="sr-issues" style={{ ...input, minHeight: 56, resize: "vertical" }} value={issues} onChange={(e) => setIssues(e.target.value)} disabled={busy} /></div>
           <div><label style={label} htmlFor="sr-mat">Materials received</label><input id="sr-mat" style={input} value={materials} onChange={(e) => setMaterials(e.target.value)} disabled={busy} /></div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             <div><label style={label} htmlFor="sr-weather">Weather</label><input id="sr-weather" style={input} value={weather} onChange={(e) => setWeather(e.target.value)} maxLength={200} disabled={busy} /></div>
             <div><label style={label} htmlFor="sr-workers">Workers present</label><input id="sr-workers" type="number" min={0} style={input} value={workers} onChange={(e) => setWorkers(e.target.value)} disabled={busy} /></div>
           </div>
@@ -213,7 +213,7 @@ export function SiteReportsPanel({ projectId }: { projectId?: string }) {
     <div data-testid="reports-panel">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
         <div style={{ fontSize: 14, fontWeight: 700, color: C.text }}>Site reports <span style={{ color: C.muted, fontWeight: 400, fontSize: 12 }}>{(q.data ?? []).length}</span></div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div className={projectId ? undefined : "m-filters"} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {!projectId && (
             <>
               <input aria-label="Search site reports" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ minHeight: 34, padding: "0 10px", borderRadius: 8, background: "#0F0F0F", color: C.text, border: `1px solid ${C.line}`, fontSize: 12 }} />

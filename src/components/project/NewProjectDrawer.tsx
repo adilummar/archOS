@@ -566,6 +566,7 @@ export function NewProjectDrawer({ open, onClose }: Props) {
       </div>
 
       <div
+        className="m-stack"
         style={{
           display: "grid",
           gridTemplateColumns: expanded ? "1.4fr 1fr 1fr 1.2fr" : "1fr 1fr",
@@ -717,7 +718,7 @@ export function NewProjectDrawer({ open, onClose }: Props) {
 
   const sectionBody: Record<SectionId, React.ReactNode> = {
     timeline: (
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
         <Field label="Start date">
           <input type="date" value={form.startDate} onChange={(e) => set("startDate", e.target.value)} style={inputStyle(false)} />
         </Field>
@@ -1049,7 +1050,7 @@ export function NewProjectDrawer({ open, onClose }: Props) {
         {mode === "quick" ? (
           quickCard
         ) : expanded ? (
-          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 320px", gap: 20, alignItems: "start" }}>
+          <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 320px", gap: 20, alignItems: "start" }}>
             {sectionsList}
             {summaryColumn}
           </div>
@@ -1388,7 +1389,7 @@ function StatusEditor({
         On hold creates the project already paused, with the reason on record. Cancelling is done later from the
         project page by an admin.
       </p>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, opacity: onHold ? 1 : 0.6 }}>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, opacity: onHold ? 1 : 0.6 }}>
         <Field label="Reason" required={onHold}>
           <select
             value={form.statusReason}

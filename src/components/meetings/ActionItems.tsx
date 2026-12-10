@@ -186,7 +186,7 @@ function ToTask({ item, onClose }: { item: ActionItemRecord; onClose: () => void
   return (
     <div style={{ display: "grid", gap: 8, marginTop: 8, paddingLeft: 30 }} data-testid="action-item-task-form">
       <div style={{ fontSize: 12, color: C.muted }}>New task for {item.ownerLabel}{item.dueDate ? `, due ${fmtDay(item.dueDate)}` : ""}.</div>
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.6fr) minmax(0,1fr)", gap: 8 }}>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "minmax(0,1.6fr) minmax(0,1fr)", gap: 8 }}>
         <select aria-label="Stage" style={{ ...input, minHeight: 34 }} value={chosen} onChange={(e) => setStageId(e.target.value)} disabled={busy || stagesQ.isLoading}>
           {stagesQ.isLoading && <option>Loading stages…</option>}
           {!stagesQ.isLoading && stages.length === 0 && <option value="">This project has no stages</option>}
@@ -241,7 +241,7 @@ function ItemForm({ meeting, members, item, onDone }: { meeting: EventRecord; me
     <div style={{ display: "grid", gap: 8, border: `1px dashed ${C.line}`, borderRadius: 10, padding: 10 }} data-testid="action-item-form">
       <input aria-label="What needs doing" style={input} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder="What needs doing, e.g. Send revised floor plan" autoFocus disabled={busy}
         onKeyDown={(e) => { if (e.key === "Enter") void submit(); }} data-testid="action-item-title" />
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.3fr) minmax(0,1fr)", gap: 8 }}>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "minmax(0,1.3fr) minmax(0,1fr)", gap: 8 }}>
         <select aria-label="Who" style={input} value={owner} onChange={(e) => setOwner(e.target.value)} disabled={busy} data-testid="action-item-owner">
           <option value="">— Who —</option>
           <optgroup label="Team">{options.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>

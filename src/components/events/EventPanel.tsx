@@ -128,7 +128,7 @@ export function EventPanel({ kind, projectId, firmSlug, renderExtra }: { kind: E
   const header = (
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
       <CountsRow held={held.length} scheduled={scheduled.length} overdue={overdueCount} cancelled={cancelled.length} />
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+      <div className={projectId ? undefined : "m-filters"} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         {!projectId && (
           <>
             <div style={{ position: "relative" }}>

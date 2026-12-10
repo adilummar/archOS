@@ -97,7 +97,7 @@ function AssignTaskDialogInner({ task, project, onClose }: { task: Task; project
     o.avatarInitials || o.name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
   return (
-    <div
+    <div className="m-dialog"
       style={{
         position: "fixed",
         inset: 0,

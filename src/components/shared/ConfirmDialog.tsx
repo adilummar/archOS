@@ -45,7 +45,7 @@ export function ConfirmDialog({
   };
 
   return (
-    <div 
+    <div className="m-dialog" 
       onClick={handleBackdropClick}
       style={{
         position: "fixed",

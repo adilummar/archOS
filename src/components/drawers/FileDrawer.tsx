@@ -700,7 +700,7 @@ export function UploadFileDrawer({ open, project, onClose }: UploadFileDrawerPro
           />
         </Field>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+        <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
           <Field label="Category">
             <select value={category} onChange={(e) => setCategory(e.target.value as FileCategory)} style={inputStyle}>
               {CATEGORY_OPTIONS.map((opt) => (

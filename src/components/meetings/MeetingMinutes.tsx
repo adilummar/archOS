@@ -224,7 +224,7 @@ export function TimeSection({ meeting, today }: { meeting: EventRecord; today: s
         )}
         {correcting && (
           <div style={{ display: "grid", gap: 8, marginTop: 10 }} data-testid="mt-timer-form">
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 8 }}>
+            <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 8 }}>
               <div><label style={label} htmlFor={`mt-as-${meeting.id}`}>Started</label><input id={`mt-as-${meeting.id}`} type="datetime-local" style={input} value={start} onChange={(e) => setStart(e.target.value)} disabled={!!busy} /></div>
               <div><label style={label} htmlFor={`mt-ae-${meeting.id}`}>Ended</label><input id={`mt-ae-${meeting.id}`} type="datetime-local" style={input} value={end} onChange={(e) => setEnd(e.target.value)} disabled={!!busy} /></div>
             </div>

@@ -30,7 +30,7 @@ export function Modal({ title, onClose, busy, children, wide }: { title: string;
     return () => window.removeEventListener("keydown", h);
   }, [busy, onClose]);
   return (
-    <div role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
+    <div className="m-dialog" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
       style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(0,0,0,0.65)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
       <div style={{ width: "100%", maxWidth: wide ? 560 : 440, maxHeight: "92vh", overflowY: "auto", background: C.bg, border: `1px solid ${C.line}`, borderRadius: 12, padding: 20 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
@@ -114,7 +114,7 @@ export function ScheduleDialog({ kind, existing, projects, members, defaultProje
           <div><label style={label} htmlFor="ev-title">{ui.titleLabel}</label>
             <input id="ev-title" style={input} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={ui.titlePh} maxLength={200} disabled={busy} autoFocus /></div>
           {!existing && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+            <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
               <div><label style={label} htmlFor="ev-date">Date</label><input id="ev-date" type="date" style={input} value={date} onChange={(e) => setDate(e.target.value)} disabled={busy} /></div>
               <div><label style={label} htmlFor="ev-time">Time</label><input id="ev-time" type="time" style={input} value={time} onChange={(e) => setTime(e.target.value)} disabled={busy} /></div>
               <div><label style={label} htmlFor="ev-dur">Minutes</label><input id="ev-dur" type="number" min={5} max={1440} style={input} value={duration} onChange={(e) => setDuration(e.target.value)} disabled={busy} /></div>
@@ -122,7 +122,7 @@ export function ScheduleDialog({ kind, existing, projects, members, defaultProje
           )}
           {existing && <div style={{ fontSize: 12, color: C.muted }}>To change the date, time or duration use <b>Reschedule</b> (the old values are kept in the history).</div>}
           {kind === "meeting" && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               <div><label style={label} htmlFor="ev-mode">Mode</label>
                 <select id="ev-mode" style={input} value={mode} onChange={(e) => setMode(e.target.value as typeof mode)} disabled={busy}>
                   {Object.entries(MODE_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -166,7 +166,7 @@ export function RescheduleDialog({ kind, event, onSubmit, onClose }: { kind: Eve
     <Modal title={`Reschedule ${KIND_UI[kind].one}`} onClose={onClose} busy={busy}>
       <form onSubmit={run}>
         <div style={{ fontSize: 12, color: C.muted, marginBottom: 10 }}>Currently {event.date} at {event.time} ({event.durationMinutes} min). The old date and time stay in the history, with who changed them.</div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+        <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
           <div><label style={label} htmlFor="rs-date">New date</label><input id="rs-date" type="date" style={input} value={date} onChange={(e) => setDate(e.target.value)} disabled={busy} /></div>
           <div><label style={label} htmlFor="rs-time">Time</label><input id="rs-time" type="time" style={input} value={time} onChange={(e) => setTime(e.target.value)} disabled={busy} /></div>
           <div><label style={label} htmlFor="rs-dur">Minutes</label><input id="rs-dur" type="number" min={5} max={1440} style={input} value={duration} onChange={(e) => setDuration(e.target.value)} disabled={busy} /></div>

@@ -43,7 +43,7 @@ export function ArchiveTaskDialog({
   };
 
   return (
-    <div
+    <div className="m-dialog"
       style={{
         position: "fixed",
         inset: 0,

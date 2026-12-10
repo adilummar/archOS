@@ -118,7 +118,7 @@ export function EditKeyDetailsModal({
   const isSaving = updateProjectMutation.isPending;
 
   return (
-    <div
+    <div className="m-dialog"
       style={{
         position: "fixed",
         top: 0,
@@ -359,7 +359,7 @@ export function EditKeyDetailsModal({
             </div>
 
             {/* Plot Area & Project Area Row */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               <div>
                 <label
                   style={{
@@ -432,7 +432,7 @@ export function EditKeyDetailsModal({
             </div>
 
             {/* Start Date & Target Handover Date Row */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               <div>
                 <label
                   style={{

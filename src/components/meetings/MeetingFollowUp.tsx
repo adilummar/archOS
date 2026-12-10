@@ -72,7 +72,7 @@ export function FollowUpSection({ meeting, today }: { meeting: EventRecord; toda
       {linked && !live && <div style={{ fontSize: 11, color: C.muted }}>That follow-up is {linked.status}. A new date schedules another one.</div>}
       {can ? (
         <>
-          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.4fr) minmax(0, 1fr)", gap: 8 }}>
+          <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.4fr) minmax(0, 1fr)", gap: 8 }}>
             <div>
               <label htmlFor={`mt-next-date-${meeting.id}`} style={label}>Next meeting date</label>
               <input id={`mt-next-date-${meeting.id}`} type="date" style={input} value={date} min={minDate} onChange={(e) => setDate(e.target.value)} disabled={!!busy} data-testid="mt-next-date" />

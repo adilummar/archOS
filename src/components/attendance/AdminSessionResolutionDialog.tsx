@@ -84,7 +84,7 @@ export function AdminSessionResolutionDialog({
   };
 
   return (
-    <div
+    <div className="m-dialog"
       style={{
         position: "fixed",
         inset: 0,

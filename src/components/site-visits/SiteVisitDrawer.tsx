@@ -320,7 +320,7 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
   const sectionBody: Record<SectionId, React.ReactNode> = {
     details: (
       <div style={{ display: "grid", gap: 12 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1.4fr", gap: 10 }}>
+        <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1.4fr", gap: 10 }}>
           <div>{fieldLabel("Duration (min)", "sv-dur")}
             <input id="sv-dur" type="number" min={5} max={1440} style={input} value={duration} onChange={(e) => setDuration(e.target.value)} disabled={!isNew || busy} title={!isNew ? "Use Reschedule to change it" : undefined} /></div>
           <div>{fieldLabel("Location", "sv-loc")}
@@ -365,12 +365,12 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
       const ro = !reportEditable || busy;
       return (
         <div style={{ display: "grid", gap: 12 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+          <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
             <div>{fieldLabel("Arrived", "sr-arr")}<input id="sr-arr" type="time" style={input} value={arrived} onChange={(e) => setArrived(e.target.value)} disabled={ro} /></div>
             <div>{fieldLabel("Left", "sr-left")}<input id="sr-left" type="time" style={input} value={left} onChange={(e) => setLeft(e.target.value)} disabled={ro} /></div>
             <div>{fieldLabel("Time on site")}<div data-testid="sr-onsite" style={{ ...input, display: "flex", alignItems: "center", color: C.green, fontWeight: 600 }}>{(() => { const mins = minutesBetween(arrived, left); return mins && mins > 0 ? hm(mins) : "–"; })()}</div></div>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+          <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
             <div>{fieldLabel("Report date", "sr-date", true)}<input id="sr-date" type="date" style={input} value={rDate} max={today} onChange={(e) => setRDate(e.target.value)} disabled={ro} /></div>
             <div>{fieldLabel("Weather", "sr-weather")}
               <select id="sr-weather" style={input} value={weather} onChange={(e) => setWeather(e.target.value)} disabled={ro}>
@@ -381,7 +381,7 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
           </div>
           <div>{fieldLabel("Work progress observed", "sr-work", true)}<textarea id="sr-work" style={{ ...input, minHeight: 70, resize: "vertical" }} value={work} onChange={(e) => setWork(e.target.value)} placeholder="What was done on site" disabled={ro} /></div>
           <div>{fieldLabel("Decisions / instructions given", "sr-dec")}<textarea id="sr-dec" style={{ ...input, minHeight: 54, resize: "vertical" }} value={decisions} onChange={(e) => setDecisions(e.target.value)} disabled={ro} /></div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             <div>{fieldLabel("Follow-up priority", "sr-fu")}
               <select id="sr-fu" style={input} value={followUp} onChange={(e) => setFollowUp(e.target.value)} disabled={ro}>
                 <option value="">—</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
@@ -493,7 +493,7 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
     <div style={{ display: "grid", gap: 12 }}>
       <div>{fieldLabel("Visit title", "sv-title", true)}
         <input id="sv-title" style={input} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} disabled={!editableDetails || busy} placeholder="e.g. Plinth checking" autoFocus={isNew} /></div>
-      <div style={{ display: "grid", gridTemplateColumns: isNew && mode === "quick" ? "1fr 1fr 0.8fr" : "1fr 1fr", gap: 10 }}>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: isNew && mode === "quick" ? "1fr 1fr 0.8fr" : "1fr 1fr", gap: 10 }}>
         <div>{fieldLabel("Date", "sv-date", true)}<input id="sv-date" type="date" style={input} value={date} onChange={(e) => setDate(e.target.value)} disabled={!isNew || busy} /></div>
         <div>{fieldLabel("Time", "sv-time", true)}<input id="sv-time" type="time" style={input} value={time} onChange={(e) => setTime(e.target.value)} disabled={!isNew || busy} /></div>
         {isNew && mode === "quick" && <div>{fieldLabel("Minutes", "sv-dur-q")}<input id="sv-dur-q" type="number" min={5} max={1440} style={input} value={duration} onChange={(e) => setDuration(e.target.value)} disabled={busy} /></div>}
@@ -507,7 +507,7 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
         </div>
       )}
       {mode === "complete" && (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+        <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
           <div>{fieldLabel("Visit type", "sv-type")}<VisitTypePicker id="sv-type" value={visitTypeId} onChange={setVisitTypeId} disabled={!editableDetails || busy} /></div>
           <div>{fieldLabel("Assignee", "sv-assignee")}
             <select id="sv-assignee" style={input} value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} disabled={!editableDetails || busy}>
@@ -532,7 +532,7 @@ function DrawerBody({ onClose, projectId, visit, focus, members, canCreate, canR
     <div style={{ display: "grid", gap: 16 }}>
       {scheduledFields}
       {expanded ? (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, alignItems: "start" }}>
+        <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, alignItems: "start" }}>
           <div style={{ display: "grid", gap: 12 }}>{section("details")}{section("report")}</div>
           <div style={{ display: "grid", gap: 12 }}>{section("team")}{section("issues")}{section("status")}</div>
         </div>
@@ -628,7 +628,7 @@ function IssuesBody({ projectId, visit, isNew, issues, today, members }: { proje
       {visit?.status !== "cancelled" && (
         <div>
           <span style={label}>Raise a new issue</span>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: 8 }}>
+          <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: 8 }}>
             <input style={input} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Describe the issue" maxLength={200} aria-label="New issue" disabled={adding}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void raise(); } }} />
             <select style={{ ...input, width: 110 }} value={newPri} onChange={(e) => setNewPri(e.target.value as IssuePriority)} aria-label="New issue priority" disabled={adding}>

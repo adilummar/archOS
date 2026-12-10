@@ -60,7 +60,7 @@ export function StaffDetailsDialog({
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Edit details" data-testid="staff-details-dialog" style={{ position: "fixed", inset: 0, zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+    <div className="m-dialog" role="dialog" aria-modal="true" aria-label="Edit details" data-testid="staff-details-dialog" style={{ position: "fixed", inset: 0, zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
       <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.75)", backdropFilter: "blur(6px)" }} onClick={onClose} />
       <div className="staff-card" style={{ position: "relative", width: 560, maxWidth: "100%", maxHeight: "92vh", overflowY: "auto", padding: 26, zIndex: 1, background: "#161616", borderColor: "#2B2B2B", boxShadow: "0 20px 40px rgba(0,0,0,0.6)" }}>
         <div className="staff-flex-row" style={{ justifyContent: "space-between", marginBottom: 18 }}>

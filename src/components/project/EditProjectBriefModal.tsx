@@ -91,7 +91,7 @@ export function EditProjectBriefModal({
   const isSaving = updateProjectMutation.isPending;
 
   return (
-    <div
+    <div className="m-dialog"
       style={{
         position: "fixed",
         top: 0,

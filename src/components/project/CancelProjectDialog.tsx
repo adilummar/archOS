@@ -52,7 +52,7 @@ export function CancelProjectDialog({
   };
 
   return (
-    <div
+    <div className="m-dialog"
       style={{
         position: "fixed",
         inset: 0,

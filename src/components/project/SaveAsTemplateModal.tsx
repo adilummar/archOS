@@ -61,7 +61,7 @@ export function SaveAsTemplateModal({
   };
 
   return (
-    <div
+    <div className="m-dialog"
       style={{
         position: "fixed",
         top: 0,
@@ -256,7 +256,7 @@ export function SaveAsTemplateModal({
               />
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               <div>
                 <label
                   style={{

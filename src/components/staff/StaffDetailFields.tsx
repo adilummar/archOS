@@ -36,7 +36,7 @@ export function StaffDetailFields({
   );
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+    <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
       {field("employeeId", "Employee ID", input("employeeId", { placeholder: "e.g. ARCH-001", maxLength: 32 }))}
       {field("department", "Department", <>
         {input("department", { placeholder: "e.g. Architecture", maxLength: 60, list: `${idPrefix}-departments` })}

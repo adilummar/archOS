@@ -356,7 +356,7 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
           )}
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+        <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
           <Field label="Project Category" required>
             {isLoadingCategories ? (
               <div style={{ ...inputStyle, display: "flex", alignItems: "center", color: "var(--color-text-muted)" }}>
@@ -415,7 +415,7 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
           </Field>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+        <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
           <Field label="Start Date">
             <input
               type="date"
@@ -447,7 +447,7 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
         {/* Project money (value, agreed fee, fee structure) is Admin-only; the server drops it for everyone else */}
         {canViewProjectFinance(user?.role) && (
           <>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+          <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
             <Field label="Project Value (₹)">
               <input
                 type="number"
@@ -511,7 +511,7 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
           </>
         )}
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+        <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
           <Field label="Team Lead" required>
             <select
               value={teamLeadId}
