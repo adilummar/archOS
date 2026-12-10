@@ -1,4 +1,4 @@
-# Staging rollout plan, 2026-12-10: Meetings redesign (steps 1-5). Gate A DONE (backups 20261210_045326); Gates B-D pending the owner's go
+# Staging rollout plan, 2026-12-10: Meetings redesign (steps 1-5). Gates A-B DONE (backups 20261210_045326, rehearsal rolled back); Gates C-D pending the owner's go
 
 Each gate needs the owner's go in the session. Production is not part of it.
 
@@ -106,6 +106,29 @@ the Gate A dump discards anything written after the deploy.
   - rowcounts_before_20261210_045326.txt (47 tables): Firm 5, User 31, Project 30, Task 489, Meeting 1,
     MeetingAttendee 1, SiteVisit 3.
 - After: health 200, RELEASE_COMMIT still dffe4b4. Nothing in the app or data changed.
+
+## 4b. Gate B record (2026-12-10 04:55 UTC; owner said "Yes, run Gate B")
+
+- The 4 migration files copied to /tmp/archos_meetings_rehearsal; sha256 equal on both sides (46176fbd…, ed5b98c0…,
+  3576d9ad…, 8b17138c…); no top-level BEGIN / COMMIT / ROLLBACK in any of them.
+- One psql session as archos_staging_dba: BEGIN, the 4 files in order, the 4 files again (idempotency), checks, ROLLBACK.
+  First pass 0.23 s, second pass 0.04 s, whole run about 0.3 s. psql exit 0; only "already exists / does not exist,
+  skipping" notices.
+- Checks inside the transaction, all as expected:
+  - the 1 existing meeting got MT-2026-001; 0 without a code; 0 duplicate codes; organiser = creator; minutes draft;
+  - MeetingType, MeetingActionItem, MeetingActionItemReview, MeetingMinutesRevision: RLS on, policy firm_isolation;
+    archos_staging_app_role and archos_staging_runtime can read and write (MeetingMinutesRevision: read / insert, no
+    UPDATE, by design);
+  - all 10 new Meeting columns present; Meeting triggers all enabled (guard_update re-enabled after the backfill, plus the
+    new minutes, next and organiser guards); fn_event_guard_update includes nextMeetingId;
+  - after marking the meeting held: a title change is refused (EVENT_FINALIZED), minutes and next meeting date can change;
+    a meeting cannot follow itself (Meeting_next_meeting_check).
+  - Not covered on staging: a held site visit (none exists). The shared guard's site-visit behaviour is covered locally by
+    test_site_visit_step2 55/55 and test_event_services 227/227.
+- After ROLLBACK: no new table, column or function; fn_event_guard_update back to the old version; guard trigger enabled;
+  the meeting back to "scheduled" with its old title; _prisma_migrations still 24. Health 200. Rehearsal files removed.
+- A first attempt stopped at a typo in one of the check queries (a missing cast). psql exited and the open transaction
+  was rolled back; the rerun above started from scratch.
 
 ## 3a. Predeploy record
 
