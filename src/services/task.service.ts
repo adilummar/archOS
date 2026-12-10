@@ -19,7 +19,7 @@ function toDateTime(val: any): Date | undefined {
   return new Date(val);
 }
 
-async function validateWorkingDueDate(tx: any, firmId: string, dueDateInput: any) {
+export async function validateWorkingDueDate(tx: any, firmId: string, dueDateInput: any) {
   if (!dueDateInput) return;
   const dateStr = typeof dueDateInput === "string"
     ? dueDateInput.slice(0, 10)
