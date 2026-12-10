@@ -1,4 +1,4 @@
-# Staging rollout plan, 2026-12-10: Meetings redesign (steps 1-5). Gates A-C DONE: staging at 3a399c8 with migrations 20261212-20261215 (backups 20261210_045326); Gate D (signed-in checks) pending
+# Staging rollout plan, 2026-12-10: Meetings redesign (steps 1-5). Gates A-D DONE: staging at 3a399c8 with migrations 20261212-20261215 (backups 20261210_045326); Gate D run server-side (23/23), screens not yet seen on staging
 
 Each gate needs the owner's go in the session. Production is not part of it.
 
@@ -147,6 +147,31 @@ the Gate A dump discards anything written after the deploy.
   server for reference.
 - Rollback if needed: extract release_prev_dffe4b4_20261210_045326.tgz + next_prev copy and restart (code only; the new
   columns / tables stay, unused), or restore archos_staging_pre_meetings_20261210_045326.dump (discards later data).
+
+## 4d. Gate D record (2026-12-10 ~05:05 UTC; owner: "i don't know the credantials so pls do it")
+
+- No browser sign-in: the owner does not know the demo passwords and Claude does not type passwords on staging. As for the
+  Alert Centre role checks, a throw-away ts-node script in /tmp ran from /opt/archos-staging with its .env (never printed),
+  calling the deployed services as each active demo user (Demo Admin, Demo Lead, Demo Staff One, Demo Staff Two) through
+  withAuthTx (runtime role, RLS on). Script removed afterwards. **23 checks, 23 passed**:
+  - staff see the 7 meeting types; Staff One schedules (MT-2026-001, organiser Staff One); Staff Two edits the agenda but
+    cannot cancel (403); Demo Lead may cancel;
+  - timer start / stop; attendance (Staff Two absent) kept when marked held;
+  - draft minutes by Staff Two; finalise refused before held (409), refused for Staff Two and Demo Lead (403), done by the
+    organiser; Staff Two cannot amend final minutes (403); Demo Admin amends with a reason and the history holds 1 entry;
+  - action items for Staff Two and the Client; Staff Two cannot make a task (403); Demo Lead converts it (stage Concept
+    Design);
+  - next meeting date by Staff One creates MT-2026-002 "Follow-up: Gate D test: design review" (tomorrow 09:00, follows
+    MT-2026-001); Staff Two cannot cancel it (403); Staff Two's Alert Centre shows "Meeting tomorrow at 09:00"; the rule
+    list has Meeting reminder (on, 1 day).
+  - Each person's list: Admin and Staff One (organiser) may cancel and finalise; Demo Lead may cancel only; Staff Two neither.
+- Health 200 after; error log 42,125 B before and after.
+- **Test records left in the demo firm** (Demo Villa Project): meeting MT-2026-001 (held, final minutes, 1 amendment),
+  follow-up MT-2026-002 (scheduled tomorrow 09:00, so it raises reminders until then and then shows overdue), action item
+  "Gate D test: send revised floor plan" → a task (assignee Demo Staff Two, due 2026-12-14, stage
+  Concept Design), action item "Gate D test: client confirms tiles" (Client, open).
+- Not covered: the new screens on staging in a browser (same API, checked locally against sample data only); Accounts (no
+  Accounts user in demo).
 
 ## 3a. Predeploy record
 
