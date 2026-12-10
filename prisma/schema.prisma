@@ -982,6 +982,11 @@ model Meeting {
   minutesFinalisedById String?
   actualStartAt        DateTime?
   actualEndAt          DateTime?
+  // Step 5 (migration 20261215): the next meeting date creates the follow-up meeting (nextMeetingId, same project).
+  nextMeetingDate      String? // YYYY-MM-DD
+  nextMeetingId        String?   @unique
+  nextMeeting          Meeting?  @relation("MeetingFollowUp", fields: [nextMeetingId], references: [id], onDelete: SetNull)
+  followUpOf           Meeting?  @relation("MeetingFollowUp")
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
