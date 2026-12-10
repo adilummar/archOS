@@ -155,6 +155,11 @@ Additive and idempotent. Applied to the local `archos_cr_test` only (owner OK, 2
   x-test-user-id probe 401; new layout CSS and the link fix present in the built chunks; error log 42,125 B before and after;
   archos-prod online, restarts 0, health 200 (not touched).
 - Rollback: extract release_prev_206903e_20261210_030535.tgz, restore next_prev_206903e_20261210_030535 as .next, restart archos-staging.
+- Signed-in check as demo Admin (owner signed in, "Signed in, check it"), read-only: at 375 px every tab (Overview, Projects,
+  Tasks, Staff, Meetings and visits, Activity, Settings) fits the screen with nothing past the edge; selected tab in view; filter chips in
+  one row, full-width switch and search ("Search"); Read / Snooze 36 px; rule editor as cards (checkboxes 22 px). At 768 px the 7 tabs fit,
+  no sideways scrolling, rules as cards. At 1024 px rules are a table, no sideways scrolling. All 4 Tasks alerts, including the unassigned
+  one, link to the project's ?tab=tasks (read from the link, not clicked, so no read state changed). No console errors. Nothing saved.
 
 ## 5. Rollback
 
