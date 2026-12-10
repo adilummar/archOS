@@ -1,4 +1,4 @@
-# Staging rollout plan, 2026-12-10: Meetings redesign (steps 1-5). Gates A-B DONE (backups 20261210_045326, rehearsal rolled back); Gates C-D pending the owner's go
+# Staging rollout plan, 2026-12-10: Meetings redesign (steps 1-5). Gates A-C DONE: staging at 3a399c8 with migrations 20261212-20261215 (backups 20261210_045326); Gate D (signed-in checks) pending
 
 Each gate needs the owner's go in the session. Production is not part of it.
 
@@ -129,6 +129,24 @@ the Gate A dump discards anything written after the deploy.
   the meeting back to "scheduled" with its old title; _prisma_migrations still 24. Health 200. Rehearsal files removed.
 - A first attempt stopped at a typo in one of the check queries (a missing cast). psql exited and the open transaction
   was rolled back; the rerun above started from scratch.
+
+## 4c. Gate C record (2026-12-10 04:56-04:58 UTC; owner said "Yes, run Gate C")
+
+- Package: `git archive` of HEAD **3a399c8** (no src / prisma change after 9ed1006): src, prisma/schema.prisma and the 4
+  migration folders, 463 files, sha256 dab1bf6ef86e5d87…, equal on the server.
+- rsync dry run first: 0 deletions, 23 added, the rest timestamp-only or the 14 changed files. Then `rsync -a --delete`
+  src (458 files), schema.prisma (matches the package) and the 4 migration folders copied (28 folders).
+- `prisma migrate deploy` as archos_staging_dba: exactly 20261212_meeting_details, 20261213_meeting_action_items,
+  20261214_meeting_minutes_timer, 20261215_meeting_follow_up applied (04:56:26 UTC); 28 migrations, none unfinished.
+  The existing meeting is now MT-2026-001 with organiser = creator. `prisma generate` ok.
+- `npm run build` on the server: ok (Next 16.2.12, 64 static pages; only the known middleware → proxy notice).
+  BUILD_ID ntRZx1o5Kn9p05IyiPpx6. `pm2 restart archos-staging` only; RELEASE_COMMIT 3a399c8.
+- Health 200 three times in a row after ~12 s; /login 307 (normal redirect); unauthenticated /api/v1/meeting-types 401.
+  archos-staging online (restarts 6, since 04:57:57 UTC). archos-prod untouched (restarts 0, since 2026-12-04, health 200).
+  Error log 42,125 B before and after (no new lines). Package dir removed; /tmp/archos_meetings_3a399c8.tgz left on the
+  server for reference.
+- Rollback if needed: extract release_prev_dffe4b4_20261210_045326.tgz + next_prev copy and restart (code only; the new
+  columns / tables stay, unused), or restore archos_staging_pre_meetings_20261210_045326.dump (discards later data).
 
 ## 3a. Predeploy record
 
