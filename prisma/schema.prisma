@@ -974,6 +974,14 @@ model Meeting {
   organiserId     String?
   organiser       User?        @relation("MeetingOrganiser", fields: [organiserId], references: [id], onDelete: Restrict)
   consultants     String[]     @default([]) // names typed by hand (there is no consultant list), at most 10
+  // Step 4 (migration 20261214): minutes = minutesNotes (discussion) + outcome (decisions); draft | final (final needs held;
+  // amending final minutes needs a MeetingMinutesRevision row in the same transaction). Timer: actualStartAt / actualEndAt.
+  minutesNotes         String?
+  minutesStatus        String    @default("draft") // draft | final
+  minutesFinalisedAt   DateTime?
+  minutesFinalisedById String?
+  actualStartAt        DateTime?
+  actualEndAt          DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -981,6 +989,7 @@ model Meeting {
   scheduleChanges MeetingScheduleChange[]
   actionItems     MeetingActionItem[]
   actionReviews   MeetingActionItemReview[]
+  minutesRevisions MeetingMinutesRevision[]
 
   @@unique([firmId, code])
   @@index([firmId, projectId, date])
@@ -1015,6 +1024,22 @@ model MeetingActionItem {
   @@index([firmId, projectId, status])
   @@index([meetingId])
   @@index([ownerId])
+}
+
+// The previous text each time FINAL minutes were amended (append-only; migration 20261214).
+model MeetingMinutesRevision {
+  id         String   @id @default(uuid())
+  firmId     String
+  meetingId  String
+  meeting    Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  notes      String?
+  outcome    String?
+  reason     String?
+  editedById String
+  editedAt   DateTime @default(now())
+  txId       BigInt   @default(dbgenerated("txid_current()"))
+
+  @@index([meetingId, editedAt])
 }
 
 model MeetingActionItemReview {
