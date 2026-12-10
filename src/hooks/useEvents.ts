@@ -34,6 +34,9 @@ export interface EventRecord {
   code?: string | null; visitTypeId?: string | null; visitTypeName?: string | null; assigneeId?: string | null; assigneeName?: string | null; locationLink?: string | null;
   /** meetings only (migration 20261212): code is MT-YYYY-NNN; canCancel = organiser, the project's Team Lead or an Admin */
   meetingTypeId?: string | null; meetingTypeName?: string | null; organiserId?: string | null; organiserName?: string | null; consultants?: string[]; canCancel?: boolean;
+  // Step 4: minutes (Discussion = minutesNotes, Decisions = outcome), the timer and who may finalise / correct a held meeting.
+  minutesNotes?: string | null; minutesStatus?: "draft" | "final"; minutesFinalisedAt?: string | null; minutesFinalisedByName?: string | null;
+  minutesRevisionCount?: number; canFinalise?: boolean; actualStartAt?: string | null; actualEndAt?: string | null;
 }
 
 export const eventKeys = {
@@ -227,5 +230,27 @@ export function useActionItemMutations() {
       mutationFn: (v: { id: string; data: { to: "task" | "issue"; stageId?: string; priority?: string } }) => api.post<ActionItemRecord>(`/api/v1/meeting-action-items/${v.id}/convert`, v.data),
       onSuccess: () => { refresh(); invalidateTaskData(qc); }, onError: refresh,
     }),
+  };
+}
+
+// ─── Meeting minutes, timer and attendance (meetings step 4) ────────────────────────────────────────────────────────
+export interface MinutesRevision { id: string; notes: string | null; outcome: string | null; reason: string | null; editedById: string; editedByName: string | null; editedAt: string }
+export function useMinutesHistory(meetingId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["meeting-minutes-history", meetingId] as const,
+    queryFn: () => api.get<MinutesRevision[]>(`/api/v1/meetings/${meetingId}/minutes/history`),
+    enabled: enabled && !!meetingId,
+    retry: false,
+  });
+}
+export function useMeetingMinutesMutations() {
+  const qc = useQueryClient();
+  const refresh = () => invalidateEventData(qc);
+  const opts = { onSuccess: refresh, onError: refresh };
+  return {
+    save: useMutation({ mutationFn: (v: { id: string; data: { notes?: string | null; outcome?: string | null; reason?: string | null } }) => api.patch<EventRecord>(`/api/v1/meetings/${v.id}/minutes`, v.data), ...opts }),
+    finalise: useMutation({ mutationFn: (id: string) => api.post<EventRecord>(`/api/v1/meetings/${id}/minutes/finalise`, {}), ...opts }),
+    timer: useMutation({ mutationFn: (v: { id: string; data: { action: "start" | "stop" | "set"; actualStartAt?: string | null; actualEndAt?: string | null } }) => api.post<EventRecord>(`/api/v1/meetings/${v.id}/timer`, v.data), ...opts }),
+    attendance: useMutation({ mutationFn: (v: { id: string; userId: string; attended: boolean | null }) => api.post<EventRecord>(`/api/v1/meetings/${v.id}/attendance`, { userId: v.userId, attended: v.attended }), ...opts }),
   };
 }

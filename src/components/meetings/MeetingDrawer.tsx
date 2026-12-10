@@ -7,8 +7,9 @@
  * Quick schedule / Complete setup. Top fields: title, date, time (Reschedule for an existing one), meeting type (the firm's own
  * list, "+ Add type") and organiser. Complete setup adds the sections Details (duration, mode, location or link, agenda),
  * Team & invitees (members with leave / busy dots, client and consultants, warn-only clash check) and Meeting status
- * (mark held with attendance and outcome). A saved meeting also has Action items (step 3, components/meetings/ActionItems.tsx;
- * those save one by one, apart from Save changes). Minutes, time and follow-up come in later steps.
+ * (scheduled / held / cancelled). A saved meeting also has Minutes of meeting and Time & attendance (step 4,
+ * components/meetings/MeetingMinutes.tsx) and Action items (step 3, components/meetings/ActionItems.tsx); those save one by one,
+ * apart from Save changes. Marking held keeps everyone not marked absent. Follow-up comes in step 5.
  *
  * Roles mirror the API: Admin, the project's Team Lead and the project's staff schedule and edit meetings; only the organiser,
  * the project's Team Lead or an Admin cancels one.
@@ -23,9 +24,10 @@ import { C, CancelDialog, DeleteDialog, MODE_LABEL, RescheduleDialog, input, lab
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useEventClashes, useEventMutations, type ClashPerson, type EventRecord } from "@/hooks/useEvents";
 import { ActionItemsSection, useActionSummary } from "@/components/meetings/ActionItems";
+import { MinutesSection, TimeSection, minutesState, timeState } from "@/components/meetings/MeetingMinutes";
 
 type Mode = "quick" | "complete";
-type SectionId = "details" | "team" | "actions" | "status";
+type SectionId = "details" | "team" | "minutes" | "actions" | "time" | "status";
 type SectionState = "not_started" | "in_progress" | "completed";
 type TargetStatus = "scheduled" | "held" | "cancelled";
 type MeetingMode = "in_person" | "phone" | "google_meet" | "teams";
@@ -94,7 +96,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
 
   const [mode, setMode] = useState<Mode>(isNew ? "quick" : "complete");
   const [closed, setClosed] = useState<Set<SectionId>>(new Set());
-  const allIds: SectionId[] = isNew ? ["details", "team", "status"] : ["details", "team", "actions", "status"];
+  const allIds: SectionId[] = isNew ? ["details", "team", "status"] : ["details", "team", "minutes", "actions", "time", "status"];
   const allClosed = allIds.every((id) => closed.has(id));
   const toggle = (id: SectionId) => setClosed((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
@@ -126,8 +128,6 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
 
   // ── Status ──────────────────────────────────────────────────────────────────────────────────────────────────────────
   const [target, setTarget] = useState<TargetStatus>(meeting?.status ?? "scheduled");
-  const [attended, setAttended] = useState<string[]>(meeting?.attendees.map((a) => a.userId) ?? []);
-  const [outcome, setOutcome] = useState(meeting?.outcome ?? "");
   const [dialog, setDialog] = useState<"reschedule" | "cancel" | "delete" | null>(null);
 
   // ── Clash check (warn only) ─────────────────────────────────────────────────────────────────────────────────────────
@@ -153,14 +153,18 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
     || (link.trim() || null) !== (meeting.meetingLink ?? null) || (agenda.trim() || null) !== (meeting.agenda ?? null)
     || (typeId || null) !== (meeting.meetingTypeId ?? null) || organiserId !== (meeting.organiserId ?? "")
     || client !== meeting.clientAttending || !sameList(consultants, meeting.consultants ?? []) || !sameList(chosen, meeting.attendees.map((a) => a.userId)));
-  const statusDirty = !isNew && canManage && (target !== meeting.status || (meeting.status === "held" && (outcome.trim() || null) !== (meeting.outcome ?? null)));
+  const statusDirty = !isNew && canManage && target !== meeting.status;
   const dirty = isNew || detailsDirty || statusDirty;
   const valid = missing.length === 0;
 
   // ── Section states ──────────────────────────────────────────────────────────────────────────────────────────────────
   const place = ONLINE(meetingMode) ? link.trim() : location.trim();
   const actionSummary = useActionSummary(projectId, meeting, today);
+  const mState = meeting ? minutesState(meeting) : null;
+  const tState = meeting ? timeState(meeting) : null;
   const state: Record<SectionId, SectionState> = {
+    minutes: mState?.state ?? "not_started",
+    time: tState?.state ?? "not_started",
     actions: !actionSummary || actionSummary.total === 0 ? "not_started" : actionSummary.open > 0 ? "in_progress" : "completed",
     details: place && agenda.trim() ? "completed" : place || agenda.trim() ? "in_progress" : "not_started",
     team: chosen.length > 0 || client || consultants.length > 0 ? "completed" : "not_started",
@@ -168,6 +172,8 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
   };
   const invitedCount = chosen.length + (client ? 1 : 0) + consultants.length;
   const stateLabel: Record<SectionId, string> = {
+    minutes: mState?.label ?? "",
+    time: tState?.label ?? "",
     details: { completed: "Completed", in_progress: "In progress", not_started: "Not started" }[state.details],
     team: invitedCount > 0 ? `${invitedCount} invited` : "Nobody invited",
     actions: !actionSummary ? "" : actionSummary.total === 0 ? "None yet" : actionSummary.open === 0 ? "All done"
@@ -201,11 +207,9 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
       if (detailsDirty) { step = "save the meeting details"; await m.update.mutateAsync({ id: meeting.id, data: detailsPayload() }); }
       if (statusDirty) {
         if (meeting.status === "scheduled" && target === "held") {
+          // Attendance is marked under Time & attendance (saved at once); everyone not marked absent counts as present.
           step = "mark the meeting as held";
-          await m.held.mutateAsync({ id: meeting.id, data: { attendedUserIds: attended.filter((id) => chosen.includes(id)), outcome: outcome.trim() || null } });
-        } else if (meeting.status === "held") {
-          step = "save the outcome";
-          await m.notes.mutateAsync({ id: meeting.id, data: { outcome: outcome.trim() || null } });
+          await m.held.mutateAsync({ id: meeting.id, data: { attendedUserIds: chosen.filter((id) => meeting.attendees.find((a) => a.userId === id)?.attended !== false) } });
         }
       }
       toast("Meeting saved", "success");
@@ -296,6 +300,8 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
   };
 
   const sectionBody: Record<SectionId, React.ReactNode> = {
+    minutes: meeting ? <MinutesSection meeting={meeting} /> : null,
+    time: meeting ? <TimeSection meeting={meeting} today={today} /> : null,
     actions: meeting ? <ActionItemsSection meeting={meeting} members={members} today={today} canManage={meeting.canManage} /> : null,
     details: (
       <div style={{ display: "grid", gap: 12 }}>
@@ -368,19 +374,12 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
               {canCancel && <option value="cancelled">Cancelled…</option>}
             </select></div>
           {target === "held" && meeting.status === "scheduled" && (
-            <div>
-              <span style={label}>Who attended</span>
-              {chosen.length === 0 ? <div style={{ fontSize: 12, color: C.muted }}>No team member was invited.</div> : (
-                <div style={{ display: "grid", gap: 6 }}>{people.filter((p) => chosen.includes(p.id)).map((p) => (
-                  <label key={p.id} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: C.text }}>
-                    <input type="checkbox" checked={attended.includes(p.id)} disabled={busy} onChange={() => setAttended((c) => (c.includes(p.id) ? c.filter((x) => x !== p.id) : [...c, p.id]))} /> {p.name}
-                  </label>))}</div>
-              )}
+            <div style={{ fontSize: 12, color: C.muted }} data-testid="mt-held-summary">
+              {chosen.length === 0 ? "No team member was invited." : (() => {
+                const absent = chosen.filter((id) => meeting.attendees.find((a) => a.userId === id)?.attended === false).length;
+                return `${chosen.length - absent} will be recorded as present${absent ? `, ${absent} absent` : ""} (set under Time & attendance).`;
+              })()} Minutes are under Minutes of meeting.
             </div>
-          )}
-          {(target === "held" || meeting.status === "held") && (
-            <div>{fieldLabel("Outcome", "mt-outcome")}
-              <textarea id="mt-outcome" style={{ ...input, minHeight: 64, resize: "vertical" }} value={outcome} onChange={(e) => setOutcome(e.target.value)} disabled={!canManage || busy} placeholder="What was decided" /></div>
           )}
           {meeting.status === "held" && meeting.heldAt && <div style={{ fontSize: 11, color: C.muted }}>Marked held on {format(new Date(meeting.heldAt), "d MMM yyyy, HH:mm")}</div>}
         </div>
@@ -391,7 +390,9 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
   const SECTION_META: Record<SectionId, { title: string; sub: string }> = {
     details: { title: "Details", sub: "Duration, mode, location, agenda" },
     team: { title: "Team & invitees", sub: "Members, client and clash check" },
-    status: { title: "Meeting status", sub: "Held, attendance and outcome" },
+    status: { title: "Meeting status", sub: "Scheduled, held or cancelled" },
+    minutes: { title: "Minutes of meeting", sub: "Discussion and decisions; draft or final" },
+    time: { title: "Time & attendance", sub: "Timer, actual time, who was present" },
     actions: { title: "Action items", sub: "Who does what by when; earlier items to review" },
   };
 
@@ -488,8 +489,8 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
       {topFields}
       {twoCols ? (
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 12, alignItems: "start" }}>
-          <div style={{ display: "grid", gap: 12 }}>{section("details")}{!isNew && section("actions")}</div>
-          <div style={{ display: "grid", gap: 12 }}>{section("team")}{section("status")}</div>
+          <div style={{ display: "grid", gap: 12 }}>{section("details")}{!isNew && section("minutes")}{!isNew && section("actions")}</div>
+          <div style={{ display: "grid", gap: 12 }}>{section("team")}{!isNew && section("time")}{section("status")}</div>
         </div>
       ) : (
         <div style={{ display: "grid", gap: 12 }}>{allIds.map(section)}</div>
@@ -509,7 +510,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
         {readiness.ok ? "✓" : "!"} {readiness.text}
       </div>
       {error && <div role="alert" style={{ padding: "8px 10px", borderRadius: 8, background: "rgba(255,154,143,0.1)", color: C.red, fontSize: 12 }}>{error}</div>}
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {canCancel && (
           <button type="button" onClick={() => setDialog("cancel")} disabled={busy} style={{ ...smallBtn, minHeight: 44, padding: "0 16px", color: C.red, borderColor: "rgba(255,154,143,0.45)" }} data-testid="mt-cancel">Cancel meeting</button>
         )}
@@ -519,7 +520,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
         <button type="button" onClick={onClose} disabled={busy} style={{ ...smallBtn, minHeight: 44, padding: "0 16px" }}>Close</button>
         {canManage && (
           <button type="button" onClick={save} disabled={busy || !valid || !dirty} data-testid="mt-save"
-            style={{ flex: 1, minHeight: 44, borderRadius: 8, border: 0, fontSize: 13, fontWeight: 700, cursor: busy || !valid || !dirty ? "not-allowed" : "pointer", background: C.green, color: "#0B0B0B", opacity: busy || !valid || !dirty ? 0.55 : 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+            style={{ flex: "1 1 150px", minHeight: 44, borderRadius: 8, border: 0, fontSize: 13, fontWeight: 700, cursor: busy || !valid || !dirty ? "not-allowed" : "pointer", background: C.green, color: "#0B0B0B", opacity: busy || !valid || !dirty ? 0.55 : 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
             {busy && <Loader2 size={14} className="animate-spin" />}{isNew ? "Schedule meeting" : "Save changes"}
           </button>
         )}
