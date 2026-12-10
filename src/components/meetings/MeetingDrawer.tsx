@@ -18,7 +18,8 @@ import { AlertTriangle, Check, ChevronDown, ChevronRight, ExternalLink, Loader2,
 import { VisitTypePicker } from "@/components/site-visits/VisitTypePicker";
 import { Drawer } from "@/components/shared/Drawer";
 import { toast } from "@/lib/store/toast.store";
-import { C, CancelDialog, MODE_LABEL, RescheduleDialog, input, label, type Person } from "@/components/events/EventDialogs";
+import { C, CancelDialog, DeleteDialog, MODE_LABEL, RescheduleDialog, input, label, type Person } from "@/components/events/EventDialogs";
+import { useAuthStore } from "@/lib/store/auth.store";
 import { useEventClashes, useEventMutations, type ClashPerson, type EventRecord } from "@/hooks/useEvents";
 
 type Mode = "quick" | "complete";
@@ -83,6 +84,9 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
   const canManage = isNew ? !!projectId : meeting.canManage;
   const editable = canManage && (isNew || meeting.status === "scheduled");
   const canCancel = !isNew && !!meeting.canCancel && meeting.status === "scheduled";
+  // Permanent delete mirrors the API: Admin only; a cancelled meeting, or a scheduled one never rescheduled; never a held one.
+  const isAdmin = useAuthStore((s) => s.user?.role === "admin");
+  const canDelete = !isNew && isAdmin && (meeting.status === "cancelled" || (meeting.status === "scheduled" && meeting.scheduleChanges.length === 0));
   const m = useEventMutations("meeting");
   const twoCols = useTwoColumns();
 
@@ -122,7 +126,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
   const [target, setTarget] = useState<TargetStatus>(meeting?.status ?? "scheduled");
   const [attended, setAttended] = useState<string[]>(meeting?.attendees.map((a) => a.userId) ?? []);
   const [outcome, setOutcome] = useState(meeting?.outcome ?? "");
-  const [dialog, setDialog] = useState<"reschedule" | "cancel" | null>(null);
+  const [dialog, setDialog] = useState<"reschedule" | "cancel" | "delete" | null>(null);
 
   // ── Clash check (warn only) ─────────────────────────────────────────────────────────────────────────────────────────
   const clashesQ = useEventClashes("meeting", projectId, date, meeting?.id, editable && !!projectId);
@@ -501,6 +505,9 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
         {canCancel && (
           <button type="button" onClick={() => setDialog("cancel")} disabled={busy} style={{ ...smallBtn, minHeight: 44, padding: "0 16px", color: C.red, borderColor: "rgba(255,154,143,0.45)" }} data-testid="mt-cancel">Cancel meeting</button>
         )}
+        {canDelete && (
+          <button type="button" onClick={() => setDialog("delete")} disabled={busy} style={{ ...smallBtn, minHeight: 44, padding: "0 14px", color: C.red, borderColor: "rgba(255,154,143,0.45)" }} data-testid="mt-delete" title="Delete permanently">Delete</button>
+        )}
         <button type="button" onClick={onClose} disabled={busy} style={{ ...smallBtn, minHeight: 44, padding: "0 16px" }}>Close</button>
         {canManage && (
           <button type="button" onClick={save} disabled={busy || !valid || !dirty} data-testid="mt-save"
@@ -529,6 +536,10 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
       {dialog === "reschedule" && meeting && (
         <RescheduleDialog kind="meeting" event={meeting} onClose={() => setDialog(null)}
           onSubmit={async (data) => { await m.reschedule.mutateAsync({ id: meeting.id, data }); setDate(String(data.date)); setTime(String(data.time)); setDuration(String(data.durationMinutes)); toast("Meeting rescheduled", "success"); }} />
+      )}
+      {dialog === "delete" && meeting && (
+        <DeleteDialog kind="meeting" event={meeting} onClose={() => setDialog(null)}
+          onSubmit={async () => { await m.remove.mutateAsync(meeting.id); toast("Meeting deleted", "default"); onClose(); }} />
       )}
       {dialog === "cancel" && meeting && (
         <CancelDialog kind="meeting" event={meeting} onClose={() => setDialog(null)}
