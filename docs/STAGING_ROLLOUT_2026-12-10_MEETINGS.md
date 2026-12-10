@@ -187,3 +187,18 @@ tracked file is modified. Local verification only, not proof staging works.
   z-plus-studio. No other feature was added or removed. Script removed; health 200; production untouched (health 200).
 - Effect: the Alert Centre page and bell work in every staging firm (cache refresh within 30 s, no restart). Meeting
   reminders only appear where MEETINGS is also on (archdemo, demo). Undo: untick Alert Centre for a firm in Super Admin.
+
+## Follow-up code-only deploy: mobile layout (server time 2026-12-10 ~14:30 UTC; owner said "Yes, deploy to staging")
+
+- Rows 142-145 (phone layout, desktop unchanged). No migration, no package or schema change. Local: predeploy-check passed, `npm run build` exit 0.
+- Package archos_staging_1f4d0ab.tgz = `git archive HEAD src`, 461 files, 824,546 B, sha256 0231bcbd96da9dff…f8db7b equal on both
+  sides; no .env / key files.
+- Backups 20261210_143207: release_prev_3a399c8_20261210_143207.tgz and next_prev_3a399c8_20261210_143207.
+- Dry run: 66 changed, 3 added, no deletions (the 69 files of the release). `rsync -a --delete` src, src identical to the package; build
+  exit 0, BUILD_ID ntRZx1o5Kn9p05IyiPpx6 -> oebU3FH6JnXkOCR3WS4Fg; `pm2 restart archos-staging --update-env` only; RELEASE_COMMIT 1f4d0ab.
+- Checks: health 200; logins 200; signed-out dashboard 307; unauthenticated API 401; x-test-user-id probe 401; error log 42,125 B before and
+  after; archos-prod health 200, restarts 0 (not touched).
+- Signed-in as demo Admin (existing session, read-only): all 9 menu pages and Settings > Team & Roles at 375 px with nothing past the edge,
+  no console errors; Tasks at 1440 px shows the usual desktop layout. Not seen on staging: Team Lead / Staff screens, project and dialog screens,
+  super-admin pages behind sign-in, real phones.
+- Rollback: extract release_prev_3a399c8_20261210_143207.tgz, restore next_prev_3a399c8_20261210_143207 as .next, restart archos-staging.
