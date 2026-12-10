@@ -254,6 +254,17 @@ async function present(tx: AuthTx, cfg: KindConfig, rows: any[], scope: Scope, n
     organiserIds.length ? tx.user.findMany({ where: { id: { in: organiserIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
   ]);
   const mtname = new Map(mTypes.map((t) => [t.id, t.name]));
+  // Step 5: the follow-up this meeting created, and the meeting this one follows up.
+  const linkSel = { id: true, code: true, title: true, date: true, time: true, status: true, nextMeetingId: true } as const;
+  const nextIds = cfg.model === "meeting" ? rows.map((r) => r.nextMeetingId).filter(Boolean) as string[] : [];
+  const [nextRows, prevRows] = cfg.model === "meeting" ? await Promise.all([
+    nextIds.length ? tx.meeting.findMany({ where: { id: { in: nextIds } }, select: linkSel }) : Promise.resolve([]),
+    tx.meeting.findMany({ where: { nextMeetingId: { in: ids } }, select: linkSel }),
+  ]) : [[], []];
+  const nextBy = new Map(nextRows.map((m) => [m.id, m]));
+  const prevBy = new Map(prevRows.map((m) => [m.nextMeetingId as string, m]));
+  const linkOf = (m: { id: string; code: string | null; title: string; date: string; time: string; status: string } | undefined) =>
+    m ? { id: m.id, code: m.code, title: m.title, date: m.date, time: m.time, status: m.status } : null;
   const oname = new Map(organisers.map((u) => [u.id, u.name]));
   return rows.map((r) => ({
     ...r,
@@ -266,6 +277,8 @@ async function present(tx: AuthTx, cfg: KindConfig, rows: any[], scope: Scope, n
       canFinalise: scope.all || (canManage(scope, r.projectId) && r.organiserId === ctx.userId),
       minutesFinalisedByName: r.minutesFinalisedById ? oname.get(r.minutesFinalisedById) ?? null : null,
       minutesRevisionCount: revisionCounts.get(r.id) ?? 0,
+      nextMeeting: r.nextMeetingId ? linkOf(nextBy.get(r.nextMeetingId)) : null,
+      followUpOf: linkOf(prevBy.get(r.id)),
     } : {}),
     ...(seeExpense ? {} : { expenseNote: undefined }),
     projectName: pname.get(r.projectId) ?? null,
