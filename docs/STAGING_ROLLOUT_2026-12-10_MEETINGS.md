@@ -1,0 +1,93 @@
+# Staging rollout plan, 2026-12-10: Meetings redesign (steps 1-5). NOT STARTED: every gate needs the owner's go
+
+Each gate needs the owner's go in the session. Production is not part of it.
+
+## 1. What ships
+
+- From: staging `RELEASE_COMMIT` **dffe4b4** (code-only deploy 2026-12-10; confirm read-only in Gate A, do not trust this note).
+- To: the HEAD of branch baseline/2026-11-25 at deploy time (last code commit **9ed1006**; later commits are docs only).
+  TASKS.md release batch rows **125 to 141** (plan: docs/MEETINGS_PLAN.md, owner decisions 2026-12-10).
+  - Rows 125-128 (step 1): meeting number MT-YYYY-NNN, the firm's own meeting types, organiser, consultants; **staff on a
+    project can now schedule, edit and reschedule its meetings** (cancel: organiser, Team Lead or Admin); clash check for
+    meetings (warns, never blocks); new meeting drawer (Quick schedule / Complete setup).
+  - Rows 129-130 (step 2): new project Meetings tab (tiles, next meeting with Join, filtered list, open site issues, time
+    spent by type and person); Admin Delete in the drawer.
+  - Rows 131-133 (step 3): action items (staff / Client / Consultant owner, due dates, carry forward with a Reviewed tick,
+    convert to a Task (Admin / Team Lead) or a Site issue); "Open action items" panel.
+  - Rows 134-137 (step 4): minutes (Discussion + Decisions, draft / final, amend with history), server-saved timer,
+    Join & start, present / absent; the tab uses actual times and shows "% of planned".
+  - Rows 138-141 (step 5): next meeting date creates / moves / unlinks the follow-up meeting; Alert Centre rule
+    **Meeting reminder** (in-app only, 1 day before by default); "minutes missing" goes to the organiser.
+- src: 23 files added, 14 modified, none deleted. **No package.json / lockfile change** (no `npm ci`). Schema changed
+  (`prisma generate` needed).
+- Who sees it: every firm with **MEETINGS** gets the new Meetings tab, drawer and rules at once (including the staff
+  scheduling change). The reminder shows only where **ALERTS** is also on (today: `demo`).
+
+## 2. Migrations (4, applied in this order by `prisma migrate deploy`)
+
+| Migration | Touches existing tables | New tables | Backfill | Notes |
+|---|---|---|---|---|
+| `20261212_meeting_details` | Meeting: `code`, `meetingTypeId`, `organiserId`, `consultants` (+ checks, FKs, unique (firmId, code)) | MeetingType | **yes**: numbers every existing meeting per firm and year, sets organiser = creator (guard trigger disabled for the UPDATE, re-enabled after) | Needs the **table owner** (DISABLE TRIGGER, ADD CONSTRAINT). |
+| `20261213_meeting_action_items` | none (FKs to Meeting / Task / SiteIssue / User) | MeetingActionItem, MeetingActionItemReview | none | Guard triggers (same firm / project, immutable identity). |
+| `20261214_meeting_minutes_timer` | Meeting: minutes columns (minutesStatus NOT NULL DEFAULT 'draft'), actualStartAt / actualEndAt (+ checks) | MeetingMinutesRevision (append-only: no UPDATE grant) | none | **Replaces `fn_event_guard_update`** (shared with SiteVisit) to let minutes / times change on held meetings. |
+| `20261215_meeting_follow_up` | Meeting: `nextMeetingDate`, `nextMeetingId` (unique FK, SET NULL) | none | none | Replaces `fn_event_guard_update` again (+ next meeting columns; a cancelled meeting may only have nextMeetingId cleared). |
+
+All new tables: RLS enabled + `firm_isolation` policy; grants to the same role list as 20261211 (roles absent are skipped).
+No top-level BEGIN / COMMIT in any file. Additive apart from the 20261212 backfill. Each was applied **twice** to the local
+`archos_cr_test` (idempotent) with existing meetings present.
+
+Rollback: code-only rollback (release_prev archive) leaves the new columns / tables unused and harmless; a DB restore from
+the Gate A dump discards anything written after the deploy.
+
+## 3. Local checks (2026-12-10)
+
+- `predeploy-check.ps1 -Build -Tests test_meeting_stats.ts,test_alerts_engine.ts`: see section 3a.
+- archos_cr_test suites: test_meetings_step1 48/48, test_meeting_action_items 75/75, test_meeting_minutes 61/61,
+  test_meeting_follow_up 35/35, test_event_services 227/227, test_site_visit_step2 55/55, test_site_visit_clashes 20/20,
+  test_alerts_service 57/57. Pure: test_meeting_stats 26/26, test_alerts_engine 75/75.
+- Browser on local cr-demo (CR Admin and CR Staff, desktop + 375 px), each step: screens checked against sample data loaded
+  in the page, every save request caught in the page and checked. **Not done locally: real saves from the browser** (no
+  owner OK for UI writes), so Gate D is the first real end-to-end save.
+
+## 4. Order of operations (each gate needs the owner's go)
+
+**Gate A: read-only inspection + backups** (no change to the app or data)
+1. Read `RELEASE_COMMIT` (expect dffe4b4), health 200, last applied migration (expect 20261211_alert_centre), owner of
+   the Meeting table and of `fn_event_guard_update` vs the migrate role, meeting count per firm and year (backfill size), free disk.
+2. Backups in /var/backups/archos_staging: `pg_dump -Fc` + sha256, `release_prev_dffe4b4_<ts>.tgz`, copy of `.next`,
+   row counts.
+
+**Gate B: rehearsal** (`BEGIN … ROLLBACK` on archos_staging; the DBA role cannot create a scratch DB)
+3. Copy the 4 migration files to the server (sha256 both sides). In ONE psql session as the migrate role:
+   `BEGIN;` then `\i` the 4 files in order, then `\i` all 4 again (idempotency), then the checks below, then `ROLLBACK;`.
+4. Checks inside the transaction:
+   - every existing meeting has a code, codes unique per firm, organiserId = createdById for old rows;
+   - the 3 new tables + MeetingType exist, `relrowsecurity` true, one `firm_isolation` policy each, grants present;
+   - `trg_meeting_guard_update` enabled again; `fn_event_guard_update` free list includes `nextMeetingId`;
+   - an UPDATE of a held meeting's title still fails (EVENT_FINALIZED) and of its `minutesNotes` succeeds;
+   - time the whole run.
+5. After ROLLBACK: no new table / column / function remains, `_prisma_migrations` unchanged.
+
+**Gate C: deploy**
+6. Package with `git archive <commit> src prisma/schema.prisma` + the 4 migration folders (`tar --force-local` on
+   Windows); upload, verify sha256, `rsync -a --delete` src, copy prisma files.
+7. `prisma migrate deploy` with the migrate URL (never printed): expect exactly the 4 migrations applied; then
+   `prisma generate`.
+8. `npm run build` on the server, `pm2 restart archos-staging` only (never `restart all`), write RELEASE_COMMIT.
+9. Health 200 ×3 (about 20 s of 000 while warming up; no `set -e` around the wait loop), error log before / after,
+   archos-prod untouched.
+
+**Gate D: smoke tests** (signed-in checks need the owner to sign in; these are real writes on staging test data)
+10. As demo Admin: Meetings tab loads with numbers on old meetings; schedule a meeting with a type; mark held; write and
+    finalise minutes; amend once (history shows); add an action item and make it a task; set a next meeting date (the
+    follow-up appears); timer start / stop on a meeting dated today; Alert Centre → Settings shows "Meeting reminder".
+11. As demo Staff: can schedule and edit, cannot cancel someone else's meeting or finalise minutes, cannot make a task.
+12. As demo Team Lead (if a login exists): can cancel on own projects and make tasks; cannot finalise others' minutes.
+13. Site visits still work (shared guard): open a held visit, amend its observations.
+
+## 3a. Predeploy record
+
+Run 2026-12-10 at HEAD 6a823df (branch baseline/2026-11-25): `predeploy-check.ps1 -Build -Tests test_meeting_stats.ts,test_alerts_engine.ts`
+→ tsc ok, test_meeting_stats 26/26, test_alerts_engine 75/75, `next build` ok (Next 16.2.12, 64 static pages; only the
+known "middleware → proxy" deprecation notice). "Working tree is dirty" = 261 untracked root scripts / tarballs only; no
+tracked file is modified. Local verification only, not proof staging works.
