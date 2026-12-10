@@ -23,6 +23,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuthStore } from "../../lib/store/auth.store";
 import type { Role } from "../../lib/store/types";
+import { MobileNav, type MobileNavItem } from "./MobileNav";
 import {
   Users,
   UserCheck,
@@ -171,6 +172,21 @@ export function Sidebar({
     pathname.startsWith(`/${firmSlug}/leave`);
   const isNotificationsActive = pathname.startsWith(`/${firmSlug}/notifications`);
   const isSettingsActive = pathname.startsWith(`/${firmSlug}/settings`);
+
+  // Phone drawer: the same destinations and the same role / feature rules as the rail below.
+  const at = (segment: string) => `/${firmSlug}/${segment}`;
+  const canSee = (feature: string, roles: Role[]) => isFeatureAllowed(feature) && isRoleAllowed(roles);
+  const mobileMain: MobileNavItem[] = [
+    ...(isFeatureAllowed("DASHBOARD") ? [{ id: "home", label: "Home", href: at("dashboard"), active: isHomeActive, icon: <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" /></svg> }] : []),
+    ...(user?.role === "staff" && onOpenMyWork ? [{ id: "my-work", label: "My Work", onSelect: onOpenMyWork, icon: <ClipboardList size={20} strokeWidth={1.8} /> }] : []),
+    ...(user?.role === "team_lead" ? [{ id: "my-desk", label: "My Desk", href: at("my-desk"), active: pathname.startsWith(at("my-desk")), icon: <ClipboardList size={20} strokeWidth={1.8} /> }] : []),
+    ...(canSee("PROJECTS", ["admin", "team_lead", "staff"]) ? [{ id: "projects", label: "Projects", href: at("projects"), active: isProjectsActive, icon: <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 13l9 5 9-5" /></svg> }] : []),
+    ...(canSee("TASKS", ["admin", "team_lead", "staff"]) ? [{ id: "tasks", label: userRole === "staff" ? "Tasks" : "Tasks and approvals", href: at("tasks"), active: isTasksActive, icon: <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="9" rx="4" /></svg> }] : []),
+    ...(canSee("STAFF", ["admin", "team_lead", "accounts"]) ? [{ id: "team", label: "Team", href: at("staff"), active: pathname.startsWith(at("staff")), icon: <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></svg> }] : []),
+    { id: "alerts", label: enabledFeatures.includes("ALERTS") ? "Alert Centre" : "Alert Centre (coming soon)", href: at("notifications"), active: isNotificationsActive, icon: <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></svg> },
+    ...(user?.role === "admin" || user?.role === "team_lead" ? [{ id: "settings", label: "Settings", href: at("settings"), active: isSettingsActive, icon: <Settings size={20} strokeWidth={1.8} /> }] : []),
+  ];
+  const mobileModules: MobileNavItem[] = visibleSecondary.map((i) => ({ id: i.id, label: i.label, href: i.href, icon: i.icon, active: pathname.startsWith(i.href) }));
 
   const sidebarContent = (
     <nav
@@ -545,7 +561,7 @@ export function Sidebar({
             onClick={onCloseMobile}
           />
           <div style={{ position: "relative", zIndex: 61 }}>
-            {sidebarContent}
+            <MobileNav firmName={firm?.name ?? "Arch OS"} main={mobileMain} modules={mobileModules} onClose={() => onCloseMobile?.()} />
           </div>
         </div>
       )}

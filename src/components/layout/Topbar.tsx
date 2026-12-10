@@ -7,7 +7,7 @@
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { useAlertCount } from "@/hooks/useAlerts";
-import { Bell, Search, LogOut, ChevronDown, User, Settings, ArrowLeft } from "lucide-react";
+import { Bell, Search, LogOut, ChevronDown, User, Settings, ArrowLeft, Menu } from "lucide-react";
 import { useAuthStore } from "../../lib/store/auth.store";
 import { clearTenantPersistedState } from "../../lib/reset-tenant-state";
 import { Avatar } from "../shared/Avatar";
@@ -45,6 +45,7 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
 
   return (
     <header
+      className="m-topbar"
       style={{
         height: 52,
         borderBottom: "1px solid #2B2B2B",
@@ -62,9 +63,21 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
       }}
     >
       {/* Page title and Back to Dashboard */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+      <div className="m-min0" style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        {/* Phones have no sidebar rail: this opens the navigation drawer */}
+        <button
+          type="button"
+          className="m-only m-flex"
+          aria-label="Open menu"
+          data-testid="topbar-menu"
+          onClick={onToggleMobile}
+          style={{ width: 44, height: 44, flex: "none", alignItems: "center", justifyContent: "center", border: 0, borderRadius: 10, background: "transparent", color: "#E8E5E1", marginRight: -8 }}
+        >
+          <Menu size={22} strokeWidth={1.8} />
+        </button>
         {!isDashboard && (
           <Link
+            className="m-hide"
             href={`/${firmSlug}/dashboard`}
             title="Back to Dashboard"
             style={{
@@ -97,6 +110,7 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
           </Link>
         )}
         <h1
+          className="m-ellipsis"
           style={{
             fontSize: "var(--text-base)",
             fontFamily: "var(--font-display)",
@@ -115,6 +129,7 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
         {/* Search trigger */}
         <button
           id="topbar-search"
+          className="m-hide"
           title="Search (⌘K)"
           onClick={() => {
             // Will be connected to CommandPalette in task 11.1

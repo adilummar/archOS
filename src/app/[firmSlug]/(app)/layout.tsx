@@ -140,7 +140,7 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
       {/* DB data bridge — fetches from PostgreSQL and hydrates Zustand (kept at index 0, see above) */}
       <DBProvider firmSlug={params.firmSlug} />
       <ToastProvider />
-      <div className="flex h-screen overflow-hidden bg-[#080808]">
+      <div className="m-shell flex h-screen overflow-hidden bg-[#080808]">
         <Sidebar
           firmSlug={params.firmSlug}
           collapsed={sidebarCollapsed}
