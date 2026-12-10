@@ -91,6 +91,7 @@ model User {
   siteVisitAttendances          SiteVisitAttendee[]           @relation("SiteVisitAttendeeUser")
   siteReports                   SiteReport[]                  @relation("SiteReportAuthor")
   assignedSiteVisits            SiteVisit[]                   @relation("SiteVisitAssignee")
+  organisedMeetings             Meeting[]                     @relation("MeetingOrganiser")
   profile                       UserProfile?                  @relation("ProfileOwner")
   projectDrafts                 ProjectDraft[]                @relation("ProjectDraftOwner")
   alertStates                   AlertState[]
@@ -967,14 +968,38 @@ model Meeting {
   createdById     String
   createdBy       User      @relation("MeetingCreator", fields: [createdById], references: [id], onDelete: Restrict)
   sourceRef       String? // provenance of backfilled rows, e.g. activitylog:<id>; unique per firm
+  code            String? // MT-YYYY-NNN, per firm and creation year (migration 20261212_meeting_details)
+  meetingTypeId   String?
+  meetingType     MeetingType? @relation(fields: [meetingTypeId], references: [id], onDelete: Restrict)
+  organiserId     String?
+  organiser       User?        @relation("MeetingOrganiser", fields: [organiserId], references: [id], onDelete: Restrict)
+  consultants     String[]     @default([]) // names typed by hand (there is no consultant list), at most 10
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
   attendees       MeetingAttendee[]
   scheduleChanges MeetingScheduleChange[]
 
+  @@unique([firmId, code])
   @@index([firmId, projectId, date])
   @@index([firmId, status, date])
+  @@index([organiserId])
+}
+
+// The firm's own list of meeting types: everyone in the firm sees it and may add one; other firms never see it.
+// Separate from SiteVisitType; nameKey uses the same near-duplicate rule (lib/site-visit-types.ts typeKey).
+model MeetingType {
+  id          String    @id @default(uuid())
+  firmId      String
+  name        String
+  nameKey     String
+  createdById String?
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  meetings    Meeting[]
+
+  @@unique([firmId, nameKey])
 }
 
 model MeetingAttendee {
