@@ -1,4 +1,4 @@
-import { withAuthTx } from "@/lib/db-tx";
+import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { AuthContext } from "./auth.service";
 import { parseISO, format, addDays, isSameDay } from "date-fns";
 import { calculateWorkingDays, FirmCalendar } from "@/lib/working-days";
@@ -124,41 +124,47 @@ export async function createLeaveRequest(ctx: AuthContext, data: CreateLeaveInpu
   });
 }
 
+/** Whose leave the caller may see: null = everyone (Admin). The one rule for the leave list and the weekly attendance table. */
+export async function leaveVisibleUserIdsTx(tx: AuthTx, ctx: AuthContext): Promise<string[] | null> {
+  let allowedUserIds: string[] | null = null;
+
+  if (ctx.role === "staff" || ctx.role === "accounts") {
+    // Staff and accounts can only see their own requests
+    allowedUserIds = [ctx.userId];
+  } else if (ctx.role === "team_lead") {
+    // Team lead sees own requests + requests from staff assigned to their active led projects
+    const ledProjects = await tx.project.findMany({
+      where: {
+        firmId: ctx.firmId,
+        teamLeadId: ctx.userId,
+        status: "active"
+      },
+      include: {
+        staffMembers: {
+          select: { userId: true }
+        }
+      }
+    });
+
+    const memberIdSet = new Set<string>([ctx.userId]);
+    for (const p of ledProjects) {
+      for (const m of p.staffMembers) {
+        memberIdSet.add(m.userId);
+      }
+    }
+    allowedUserIds = Array.from(memberIdSet);
+  }
+  // Admin sees all users (allowedUserIds remains null)
+  return allowedUserIds;
+}
+
 /**
  * Retrieves leave requests filtered by firm, role, status, and month.
  * Computes authoritative task submission clashes for pending requests.
  */
 export async function getLeaveRequests(ctx: AuthContext, filter: LeaveFilter = {}) {
   return withAuthTx(ctx, async (tx) => {
-    let allowedUserIds: string[] | null = null;
-
-    if (ctx.role === "staff" || ctx.role === "accounts") {
-      // Staff and accounts can only see their own requests
-      allowedUserIds = [ctx.userId];
-    } else if (ctx.role === "team_lead") {
-      // Team lead sees own requests + requests from staff assigned to their active led projects
-      const ledProjects = await tx.project.findMany({
-        where: {
-          firmId: ctx.firmId,
-          teamLeadId: ctx.userId,
-          status: "active"
-        },
-        include: {
-          staffMembers: {
-            select: { userId: true }
-          }
-        }
-      });
-
-      const memberIdSet = new Set<string>([ctx.userId]);
-      for (const p of ledProjects) {
-        for (const m of p.staffMembers) {
-          memberIdSet.add(m.userId);
-        }
-      }
-      allowedUserIds = Array.from(memberIdSet);
-    }
-    // Admin sees all users (allowedUserIds remains null)
+    const allowedUserIds = await leaveVisibleUserIdsTx(tx, ctx);
 
     const whereClause: any = {
       firmId: ctx.firmId

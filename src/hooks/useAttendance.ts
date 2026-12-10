@@ -1,3 +1,4 @@
+import type { WeeklyAttendanceRow } from "@/services/attendance.service";
 import { useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
@@ -16,7 +17,7 @@ export const attendanceKeys = {
 export function useWeeklyAttendance(firmId: string, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: attendanceKeys.weekly(firmId),
-    queryFn: () => api.get<any[]>('/api/v1/attendance/weekly'),
+    queryFn: () => api.get<WeeklyAttendanceRow[]>('/api/v1/attendance/weekly'),
     enabled: (options?.enabled ?? true) && !!firmId,
   });
 }

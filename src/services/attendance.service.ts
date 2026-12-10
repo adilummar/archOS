@@ -6,6 +6,8 @@ import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { getTodayInTimezone, localTimeToUtc } from "@/lib/timezone";
 import { closeUserWorkSessionsTx, beginTaskWorkSessionTx, lockUsersForWorkTx } from "@/lib/work-session-coordinator";
 import { withEffectiveMinutesTx } from "./attendance-correction.service";
+import { leaveVisibleUserIdsTx } from "./leave.service";
+import { weekStartMonday } from "@/lib/my-work";
 import { computeLateness, type LatenessResult } from "@/lib/lateness";
 
 function minutesBetween(start: Date, end: Date) {
@@ -1267,52 +1269,63 @@ export async function stopCounting(ctx: AuthContext) {
   });
 }
 
-// ── WEEKLY ATTENDANCE RATES ──────────────────────────────────────────────────
-export async function getWeeklyAttendanceRates(ctx: AuthContext, firmId: string) {
-  // D2: firm-wide presence counts reveal colleague attendance, so Staff never receive them (server-side, not a UI hide).
+// ── WEEKLY ATTENDANCE (one row per active team member, Monday to Friday) ──────
+export interface WeeklyAttendanceDay {
+  date: string;
+  status: "present" | "late" | "on_leave" | "absent" | "upcoming";
+  /** null when a check-in has no recorded total yet: working now, or a past day that was never checked out */
+  hours: number | null;
+}
+export interface WeeklyAttendanceRow { userId: string; userName: string; role: string; days: WeeklyAttendanceDay[]; totalHours: number }
+
+const toHours = (minutes: number) => Math.round(minutes / 6) / 10;
+
+/** The current week in the firm's timezone. Hours are the stored totals plus approved corrections, as everywhere else. */
+export async function getWeeklyAttendance(ctx: AuthContext, opts: { today?: string } = {}): Promise<WeeklyAttendanceRow[]> {
+  // D2: colleague attendance, so Staff never receive it (server-side, not a UI hide).
   if (ctx.role === "staff") {
     throw Object.assign(new Error("Forbidden: firm-wide attendance is not available to Staff"), { statusCode: 403 });
   }
   return withAuthTx(ctx, async (tx) => {
-    const today = new Date();
-    const dayOfWeek = today.getDay();
-    const diffToMon = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-    const monday = new Date(today);
-    monday.setDate(today.getDate() + diffToMon);
-
-    const activeStaff = await tx.user.count({
-      where: { firmId: ctx.firmId, status: "active" }
+    const today = opts.today ?? getTodayInTimezone(await getFirmTimezone(tx, ctx.firmId));
+    const monday = weekStartMonday(today);
+    const dates = Array.from({ length: 5 }, (_, i) => {
+      const d = new Date(`${monday}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + i);
+      return d.toISOString().slice(0, 10);
     });
+    const friday = dates[4];
 
-    const tz = await getFirmTimezone(tx, ctx.firmId);
-    const todayStrVal = getTodayInTimezone(tz);
-    const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri"];
-    const results = [];
+    const users = await tx.user.findMany({
+      where: { firmId: ctx.firmId, status: "active" },
+      select: { id: true, name: true, designation: true, role: true },
+      orderBy: { name: "asc" },
+    });
+    const ids = users.map((u) => u.id);
+    const sessions = await withEffectiveMinutesTx(tx, ctx.firmId, await tx.attendanceSession.findMany({
+      where: { firmId: ctx.firmId, userId: { in: ids }, date: { gte: monday, lte: friday } },
+      select: { id: true, userId: true, date: true, checkOutTime: true, lateStatus: true, totalWorkMinutes: true },
+    }));
+    const leaveScope = await leaveVisibleUserIdsTx(tx, ctx);
+    const leaves = await tx.leaveRequest.findMany({
+      where: { firmId: ctx.firmId, userId: { in: leaveScope ?? ids }, status: "approved", startDate: { lte: friday }, endDate: { gte: monday } },
+      select: { userId: true, startDate: true, endDate: true },
+    });
+    const sessionOf = new Map(sessions.map((s) => [`${s.userId}|${s.date}`, s]));
 
-    for (let i = 0; i < 5; i++) {
-      const d = new Date(monday);
-      d.setDate(monday.getDate() + i);
-      const dateStr = d.toISOString().slice(0, 10);
-      const isFuture = dateStr > todayStrVal;
-
-      let presentCount = 0;
-      if (!isFuture) {
-        presentCount = await tx.attendanceSession.count({
-          where: { firmId: ctx.firmId, date: dateStr }
-        });
-      }
-
-      const rate = activeStaff > 0 && !isFuture ? Math.min(100, Math.round((presentCount / activeStaff) * 100)) : 0;
-      results.push({
-        day: weekdays[i],
-        date: dateStr,
-        rate,
-        isFuture,
-        presentCount,
-        activeStaff
+    return users.map((u) => {
+      let minutes = 0;
+      const days = dates.map((date): WeeklyAttendanceDay => {
+        const s = sessionOf.get(`${u.id}|${date}`);
+        // Recorded work wins over leave on the same day, so the day cells always add up to the weekly total.
+        if (s) {
+          minutes += s.effectiveWorkMinutes;
+          return { date, status: s.lateStatus === "late" ? "late" : "present", hours: s.checkOutTime || s.effectiveWorkMinutes > 0 ? toHours(s.effectiveWorkMinutes) : null };
+        }
+        if (leaves.some((l) => l.userId === u.id && l.startDate <= date && l.endDate >= date)) return { date, status: "on_leave", hours: null };
+        return { date, status: date > today ? "upcoming" : "absent", hours: null };
       });
-    }
-
-    return results;
+      return { userId: u.id, userName: u.name, role: u.designation || u.role, days, totalHours: toHours(minutes) };
+    });
   });
 }

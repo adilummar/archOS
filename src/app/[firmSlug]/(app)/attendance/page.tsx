@@ -1559,7 +1559,7 @@ export default function AttendancePage() {
           </div>
 
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+            <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
               <thead>
                 <tr
                   style={{
@@ -1586,7 +1586,7 @@ export default function AttendancePage() {
                     </td>
                   </tr>
                 ) : (
-                  weeklyData.map((w: any) => (
+                  weeklyData.map((w) => (
                     <tr
                       key={w.userId}
                       style={{
@@ -1599,7 +1599,9 @@ export default function AttendancePage() {
                         <div style={{ fontWeight: 500, color: "#FFFFFF" }}>{w.userName}</div>
                         <div style={{ fontSize: 11, color: "#8A8580" }}>{w.role}</div>
                       </td>
-                      {(w.days || []).map((day: any, i: number) => {
+                      {w.days.map((day, i) => {
+                        // A check-in without a total: still working today, or a past day that was never checked out.
+                        const worked = day.hours !== null ? `${day.hours}h` : day.date === todayStr ? "Working" : "No check-out";
                         const bg =
                           day.status === "present"
                             ? "rgba(111, 220, 149, 0.14)"
@@ -1617,7 +1619,7 @@ export default function AttendancePage() {
                             ? "#8FC0FF"
                             : "#8A8580";
                         return (
-                          <td key={i} style={{ padding: "12px 12px", textAlign: "center" }}>
+                          <td key={day.date} data-label={["Mon", "Tue", "Wed", "Thu", "Fri"][i]} style={{ padding: "12px 12px", textAlign: "center" }}>
                             <span
                               style={{
                                 display: "inline-flex",
@@ -1630,15 +1632,16 @@ export default function AttendancePage() {
                                 background: bg,
                                 color: fg,
                                 border: "1px solid rgba(255, 255, 255, 0.06)",
+                                whiteSpace: "nowrap",
                               }}
                             >
-                              {day.status === "present" ? `${day.hours}h` : day.status === "late" ? `Late ${day.hours}h` : day.status === "on_leave" ? "Leave" : "—"}
+                              {day.status === "present" ? worked : day.status === "late" ? `Late ${worked}` : day.status === "on_leave" ? "Leave" : "—"}
                             </span>
                           </td>
                         );
                       })}
-                      <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: 500, color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }}>
-                        {w.totalHours || 0} hrs
+                      <td data-label="Weekly hours" style={{ padding: "12px 16px", textAlign: "right", fontWeight: 500, color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }}>
+                        {w.totalHours} hrs
                       </td>
                     </tr>
                   ))
