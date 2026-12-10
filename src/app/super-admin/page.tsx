@@ -20,7 +20,7 @@ export default function SuperAdminDashboard() {
   return (
     <div className="max-w-4xl">
       <h1 className="text-2xl font-bold mb-6">Platform Dashboard</h1>
-      <div className="grid grid-cols-3 gap-6">
+      <div className="grid grid-cols-3 gap-6 m-stack">
         <div className="bg-surface border border-border p-6 rounded-lg shadow-sm">
           <h2 className="text-muted mb-2">Total Firms</h2>
           <p className="text-3xl font-bold text-primary">{stats.total}</p>

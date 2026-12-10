@@ -54,10 +54,10 @@ export default function ContractorRFIsPage() {
   };
 
   return (
-    <div style={{ padding: "32px 24px", maxWidth: 1000, margin: "0 auto", display: "flex", flexDirection: "column", gap: 32 }}>
+    <div className="m-pad" style={{ padding: "32px 24px", maxWidth: 1000, margin: "0 auto", display: "flex", flexDirection: "column", gap: 32 }}>
       
       {/* Header */}
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
+      <div className="m-wrap" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
         <div>
           <h1 style={{ fontSize: "var(--text-2xl)", fontWeight: 700, color: "var(--color-text-primary)", margin: "0 0 8px" }}>
             Requests for Information (RFI)
@@ -88,7 +88,7 @@ export default function ContractorRFIsPage() {
 
       {/* Create Form Overlay */}
       {showCreateForm && (
-        <div style={{
+        <div className="m-dialog" style={{
           position: "fixed", top: 0, left: 0, right: 0, bottom: 0,
           background: "rgba(0,0,0,0.5)", zIndex: 100,
           display: "flex", alignItems: "center", justifyContent: "center", padding: 24
@@ -190,7 +190,7 @@ export default function ContractorRFIsPage() {
               borderRadius: "var(--radius-lg)", overflow: "hidden", display: "flex", flexDirection: "column"
             }}>
               <div style={{ padding: 24, display: "flex", flexDirection: "column", gap: 16 }}>
-                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
+                <div className="m-wrap" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
                   <div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
                       <span style={{ fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-muted)", background: "var(--color-bg-canvas)", padding: "4px 8px", borderRadius: 4 }}>

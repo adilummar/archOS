@@ -48,7 +48,7 @@ export default function ClientInvoicesPage() {
   };
 
   return (
-    <div style={{ padding: "32px 24px", maxWidth: 1000, margin: "0 auto", display: "flex", flexDirection: "column", gap: 32 }}>
+    <div className="m-pad" style={{ padding: "32px 24px", maxWidth: 1000, margin: "0 auto", display: "flex", flexDirection: "column", gap: 32 }}>
       {/* Header */}
       <div>
         <h1 style={{ fontSize: "var(--text-2xl)", fontWeight: 700, color: "var(--color-text-primary)", margin: "0 0 8px" }}>
@@ -131,7 +131,7 @@ export default function ClientInvoicesPage() {
 
               {/* Invoice Details */}
               <div style={{ padding: "0 24px" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+                <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
                   <thead>
                     <tr style={{ borderBottom: "1px solid var(--color-border)" }}>
                       <th style={{ padding: "16px 0", fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-muted)", textTransform: "uppercase" }}>Description</th>
@@ -146,10 +146,10 @@ export default function ClientInvoicesPage() {
                           {item.description}
                           {item.isAdHoc && <span style={{ marginLeft: 8, fontSize: 10, background: "var(--color-bg-input)", padding: "2px 6px", borderRadius: 4, color: "var(--color-text-muted)" }}>Additional Charge</span>}
                         </td>
-                        <td style={{ padding: "16px 0", fontSize: "var(--text-sm)", color: "var(--color-text-primary)", textAlign: "right" }}>
+                        <td data-label="Amount" style={{ padding: "16px 0", fontSize: "var(--text-sm)", color: "var(--color-text-primary)", textAlign: "right" }}>
                           {formatCurrency(item.amount)}
                         </td>
-                        <td style={{ padding: "16px 0", fontSize: "var(--text-sm)", color: "var(--color-text-secondary)", textAlign: "right" }}>
+                        <td data-label="GST" style={{ padding: "16px 0", fontSize: "var(--text-sm)", color: "var(--color-text-secondary)", textAlign: "right" }}>
                           {formatCurrency(item.gstAmount)} <span style={{ fontSize: 10, opacity: 0.6 }}>({item.gstRate * 100}%)</span>
                         </td>
                       </tr>
@@ -160,7 +160,7 @@ export default function ClientInvoicesPage() {
 
               {/* Invoice Totals */}
               <div style={{ padding: "20px 24px", display: "flex", justifyContent: "flex-end", background: "var(--color-bg-canvas)" }}>
-                <div style={{ width: 300, display: "flex", flexDirection: "column", gap: 12 }}>
+                <div className="m-full" style={{ width: 300, display: "flex", flexDirection: "column", gap: 12 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--text-sm)", color: "var(--color-text-secondary)" }}>
                     <span>Subtotal</span>
                     <span>{formatCurrency(invoice.subtotal)}</span>

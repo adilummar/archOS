@@ -56,7 +56,7 @@ export default function ClientOverviewPage() {
   };
 
   return (
-    <div style={{ padding: "32px 24px", maxWidth: 1000, margin: "0 auto", display: "flex", flexDirection: "column", gap: 32 }}>
+    <div className="m-pad" style={{ padding: "32px 24px", maxWidth: 1000, margin: "0 auto", display: "flex", flexDirection: "column", gap: 32 }}>
       
       {/* Header */}
       <div>
@@ -91,7 +91,7 @@ export default function ClientOverviewPage() {
         </div>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 32, alignItems: "start" }}>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 32, alignItems: "start" }}>
         
         {/* Left Col: Timeline */}
         <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>

@@ -46,11 +46,11 @@ export default function NewFirmPage() {
         <p className="mb-6 text-muted">Please provide the following temporary credentials to the Firm Admin. They will be forced to change this password on their first login.</p>
         
         <div className="bg-canvas p-6 rounded border border-border mb-6">
-          <div className="grid grid-cols-3 gap-4 mb-4 pb-4 border-b border-border">
+          <div className="grid grid-cols-3 gap-4 mb-4 pb-4 border-b border-border m-stack">
             <span className="text-muted">Workspace URL:</span>
             <span className="col-span-2 font-mono font-medium">{window.location.origin}/{successData.slug}</span>
           </div>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-3 gap-4 m-stack">
             <span className="text-muted">Temporary Password:</span>
             <span className="col-span-2 font-mono font-medium text-lg text-primary">{successData.password}</span>
           </div>
@@ -71,7 +71,7 @@ export default function NewFirmPage() {
       <form onSubmit={handleSubmit} className="bg-surface border border-border p-6 rounded-lg shadow-sm flex flex-col gap-6">
         <div>
           <h2 className="text-lg font-medium mb-4 pb-2 border-b border-border">Firm Details</h2>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-4 m-stack">
             <div className="flex flex-col gap-1">
               <label className="text-xs text-muted font-medium">Firm Name *</label>
               <input name="name" required className="p-2 border border-border rounded bg-canvas text-primary" />
@@ -102,7 +102,7 @@ export default function NewFirmPage() {
         <div>
           <h2 className="text-lg font-medium mb-4 pb-2 border-b border-border">Initial Firm Admin</h2>
           <p className="text-xs text-muted mb-4">This creates the first admin user. They will be invited to set their password.</p>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-4 m-stack">
             <div className="flex flex-col gap-1">
               <label className="text-xs text-muted font-medium">Admin Name *</label>
               <input name="adminName" required className="p-2 border border-border rounded bg-canvas text-primary" />

@@ -77,10 +77,10 @@ export default function ContractorDrawingsPage() {
   };
 
   return (
-    <div style={{ padding: "32px 24px", maxWidth: 1000, margin: "0 auto", display: "flex", flexDirection: "column", gap: 32 }}>
+    <div className="m-pad" style={{ padding: "32px 24px", maxWidth: 1000, margin: "0 auto", display: "flex", flexDirection: "column", gap: 32 }}>
       
       {/* Header */}
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
+      <div className="m-wrap" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
         <div>
           <h1 style={{ fontSize: "var(--text-2xl)", fontWeight: 700, color: "var(--color-text-primary)", margin: "0 0 8px" }}>
             Project Drawings
@@ -111,7 +111,7 @@ export default function ContractorDrawingsPage() {
 
       {/* Request Form Overlay */}
       {showRequestForm && (
-        <div style={{
+        <div className="m-dialog" style={{
           position: "fixed", top: 0, left: 0, right: 0, bottom: 0,
           background: "rgba(0,0,0,0.5)", zIndex: 100,
           display: "flex", alignItems: "center", justifyContent: "center", padding: 24
@@ -214,7 +214,7 @@ export default function ContractorDrawingsPage() {
             <p style={{ margin: 0, fontSize: "var(--text-base)" }}>No drawings have been shared with you yet.</p>
           </div>
         ) : (
-          <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
+          <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
             <thead>
               <tr style={{ borderBottom: "1px solid var(--color-border)", background: "var(--color-bg-canvas)" }}>
                 <th style={{ padding: "12px 24px", fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-muted)", textTransform: "uppercase" }}>File Name</th>
@@ -240,17 +240,17 @@ export default function ContractorDrawingsPage() {
                       </div>
                     </div>
                   </td>
-                  <td style={{ padding: "16px 24px", fontSize: "var(--text-sm)", color: "var(--color-text-secondary)", textTransform: "capitalize" }}>
+                  <td data-label="Category" style={{ padding: "16px 24px", fontSize: "var(--text-sm)", color: "var(--color-text-secondary)", textTransform: "capitalize" }}>
                     {file.category}
                   </td>
-                  <td style={{ padding: "16px 24px" }}>
+                  <td data-label="Status" style={{ padding: "16px 24px" }}>
                     {file.status === "final" || file.status === "contractor_view" ? (
                       <StatusBadge status="completed" label="For Execution" />
                     ) : (
                       <StatusBadge status="pending" label="For Discussion" />
                     )}
                   </td>
-                  <td style={{ padding: "16px 24px", fontSize: "var(--text-sm)", color: "var(--color-text-secondary)" }}>
+                  <td data-label="Updated" style={{ padding: "16px 24px", fontSize: "var(--text-sm)", color: "var(--color-text-secondary)" }}>
                     {format(new Date(file.updatedAt), "MMM d, yyyy")}
                   </td>
                   <td style={{ padding: "16px 24px", textAlign: "right" }}>

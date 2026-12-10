@@ -67,18 +67,20 @@ export function PortalHeader({ projectId, type = "client" }: PortalHeaderProps) 
           <span style={{ fontSize: "var(--text-base)", fontWeight: 700, fontFamily: "var(--font-display)", color: "var(--color-text-primary)" }}>
             {firm?.name || "ArchStudio"}
           </span>
-          <span style={{ fontSize: "var(--text-sm)", color: "var(--color-text-muted)", marginLeft: 4 }}>
+          <span style={{ fontSize: "var(--text-sm)", color: "var(--color-text-muted)", marginLeft: 4 }} className="m-hide">
             {portalName}
           </span>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          <span style={{ fontSize: "var(--text-sm)", color: "var(--color-text-secondary)" }}>
+        <div className="m-min0" style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <span className="m-ellipsis" style={{ fontSize: "var(--text-sm)", color: "var(--color-text-secondary)" }}>
             {portalSession?.entityName}
           </span>
           <button
             onClick={handleLogout}
             style={{
+              flexShrink: 0,
+              whiteSpace: "nowrap",
               display: "flex",
               alignItems: "center",
               gap: 6,

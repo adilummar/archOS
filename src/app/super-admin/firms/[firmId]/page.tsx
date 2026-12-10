@@ -108,7 +108,7 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
 
   return (
     <div className="max-w-3xl">
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between mb-6 m-wrap">
         <h1 className="text-2xl font-bold">{isEditing ? "Edit Firm" : firm.name}</h1>
         <div className="flex gap-2">
           {!isEditing && (
@@ -138,10 +138,10 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
         </div>
       </div>
 
-      <div className="bg-surface border border-border p-6 rounded-lg shadow-sm grid grid-cols-2 gap-y-6 gap-x-12 mb-6">
+      <div className="bg-surface border border-border p-6 rounded-lg shadow-sm grid grid-cols-2 gap-y-6 gap-x-12 mb-6 m-stack">
         
         {isEditing ? (
-          <div className="col-span-2 grid grid-cols-2 gap-6">
+          <div className="col-span-2 grid grid-cols-2 gap-6 m-stack">
             <div>
               <label className="text-xs text-muted font-medium block mb-1">Firm Name</label>
               <input 
@@ -256,7 +256,7 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
       <div className="bg-surface border border-border p-6 rounded-lg shadow-sm flex flex-col gap-4">
         {firm.users && firm.users.length > 0 ? (
           firm.users.map((u: any) => (
-            <div key={u.id} className="flex items-center justify-between p-4 border border-border rounded bg-canvas">
+            <div key={u.id} className="flex items-center justify-between p-4 border border-border rounded bg-canvas m-wrap">
               <div>
                 <div className="mb-1"><span className="text-muted text-xs mr-2">Name:</span> <span className="text-primary font-medium">{u.name}</span></div>
                 <div className="mb-1"><span className="text-muted text-xs mr-2">Email:</span> <span className="text-primary font-medium">{u.email}</span></div>

@@ -38,7 +38,7 @@ export default function ClientRequestsPage() {
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
   return (
-    <div style={{ padding: "32px 24px", maxWidth: 1000, margin: "0 auto", display: "flex", flexDirection: "column", gap: 32 }}>
+    <div className="m-pad" style={{ padding: "32px 24px", maxWidth: 1000, margin: "0 auto", display: "flex", flexDirection: "column", gap: 32 }}>
       {/* Header */}
       <div>
         <h1 style={{ fontSize: "var(--text-2xl)", fontWeight: 700, color: "var(--color-text-primary)", margin: "0 0 8px" }}>
@@ -92,7 +92,7 @@ export default function ClientRequestsPage() {
                 background: "var(--color-bg-card)", border: "1px solid var(--color-border)",
                 borderRadius: "var(--radius-md)", padding: 24, display: "flex", flexDirection: "column", gap: 16
               }}>
-                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
+                <div className="m-wrap" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
                   <div>
                     <h3 style={{ margin: 0, fontSize: "var(--text-base)", fontWeight: 500, color: "var(--color-text-primary)" }}>
                       {req.description}
@@ -134,7 +134,7 @@ export default function ClientRequestsPage() {
                 background: "var(--color-bg-card)", border: "1px solid var(--color-border)",
                 borderRadius: "var(--radius-md)", padding: 24, display: "flex", flexDirection: "column", gap: 16
               }}>
-                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
+                <div className="m-wrap" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
                   <div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
                       <span style={{ fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--color-text-muted)", background: "var(--color-bg-canvas)", padding: "2px 6px", borderRadius: 4 }}>

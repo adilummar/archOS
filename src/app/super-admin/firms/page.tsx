@@ -21,7 +21,7 @@ export default function FirmsPage() {
 
   return (
     <div className="max-w-5xl">
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between mb-6 m-wrap">
         <h1 className="text-2xl font-bold">Firms</h1>
         <Link href="/super-admin/firms/new" className="px-4 py-2 bg-accent text-white rounded font-medium hover:bg-accent-muted transition-colors">
           Create Firm
@@ -29,7 +29,7 @@ export default function FirmsPage() {
       </div>
 
       <div className="bg-surface border border-border rounded-lg overflow-hidden">
-        <table className="w-full text-left">
+        <table className="m-cards w-full text-left">
           <thead className="bg-canvas border-b border-border text-muted">
             <tr>
               <th className="p-4 font-medium">Firm Name</th>
@@ -45,16 +45,16 @@ export default function FirmsPage() {
             {firms.map(f => (
               <tr key={f.id} className="hover:bg-canvas transition-colors">
                 <td className="p-4 font-medium text-primary">{f.name}</td>
-                <td className="p-4 text-muted">{f.slug}</td>
-                <td className="p-4">
+                <td data-label="Slug" className="p-4 text-muted">{f.slug}</td>
+                <td data-label="Status" className="p-4">
                   <span className={`px-2 py-1 text-xs rounded-full font-medium ${f.status === 'ACTIVE' ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
                     {f.status}
                   </span>
                 </td>
-                <td className="p-4 text-muted"><span className="px-2 py-1 bg-surface border border-border rounded text-xs uppercase tracking-wider font-medium">{f.planType || 'unknown'}</span></td>
-                <td className="p-4 text-muted">{f.users?.[0]?.email || "None"}</td>
-                <td className="p-4 text-muted">{f.onboardingState}</td>
-                <td className="p-4">
+                <td data-label="Plan" className="p-4 text-muted"><span className="px-2 py-1 bg-surface border border-border rounded text-xs uppercase tracking-wider font-medium">{f.planType || 'unknown'}</span></td>
+                <td data-label="Initial Admin" className="p-4 text-muted">{f.users?.[0]?.email || "None"}</td>
+                <td data-label="Onboarding" className="p-4 text-muted">{f.onboardingState}</td>
+                <td data-label="Actions" className="p-4">
                   <Link href={`/super-admin/firms/${f.id}`} className="text-accent hover:underline font-medium">View</Link>
                 </td>
               </tr>
