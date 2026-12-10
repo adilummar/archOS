@@ -161,6 +161,19 @@ Additive and idempotent. Applied to the local `archos_cr_test` only (owner OK, 2
   no sideways scrolling, rules as cards. At 1024 px rules are a table, no sideways scrolling. All 4 Tasks alerts, including the unassigned
   one, link to the project's ?tab=tasks (read from the link, not clicked, so no read state changed). No console errors. Nothing saved.
 
+## 4g. Role checks without a browser sign-in (2026-12-10; owner: "i give you all the permissions so pls do it")
+
+- The owner's Staff sign-in never reached the in-app browser pane (still Demo Admin; no login request in its network log). Claude does
+  not type passwords on staging, so the role checks ran on the server instead: a throw-away ts-node script in /tmp, run from
+  /opt/archos-staging with its .env (never printed), calling the deployed alert.service.ts as each active demo user. Alerts were
+  computed through withAuthTx (runtime role, RLS on); only the firm and user lookup used the platform reader. Read-only; script removed.
+- Admin (Everyone view): 4 alerts, 3 untouched (to the assignee + Demo Lead) and 1 unassigned (to Demo Lead). canEdit true, 1 project.
+- Demo Staff One: 1 alert, Demo Staff Two: 2 alerts; each only their own (0 addressed to others), canSeeEveryone false, bell = unread
+  to me (1 / 2), load shows only themselves, canEdit false, no project limits listed; saving rules and setting a project limit both 403.
+- Demo Lead (Team Lead): 4 alerts, all addressed to them, canSeeEveryone true, bell 4, canEdit false, both saves 403.
+- Every user's "addressed to me" list equals the Admin's list filtered by that person. Error log 42,125 B before and after.
+- Not covered: Accounts (demo has no Accounts user); the Staff and Team Lead screens themselves in a browser (same API data, not seen).
+
 ## 5. Rollback
 
 - Code: extract `release_prev_6dc2e31_20261209_195856.tgz` into /opt/archos-staging, restore `next_prev_6dc2e31_20261209_195856`
