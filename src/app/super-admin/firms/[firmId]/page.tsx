@@ -11,6 +11,7 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
   const [resetUserId, setResetUserId] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [isResetting, setIsResetting] = useState(false);
+  const [missing, setMissing] = useState(false);
   const router = useRouter();
 
   useEffect(() => { Promise.resolve(params).then(setResolvedParams); }, [params]);
@@ -27,8 +28,11 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
             phone: d.data.phone || "",
             address: d.data.address || ""
           });
+        } else {
+          setMissing(true);
         }
-      });
+      })
+      .catch(() => setMissing(true));
   }, [resolvedParams?.firmId]);
 
   const toggleStatus = async () => {
@@ -104,6 +108,7 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
     }
   };
 
+  if (!firm && missing) return <div className="p-8 text-muted">This firm could not be loaded. It may have been deleted.</div>;
   if (!firm) return <div className="p-8">Loading...</div>;
 
   return (

@@ -23,6 +23,7 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
         <nav className="flex flex-col gap-2 flex-1 max-md:flex-row max-md:order-last max-md:basis-full">
           <Link href="/super-admin" className="px-3 py-2 rounded hover:bg-accent-muted text-muted hover:text-accent transition-colors">Dashboard</Link>
           <Link href="/super-admin/firms" className="px-3 py-2 rounded hover:bg-accent-muted text-muted hover:text-accent transition-colors">Firms</Link>
+          <Link href="/super-admin/activity" className="px-3 py-2 rounded hover:bg-accent-muted text-muted hover:text-accent transition-colors">Activity</Link>
           <Link href="/super-admin/settings" className="px-3 py-2 rounded hover:bg-accent-muted text-muted hover:text-accent transition-colors">Settings</Link>
         </nav>
         <button 

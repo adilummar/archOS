@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseNewFirm } from "@/lib/platform-firm-input";
 import { platformErrorResponse } from "@/lib/platform-api";
-import { PlatformService, requirePlatformAuth } from "@/services/platform.service";
+import { PlatformService, requirePlatformActor, requirePlatformAuth } from "@/services/platform.service";
 
 export async function GET(req: NextRequest) {
   try {
@@ -15,8 +15,8 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    await requirePlatformAuth();
-    const firm = await PlatformService.createFirmWithAdmin(parseNewFirm(await req.json()));
+    const actor = await requirePlatformActor();
+    const firm = await PlatformService.createFirmWithAdmin(actor, parseNewFirm(await req.json()));
 
     return NextResponse.json({ success: true, data: firm });
   } catch (err) {

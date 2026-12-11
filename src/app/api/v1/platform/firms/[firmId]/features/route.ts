@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { platformErrorResponse } from "@/lib/platform-api";
-import { PlatformService, requirePlatformAuth } from "@/services/platform.service";
+import { PlatformService, requirePlatformActor, requirePlatformAuth } from "@/services/platform.service";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ firmId: string }> }) {
   try {
@@ -15,7 +15,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ firm
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ firmId: string }> }) {
   try {
-    const admin = await requirePlatformAuth();
+    const actor = await requirePlatformActor();
     const body = await req.json();
     if (!Array.isArray(body.enabledFeatures)) {
       return NextResponse.json({ error: "enabledFeatures must be an array of strings" }, { status: 400 });
@@ -31,7 +31,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ fi
     }
     
     // Explicitly update only enabledFeatures
-    const firm = await PlatformService.updateFirmFeatures((await params).firmId, uniqueFeatures as string[], admin.id);
+    const firm = await PlatformService.updateFirmFeatures(actor, (await params).firmId, uniqueFeatures as string[]);
     return NextResponse.json({ data: firm.enabledFeatures });
   } catch (err) {
     return platformErrorResponse(err, "firm features");

@@ -3,6 +3,9 @@ import { platformPrisma } from "@/lib/platform-db";
 import { invalidateFirmCaches } from "@/lib/tenant-cache";
 import { getPlatformSession } from "@/lib/session";
 import bcrypt from "bcryptjs";
+import { headers } from "next/headers";
+import { clientIp } from "@/lib/client-ip";
+import { recordPlatformAudit, type PlatformActor } from "./platform-audit.service";
 import { isReservedSlug, parseFirmPatch, slugifyFirmName, type NewFirmInput } from "@/lib/platform-firm-input";
 
 // Utility to verify platform authorization
@@ -20,9 +23,17 @@ export async function requirePlatformAuth() {
   return admin;
 }
 
+/** The signed-in Super Admin as the audit log records them. Every change below needs one. */
+export async function requirePlatformActor(): Promise<PlatformActor & { id: string }> {
+  const admin = await requirePlatformAuth();
+  return { id: admin.id, email: admin.email, ip: clientIp(await headers()) };
+}
+
+const notFound = () => Object.assign(new Error("Firm not found"), { statusCode: 404, safe: true });
+
 export const PlatformService = {
   // FIRM PROVISIONING
-  async createFirmWithAdmin(input: NewFirmInput) {
+  async createFirmWithAdmin(actor: PlatformActor, input: NewFirmInput) {
     let finalSlug = input.slug;
 
     if (!finalSlug) {
@@ -77,6 +88,8 @@ export const PlatformService = {
         }
       });
 
+      await recordPlatformAudit(tx, actor, "firm_created", { firm, detail: `Plan ${firm.planType}, web address /${firm.slug}, first admin ${input.adminEmail}` });
+
       return { ...firm, _tempAdminPassword: tempPassword };
     });
   },
@@ -101,50 +114,71 @@ export const PlatformService = {
     });
   },
 
-  async updateFirm(id: string, body: unknown) {
+  async updateFirm(actor: PlatformActor, id: string, body: unknown) {
     // Only the fields parseFirmPatch knows can change here; status and modules have their own routes.
     const data = parseFirmPatch(body);
-    const updated = await platformPrisma.firm.update({
-      where: { id },
-      data
+    const updated = await platformPrisma.$transaction(async (tx) => {
+      const before = await tx.firm.findUnique({ where: { id } });
+      if (!before) throw notFound();
+      const after = await tx.firm.update({ where: { id }, data });
+      const { planType, ...details } = data;
+      const changed = (Object.keys(details) as (keyof typeof details)[]).filter((k) => before[k] !== after[k]);
+      if (changed.length > 0) {
+        await recordPlatformAudit(tx, actor, "firm_updated", { firm: after, detail: changed.map((k) => `${k}: "${before[k]}" to "${after[k]}"`).join("; ") });
+      }
+      if (planType && before.planType !== planType) {
+        await recordPlatformAudit(tx, actor, "plan_changed", { firm: after, detail: `${before.planType} to ${planType}` });
+      }
+      return after;
     });
     invalidateFirmCaches(id);
     return updated;
   },
 
-  async updateFirmFeatures(id: string, enabledFeatures: string[], adminId: string) {
+  async updateFirmFeatures(actor: PlatformActor, id: string, enabledFeatures: string[]) {
     const firm = await platformPrisma.firm.findUnique({ where: { id } });
-    if (!firm) throw new Error("Not found");
+    if (!firm) throw notFound();
 
     const oldFeatures = firm.enabledFeatures.join(", ");
     const newFeatures = enabledFeatures.join(", ");
 
-    const updatedFirm = await platformPrisma.firm.update({
-      where: { id },
-      data: { enabledFeatures }
+    const updatedFirm = await platformPrisma.$transaction(async (tx) => {
+      const after = await tx.firm.update({ where: { id }, data: { enabledFeatures } });
+      // The firm's own activity log keeps its entry too; the platform log is the one that outlives the firm.
+      await tx.activityLog.create({
+        data: {
+          firmId: id,
+          userId: null,
+          entity: "firm",
+          entityId: id,
+          action: "updated_features",
+          description: `PlatformAdmin (${actor.id}) updated features from [${oldFeatures}] to [${newFeatures}]`
+        }
+      });
+      const added = enabledFeatures.filter((f) => !firm.enabledFeatures.includes(f));
+      const removed = firm.enabledFeatures.filter((f) => !enabledFeatures.includes(f));
+      if (added.length || removed.length) {
+        await recordPlatformAudit(tx, actor, "features_changed", {
+          firm: after,
+          detail: [added.length && `on: ${added.join(", ")}`, removed.length && `off: ${removed.join(", ")}`].filter(Boolean).join("; "),
+        });
+      }
+      return after;
     });
 
     invalidateFirmCaches(id);
 
-    await platformPrisma.activityLog.create({
-      data: {
-        firmId: id,
-        userId: null,
-        entity: "firm",
-        entityId: id,
-        action: "updated_features",
-        description: `PlatformAdmin (${adminId}) updated features from [${oldFeatures}] to [${newFeatures}]`
-      }
-    });
-
     return updatedFirm;
   },
 
-  async deleteFirm(id: string) {
+  async deleteFirm(actor: PlatformActor, id: string) {
     // Tenant offboarding is the ONLY path that may purge work-session history (task/revision FKs are RESTRICT and the
     // history tables are append-only). The purge flag is transaction-local and is honoured by the guard triggers only
     // for the platform role (migration 20261118_work_session_guards). Other related records rely on onDelete: Cascade.
     const deleted = await platformPrisma.$transaction(async (tx) => {
+      const firm = await tx.firm.findUnique({ where: { id }, select: { id: true, name: true, slug: true, _count: { select: { users: true, projects: true } } } });
+      if (!firm) throw notFound();
+      await recordPlatformAudit(tx, actor, "firm_deleted", { firm, detail: `/${firm.slug}, ${firm._count.users} users, ${firm._count.projects} projects` });
       await tx.$executeRawUnsafe(`SET LOCAL archos.tenant_purge = 'on'`);
       await tx.$executeRaw`DELETE FROM "TaskWorkSessionAdjustment" WHERE "firmId" = ${id}`;
       await tx.$executeRaw`DELETE FROM "TaskWorkSessionDeclaration" WHERE "firmId" = ${id}`;
@@ -169,12 +203,26 @@ export const PlatformService = {
     });
   },
 
-  async setFirmStatus(id: string, status: "ACTIVE" | "SUSPENDED") {
-    const updated = await platformPrisma.firm.update({
-      where: { id },
-      data: { status }
+  async setFirmStatus(actor: PlatformActor, id: string, status: "ACTIVE" | "SUSPENDED") {
+    const updated = await platformPrisma.$transaction(async (tx) => {
+      const before = await tx.firm.findUnique({ where: { id }, select: { status: true } });
+      if (!before) throw notFound();
+      const after = await tx.firm.update({ where: { id }, data: { status } });
+      if (before.status !== status) await recordPlatformAudit(tx, actor, status === "SUSPENDED" ? "firm_suspended" : "firm_activated", { firm: after });
+      return after;
     });
     invalidateFirmCaches(id);
     return updated;
+  },
+
+  /** Give a firm's user a new password chosen by the Super Admin. */
+  async resetUserPassword(actor: PlatformActor, firmId: string, userId: string, newPassword: string) {
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await platformPrisma.$transaction(async (tx) => {
+      const user = await tx.user.findFirst({ where: { id: userId, firmId }, select: { id: true, email: true, firm: { select: { id: true, name: true } } } });
+      if (!user) throw Object.assign(new Error("User not found in this firm"), { statusCode: 404, safe: true });
+      await tx.user.update({ where: { id: user.id }, data: { passwordHash } });
+      await recordPlatformAudit(tx, actor, "user_password_reset", { firm: user.firm, detail: user.email });
+    });
   }
 };

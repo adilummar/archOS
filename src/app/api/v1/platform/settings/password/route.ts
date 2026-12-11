@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { platformPrisma } from "@/lib/platform-db";
+import { headers } from "next/headers";
+import { clientIp } from "@/lib/client-ip";
+import { recordPlatformAudit } from "@/services/platform-audit.service";
 import { platformErrorResponse } from "@/lib/platform-api";
 import { requirePlatformAuth } from "@/services/platform.service";
 
@@ -21,9 +24,10 @@ export async function PATCH(req: NextRequest) {
 
     // Hash new password and save
     const passwordHash = await bcrypt.hash(newPassword, 10);
-    await platformPrisma.platformAdmin.update({
-      where: { id: admin.id },
-      data: { passwordHash }
+    const ip = clientIp(await headers());
+    await platformPrisma.$transaction(async (tx) => {
+      await tx.platformAdmin.update({ where: { id: admin.id }, data: { passwordHash } });
+      await recordPlatformAudit(tx, { id: admin.id, email: admin.email, ip }, "password_changed");
     });
 
     return NextResponse.json({ success: true });

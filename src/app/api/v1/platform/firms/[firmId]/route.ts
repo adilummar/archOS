@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { platformErrorResponse } from "@/lib/platform-api";
-import { PlatformService, requirePlatformAuth } from "@/services/platform.service";
+import { PlatformService, requirePlatformActor, requirePlatformAuth } from "@/services/platform.service";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ firmId: string }> }) {
   try {
@@ -15,9 +15,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ firm
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ firmId: string }> }) {
   try {
-    await requirePlatformAuth();
+    const actor = await requirePlatformActor();
     const body = await req.json();
-    const firm = await PlatformService.updateFirm((await params).firmId, body);
+    const firm = await PlatformService.updateFirm(actor, (await params).firmId, body);
     return NextResponse.json({ data: firm });
   } catch (err) {
     return platformErrorResponse(err, "firm");
@@ -26,8 +26,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ fi
 
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ firmId: string }> }) {
   try {
-    await requirePlatformAuth();
-    await PlatformService.deleteFirm((await params).firmId);
+    const actor = await requirePlatformActor();
+    await PlatformService.deleteFirm(actor, (await params).firmId);
     return NextResponse.json({ success: true });
   } catch (err) {
     return platformErrorResponse(err, "firm");

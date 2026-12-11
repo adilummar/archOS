@@ -1,35 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
-import { platformPrisma } from "@/lib/platform-db";
 import { platformErrorResponse } from "@/lib/platform-api";
-import { requirePlatformAuth } from "@/services/platform.service";
+import { PlatformService, requirePlatformActor } from "@/services/platform.service";
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ firmId: string }> }) {
   try {
-    await requirePlatformAuth();
+    const actor = await requirePlatformActor();
     const { userId, newPassword } = await req.json();
-    const firmId = (await params).firmId;
 
-    if (!userId || !newPassword) {
+    if (typeof userId !== "string" || typeof newPassword !== "string" || !userId || !newPassword) {
       return NextResponse.json({ error: "Missing userId or newPassword" }, { status: 400 });
     }
 
-    // Verify user belongs to the firm
-    const user = await platformPrisma.user.findFirst({
-      where: { id: userId, firmId: firmId }
-    });
-
-    if (!user) {
-      return NextResponse.json({ error: "User not found in this firm" }, { status: 404 });
-    }
-
-    // Hash new password and update
-    const passwordHash = await bcrypt.hash(newPassword, 10);
-    await platformPrisma.user.update({
-      where: { id: user.id },
-      data: { passwordHash }
-    });
-
+    await PlatformService.resetUserPassword(actor, (await params).firmId, userId, newPassword);
     return NextResponse.json({ success: true });
   } catch (err) {
     return platformErrorResponse(err, "password reset");
