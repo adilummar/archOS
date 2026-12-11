@@ -29,7 +29,9 @@ export async function POST(req: NextRequest) {
 
     const session = await getPlatformSession();
     if (admin.totpEnabledAt) {
-      session.destroy();
+      // Not destroy(): a destroyed session ignores save(), and the code step would find nothing.
+      session.platformAdminId = undefined;
+      session.sessionVersion = undefined;
       session.pending = { adminId: admin.id, sessionVersion: admin.sessionVersion, expiresAt: Date.now() + 5 * 60_000 };
       await session.save();
       return NextResponse.json({ twoStepRequired: true });

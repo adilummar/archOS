@@ -32,9 +32,9 @@ export async function getSession() {
 }
 
 export interface PlatformSessionData {
-  platformAdminId: string;
+  platformAdminId?: string;
   /** Must equal PlatformAdmin.sessionVersion; a password change raises that and so ends every other session. */
-  sessionVersion: number;
+  sessionVersion?: number;
   /** Password accepted, two-step code still missing. Gives no access: every check looks at platformAdminId. */
   pending?: { adminId: string; sessionVersion: number; expiresAt: number };
 }
