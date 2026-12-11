@@ -43,7 +43,6 @@ export interface UpdateFirmSettingsInput {
   phone?: string;
   address?: string;
   email?: string;
-  gstin?: string | null;
   website?: string | null;
   priorityPeriodDays?: number;
   minimumTaskLeadTimeDays?: number;
@@ -148,10 +147,6 @@ export async function updateFirmSettings(
       const email = data.email.trim().toLowerCase();
       if (!email.includes("@")) throw new Error("Invalid email address");
       updateData.email = email;
-    }
-
-    if (data.gstin !== undefined) {
-      updateData.gstin = data.gstin ? data.gstin.trim() : null;
     }
 
     if (data.website !== undefined) {

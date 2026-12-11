@@ -33,11 +33,11 @@ export function isGstin(v: string): boolean {
 
 export function parseGstin(value: unknown, label: string): string {
   const v = parseText(value, label, 20, false).toUpperCase().replace(/\s/g, "");
-  if (v && !isGstin(v)) throw inputError(`${label} is not a valid GSTIN. Please check each letter and number`);
+  if (v && !isGstin(v)) throw inputError(`${label} is not valid. Please check each letter and number`);
   return v;
 }
 
-function parseState(value: unknown, gstin: string, label: string): string {
+export function parseState(value: unknown, gstin: string, label: string): string {
   const code = parseText(value, label, 2, false);
   if (code && !GST_STATES[code]) throw inputError(`${label}: choose a state`);
   if (gstin && code && gstin.slice(0, 2) !== code) throw inputError(`${label} does not match the GSTIN, which is for ${GST_STATES[gstin.slice(0, 2)]}`);

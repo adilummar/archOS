@@ -39,6 +39,7 @@ import {
   Workflow,
   Wallet,
 } from "lucide-react";
+import { CompanyDetailsSection } from "@/components/settings/CompanyDetailsSection";
 import { ProjectCategoriesSection } from "@/components/settings/ProjectCategoriesSection";
 import { WorkingDaysHolidaysSection } from "@/components/settings/WorkingDaysHolidaysSection";
 import {
@@ -500,7 +501,6 @@ function FirmProfileSection() {
     address: liveFirm?.address ?? "",
     phone: liveFirm?.phone ?? "",
     email: liveFirm?.email ?? "",
-    gstin: liveFirm?.gstin ?? "",
     website: liveFirm?.website ?? "",
     timezone: liveFirm?.timezone ?? "Asia/Kolkata",
     officeStartTime: liveFirm?.officeStartTime ?? "09:15",
@@ -514,7 +514,6 @@ function FirmProfileSection() {
         address: liveFirm.address ?? "",
         phone: liveFirm.phone ?? "",
         email: liveFirm.email ?? "",
-        gstin: liveFirm.gstin ?? "",
         website: liveFirm.website ?? "",
         timezone: liveFirm.timezone ?? "Asia/Kolkata",
         officeStartTime: liveFirm.officeStartTime ?? "09:15",
@@ -536,7 +535,6 @@ function FirmProfileSection() {
             address: form.address,
             phone: form.phone,
             email: form.email,
-            gstin: form.gstin,
             website: form.website,
             timezone: form.timezone,
             officeStartTime: form.officeStartTime,
@@ -558,7 +556,6 @@ function FirmProfileSection() {
         address: liveFirm.address ?? "",
         phone: liveFirm.phone ?? "",
         email: liveFirm.email ?? "",
-        gstin: liveFirm.gstin ?? "",
         website: liveFirm.website ?? "",
         timezone: liveFirm.timezone ?? "Asia/Kolkata",
         officeStartTime: liveFirm.officeStartTime ?? "09:15",
@@ -707,15 +704,6 @@ function FirmProfileSection() {
               onChange={(v) => setForm((p) => ({ ...p, email: v }))}
               disabled={!editing}
               placeholder="studio@example.com"
-            />
-          </div>
-          <div>
-            <FieldLabel>GSTIN</FieldLabel>
-            <Input
-              value={form.gstin}
-              onChange={(v) => setForm((p) => ({ ...p, gstin: v }))}
-              disabled={!editing}
-              placeholder="22AAAAA0000A1Z5"
             />
           </div>
           <div>
@@ -1088,7 +1076,6 @@ function FinanceDefaultsSection() {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({
     defaultCurrency: "INR",
-    gstin: liveFirm?.gstin ?? "",
     defaultFeeStructure: "per_stage",
   });
 
@@ -1097,7 +1084,6 @@ function FinanceDefaultsSection() {
       const anyFirm = liveFirm as any;
       setForm({
         defaultCurrency: anyFirm.defaultCurrency ?? anyFirm.settings?.defaultCurrency ?? "INR",
-        gstin: liveFirm.gstin ?? "",
         defaultFeeStructure: anyFirm.defaultFeeStructure ?? anyFirm.settings?.defaultFeeStructure ?? "per_stage",
       });
     }
@@ -1107,7 +1093,6 @@ function FinanceDefaultsSection() {
     if (!liveFirm) return;
     try {
       await updateSettingsMut.mutateAsync({
-        gstin: form.gstin,
         defaultCurrency: form.defaultCurrency,
         defaultFeeStructure: form.defaultFeeStructure,
       });
@@ -1116,7 +1101,6 @@ function FinanceDefaultsSection() {
         useAuthStore.setState({
           firm: {
             ...authStore.firm,
-            gstin: form.gstin,
             settings: {
               ...authStore.firm.settings,
               defaultCurrency: form.defaultCurrency,
@@ -1137,7 +1121,6 @@ function FinanceDefaultsSection() {
       const anyFirm = liveFirm as any;
       setForm({
         defaultCurrency: anyFirm.defaultCurrency ?? anyFirm.settings?.defaultCurrency ?? "INR",
-        gstin: liveFirm.gstin ?? "",
         defaultFeeStructure: anyFirm.defaultFeeStructure ?? anyFirm.settings?.defaultFeeStructure ?? "per_stage",
       });
     }
@@ -1148,7 +1131,7 @@ function FinanceDefaultsSection() {
     <div>
       <SectionTitle>Finance & Billing Defaults</SectionTitle>
       <SectionSubtitle>
-        Configure standard billing currencies, taxation IDs, and project fee computation models.
+        Configure standard billing currencies and project fee computation models. Your GSTIN is under Company Details.
       </SectionSubtitle>
 
       <Card>
@@ -1232,19 +1215,6 @@ function FinanceDefaultsSection() {
           </div>
 
           <div>
-            <FieldLabel>GSTIN / Tax Identifier</FieldLabel>
-            <Input
-              value={form.gstin}
-              onChange={(v) => setForm((p) => ({ ...p, gstin: v }))}
-              disabled={!editing}
-              placeholder="22AAAAA0000A1Z5"
-            />
-            <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: "4px 0 0" }}>
-              Goods & Services Tax Identification Number displayed on official invoices.
-            </p>
-          </div>
-
-          <div style={{ gridColumn: "1 / -1" }}>
             <FieldLabel>Default Fee Structure</FieldLabel>
             <select
               value={form.defaultFeeStructure}
@@ -2914,6 +2884,7 @@ function SettingsContent() {
 
           {/* Section content */}
           {(activeSection === "general-profile" || activeSection === "firm-profile") && (user.role === "admin" ? <GeneralProfileSection /> : <AccessDenied />)}
+          {activeSection === "company-details" && (user.role === "admin" ? <CompanyDetailsSection /> : <AccessDenied />)}
           {activeSection === "attendance-hours" && (user.role === "admin" ? <AttendanceHoursSection /> : <AccessDenied />)}
           {activeSection === "working-days-holidays" && (user.role === "admin" ? <WorkingDaysHolidaysSection /> : <AccessDenied />)}
           {activeSection === "project-templates" && <ProjectTemplatesSection />}

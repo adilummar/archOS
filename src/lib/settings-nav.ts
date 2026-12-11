@@ -5,6 +5,7 @@
  */
 export type SettingsSection =
   | "general-profile"
+  | "company-details"
   | "attendance-hours"
   | "working-days-holidays"
   | "project-templates"
@@ -38,6 +39,7 @@ export const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
     id: "workspace", label: "Workspace", icon: "workspace",
     items: [
       { id: "general-profile", label: "General Profile" },
+      { id: "company-details", label: "Company Details" },
       { id: "project-categories", label: "Project Categories" },
       { id: "project-config", label: "Project Configuration" },
     ],

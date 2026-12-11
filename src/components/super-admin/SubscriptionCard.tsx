@@ -2,14 +2,15 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { rupees, type Buyer } from "@/lib/billing";
+import type { CompanyDetails } from "@/lib/company-details";
 import { dayText, STATE_LABELS, statusText, type SubscriptionStatus } from "@/lib/subscription";
 import type { Invoice } from "@/services/billing.service";
 import { InvoiceForm, type SellerBrief } from "./InvoiceForm";
 import { blankPayment, PaymentFields, type PaymentForm } from "./PaymentFields";
 import { ErrorBox, Field, inputClass, invoiceStatus, plainButton, platformRequest, primaryButton, stateBadge, type InvoiceStatusKey } from "./platform-ui";
 
-interface Billing { today: string; status: SubscriptionStatus; nextStart: string; invoices: Invoice[]; buyer: Buyer | null; seller: SellerBrief }
-interface FirmInfo { id: string; name: string; address: string; gstin: string | null; planType: string; status: string }
+interface Billing { today: string; status: SubscriptionStatus; nextStart: string; invoices: Invoice[]; buyer: Buyer; company: CompanyDetails | null; seller: SellerBrief }
+interface FirmInfo { id: string; planType: string; status: string }
 type Open = { what: "invoice" } | { what: "dates" } | { what: "pay" | "cancel"; invoice: Invoice } | null;
 
 const link = "text-accent hover:underline font-medium";
@@ -37,9 +38,7 @@ export function SubscriptionCard({ firm, onChanged }: { firm: FirmInfo; onChange
       </section>
     );
   }
-  const { status, invoices, today, seller } = data;
-  // Nothing was invoiced yet: start from what the firm entered about itself.
-  const buyer = data.buyer ?? { name: firm.name, address: firm.address === "TBD" ? "" : firm.address, gstin: firm.gstin ?? "", stateCode: firm.gstin?.slice(0, 2) ?? "" };
+  const { status, invoices, today, seller, buyer, company } = data;
 
   return (
     <section className="bg-surface border border-border p-6 rounded-lg mb-6">
@@ -53,6 +52,11 @@ export function SubscriptionCard({ firm, onChanged }: { firm: FirmInfo; onChange
       <p className="mb-2" data-testid="subscription-status"><span className={`${stateBadge(status.state)} mr-2`}>{STATE_LABELS[status.state]}</span>{statusText(status)}</p>
       {!seller.ready && <p className="text-muted">Enter your business details on the <Link href="/super-admin/billing" className={link}>Billing page</Link> before the first invoice.</p>}
       {status.byHand && <p className="text-muted">A payment does not open this firm again. Use Activate at the top.</p>}
+      <p className="text-muted mb-2" data-testid="company-details">
+        {company
+          ? <>Invoices to <span className="text-primary">{company.legalName}</span>{company.gstin ? `, GSTIN ${company.gstin}` : ", no GSTIN"}{company.pan && `, PAN ${company.pan}`}{company.billingEmail && `, ${company.billingEmail}`}</>
+          : "This firm has not entered its company details yet (its Admin does that in Settings, Company Details). Check the customer's details on the invoice."}
+      </p>
       {note && <p role="status" className="text-muted">{note}</p>}
 
       {open?.what === "invoice" && (

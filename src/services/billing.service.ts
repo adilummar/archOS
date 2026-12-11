@@ -8,6 +8,7 @@ import {
 } from "@/lib/billing";
 import { dayText, nextPeriodStart, periodEnd, STATE_LABELS, subscriptionStatus, todayInIndia, type SubscriptionFacts } from "@/lib/subscription";
 import { dayOf, factsOf, toDate } from "./subscription.service";
+import { buyerOf, companyOf, companyReady, COMPANY_SELECT } from "@/lib/company-details";
 import { recordPlatformAudit, type PlatformActor } from "./platform-audit.service";
 
 type Tx = Prisma.TransactionClient;
@@ -36,7 +37,7 @@ const factsText = (f: SubscriptionFacts | null) =>
 const lockBilling = (tx: Tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('archos_billing'))`;
 
 async function firmOf(tx: Tx, id: string) {
-  const firm = await tx.firm.findUnique({ where: { id }, select: { id: true, name: true, status: true, planType: true, subscription: true } });
+  const firm = await tx.firm.findUnique({ where: { id }, select: { id: true, name: true, address: true, status: true, planType: true, subscription: true, ...COMPANY_SELECT } });
   if (!firm) throw inputError("Firm not found", 404);
   return firm;
 }
@@ -101,9 +102,14 @@ export const BillingService = {
     ]);
     const status = subscriptionStatus(factsOf(firm.subscription), firm.status, today);
     const s = firm.subscription;
+    const company = companyOf(firm);
+    // The firm's own company details; until it has entered them: the last invoice, else what is known about the firm.
+    const buyer: Buyer = companyReady(company) ? buyerOf(company)
+      : s?.billName ? { name: s.billName, address: s.billAddress, gstin: s.billGstin, stateCode: s.billState }
+      : { name: firm.name, address: firm.address === "TBD" ? "" : firm.address, gstin: company.gstin, stateCode: company.gstin.slice(0, 2) };
     return {
       today, status, nextStart: nextPeriodStart(status, last, today), invoices: invoices.map(present),
-      buyer: s?.billName ? { name: s.billName, address: s.billAddress, gstin: s.billGstin, stateCode: s.billState } : null,
+      buyer, company: companyReady(company) ? company : null,
       seller: { ready: !!settings.legalName, gstin: settings.gstin, stateCode: settings.stateCode, gstRate: settings.gstRate },
     };
   },

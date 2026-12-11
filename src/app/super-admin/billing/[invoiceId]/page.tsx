@@ -60,7 +60,7 @@ export default function InvoicePage({ params }: { params: Promise<{ invoiceId: s
         <div className="mb-6">
           <h3 className="text-xs uppercase" style={ink}>Bill to</h3>
           <p className="font-bold">{buyer.name}</p>
-          <p>{buyer.address}</p>
+          <p className="whitespace-pre-line">{buyer.address}</p>
           {buyer.gstin && <p>GSTIN: {buyer.gstin}</p>}
           <p>Place of supply: {GST_STATES[place]} ({place})</p>
         </div>

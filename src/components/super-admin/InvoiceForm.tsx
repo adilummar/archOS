@@ -89,7 +89,7 @@ export function InvoiceForm({ firmId, planType, buyer, seller, nextStart, today,
         <Field label="Amount in ₹ before GST"><input type="number" required min={0} step="0.01" value={taxable} onChange={(e) => setTaxable(e.target.value)} className={inputClass} /></Field>
         <Field label="Customer's name"><input required maxLength={160} value={to.name} onChange={(e) => setTo({ ...to, name: e.target.value })} className={inputClass} /></Field>
         <Field label="Customer's GSTIN (optional)"><input maxLength={20} value={to.gstin} onChange={(e) => setGstin(e.target.value)} className={inputClass} /></Field>
-        <Field label="Customer's address"><input required maxLength={500} value={to.address} onChange={(e) => setTo({ ...to, address: e.target.value })} className={inputClass} /></Field>
+        <Field label="Customer's address"><textarea required rows={2} maxLength={500} value={to.address} onChange={(e) => setTo({ ...to, address: e.target.value })} className={inputClass} /></Field>
         <Field label="Customer's state">
           <select required value={to.stateCode} onChange={(e) => setTo({ ...to, stateCode: e.target.value })} className={inputClass}>
             <option value="">Choose a state</option>
