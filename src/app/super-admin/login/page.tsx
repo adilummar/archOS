@@ -13,6 +13,7 @@ export default function SuperAdminLogin() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (codeStep) return submitCode();
     const res = await fetch("/api/auth/super-admin/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -34,8 +35,7 @@ export default function SuperAdminLogin() {
     }
   };
 
-  const handleCode = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCode = async () => {
     const res = await fetch("/api/auth/super-admin/login/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -50,7 +50,7 @@ export default function SuperAdminLogin() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-canvas font-sans">
-      <form onSubmit={codeStep ? handleCode : handleLogin} className="w-full max-w-sm bg-surface p-8 rounded-lg shadow-sm border border-border flex flex-col gap-4">
+      <form onSubmit={handleLogin} className="w-full max-w-sm bg-surface p-8 rounded-lg shadow-sm border border-border flex flex-col gap-4">
         <div className="text-center mb-4">
           <h1 className="text-xl font-bold text-accent tracking-widest">PLATFORM ADMIN</h1>
         </div>

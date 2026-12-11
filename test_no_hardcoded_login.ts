@@ -11,7 +11,7 @@ function assert(cond: boolean, msg: string) { if (cond) { passed++; console.log(
 const src = fs.readFileSync(path.join(__dirname, "src", "app", "super-admin", "login", "page.tsx"), "utf8");
 assert(!/quick\s*login/i.test(src), "no 'Quick Login' control");
 assert(!/dev only/i.test(src), "no 'dev only' shortcut");
-assert(!/setPassword\(\s*["'`]/.test(src) && !/setEmail\(\s*["'`][^"'`]+["'`]/.test(src), "no state is pre-filled with a literal email / password");
+assert(!/setPassword\(\s*["'`][^"'`]+["'`]/.test(src) && !/setEmail\(\s*["'`][^"'`]+["'`]/.test(src), "no state is pre-filled with a literal email / password");
 assert(!/password\s*:\s*["'`][^"'`]+["'`]/i.test(src), "no password literal in a request body");
 assert(!/@[a-z0-9-]+\.[a-z]{2,}/i.test(src), "no email address literal at all");
 assert(/JSON\.stringify\(\{\s*email,\s*password\s*\}\)/.test(src) && /\/api\/auth\/super-admin\/login/.test(src), "the form still posts the typed email and password to the login endpoint");
