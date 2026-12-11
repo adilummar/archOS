@@ -25,6 +25,7 @@ import {
 } from "date-fns";
 import { getTimeInTimezone, getDateInTimezone, getTodayInTimezone } from "@/lib/timezone";
 import { isTaskCompleted } from "@/lib/task-utils";
+import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 import { StaffProfileDetails } from "@/components/staff/StaffProfileDetails";
 import { useEvents, type EventRecord } from "@/hooks/useEvents";
 import { projectProgress, openAndOverdue } from "@/lib/dashboard-stats";
@@ -229,8 +230,8 @@ export default function StaffDetailPage() {
       toast("Please enter a valid email address", "error");
       return;
     }
-    if (credPassword && credPassword.trim().length < 8) {
-      toast("New password must be at least 8 characters", "error");
+    if (credPassword && credPassword.trim().length < MIN_PASSWORD_LENGTH) {
+      toast(`New password must be at least ${MIN_PASSWORD_LENGTH} characters`, "error");
       return;
     }
 
@@ -1839,7 +1840,7 @@ export default function StaffDetailPage() {
                         className="staff-input staff-mono"
                         value={credPassword}
                         onChange={(e) => setCredPassword(e.target.value)}
-                        placeholder="Enter 6+ characters to set new password"
+                        placeholder={`Enter at least ${MIN_PASSWORD_LENGTH} characters`}
                         style={{ paddingRight: 40 }}
                       />
                       <button
@@ -2130,7 +2131,7 @@ export default function StaffDetailPage() {
                       className="staff-input staff-mono"
                       value={credPassword}
                       onChange={(e) => setCredPassword(e.target.value)}
-                      placeholder="Enter 6+ characters to set new password"
+                      placeholder={`Enter at least ${MIN_PASSWORD_LENGTH} characters`}
                       style={{ paddingRight: 40 }}
                     />
                     <button
