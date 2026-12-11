@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { withAuth } from "@/lib/api-utils";
+import { withModule } from "@/lib/api-utils";
 import * as AttendanceService from "@/services/attendance.service";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
  * Idempotent; safe to call from several clients at once. Admin / team lead only (same as reading the list).
  * Returns how many sessions, work intervals and task segments were changed.
  */
-export const POST = withAuth(async (ctx) => {
+export const POST = withModule("ATTENDANCE", async (ctx) => {
   try {
     const result = await AttendanceService.sweepMissedCheckouts(ctx);
     return NextResponse.json(result);

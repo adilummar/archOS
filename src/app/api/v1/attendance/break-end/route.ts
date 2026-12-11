@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { withAuth } from "@/lib/api-utils";
+import { withModule } from "@/lib/api-utils";
 import * as AttendanceService from "@/services/attendance.service";
 
-export const POST = withAuth(async (ctx, req) => {
+export const POST = withModule("ATTENDANCE", async (ctx, req) => {
   try {
     const { sessionId, replacementTaskId, replacementProjectId } = await req.json();
     if (!sessionId) {

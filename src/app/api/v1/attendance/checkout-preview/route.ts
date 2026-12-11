@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { withAuth } from "@/lib/api-utils";
+import { withModule } from "@/lib/api-utils";
 import * as AttendanceService from "@/services/attendance.service";
 
-export const GET = withAuth(async (ctx, req) => {
+export const GET = withModule("ATTENDANCE", async (ctx, req) => {
   try {
     const { searchParams } = new URL(req.url);
     const sessionId = searchParams.get('sessionId');

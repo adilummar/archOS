@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { withAuth } from "@/lib/api-utils";
+import { withModule } from "@/lib/api-utils";
 import * as AttendanceService from "@/services/attendance.service";
 import { mapCheckInError } from "@/lib/checkin-error";
 
-export const POST = withAuth(async (ctx, req) => {
+export const POST = withModule("ATTENDANCE", async (ctx, req) => {
   try {
     const body = await req.json().catch(() => ({}));
     // Only taskId is used: the project is derived from the task server-side and any client projectId is ignored.

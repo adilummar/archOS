@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { withAuth } from "@/lib/api-utils";
+import { withModule } from "@/lib/api-utils";
 import * as WorkSessionResolutionService from "@/services/work-session-resolution.service";
 
-export const GET = withAuth(async (ctx, req: NextRequest | Request) => {
+export const GET = withModule("TASKS", async (ctx, req: NextRequest | Request) => {
   try {
     const url = new URL(req.url);
     const userId = url.searchParams.get("userId") || undefined;

@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { withAuth } from "@/lib/api-utils";
+import { withModule } from "@/lib/api-utils";
 import * as WorkSessionResolutionService from "@/services/work-session-resolution.service";
 
 export const dynamic = "force-dynamic";
 
-export const POST = withAuth(async (ctx, req, context: any) => {
+export const POST = withModule("TASKS", async (ctx, req, context: any) => {
   try {
     const params = await context.params;
     const body = await req.json().catch(() => ({}));

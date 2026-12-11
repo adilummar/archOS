@@ -3,10 +3,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session";
 import { getAuthContext, AuthContext } from "@/services/auth.service";
 import { compressJsonResponse } from "@/lib/compress-response";
+import { requireFeature } from "@/services/feature.service";
 
-export function withAuth(
-  handler: (ctx: AuthContext, req: NextRequest | Request, ...args: any[]) => Promise<NextResponse>
-) {
+type Handler = (ctx: AuthContext, req: NextRequest | Request, ...args: any[]) => Promise<NextResponse>;
+
+/** withAuth for a route that belongs to one module: 403 when the firm does not have it. */
+export function withModule(feature: string, handler: Handler) {
+  return withAuth(async (ctx, req, ...args) => {
+    await requireFeature(ctx, feature);
+    return handler(ctx, req, ...args);
+  });
+}
+
+export function withAuth(handler: Handler) {
   return async (req: Request, ...args: any[]) => {
     try {
       let userId: string | null = null;
@@ -54,7 +63,7 @@ export function withAuth(
         // "deleted" / "updated"; only unexpected errors are screened for database details.
         const isDbLeak = !error.safe && /prisma|select|insert|update|delete|table|column|relation|database|stack/i.test(msg);
         const safeMsg = isDbLeak ? "An application request error occurred" : (msg || "Request error");
-        return NextResponse.json({ error: safeMsg }, { status: explicitStatus });
+        return NextResponse.json(error.safe && typeof error.code === "string" ? { error: safeMsg, code: error.code } : { error: safeMsg }, { status: explicitStatus });
       }
 
       // Check known error codes

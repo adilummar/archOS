@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { withAuth } from "@/lib/api-utils";
+import { withModule } from "@/lib/api-utils";
 import * as AttendanceService from "@/services/attendance.service";
 
-export const POST = withAuth(async (ctx, _req) => {
+export const POST = withModule("ATTENDANCE", async (ctx, _req) => {
   try {
     const res = await AttendanceService.stopCounting(ctx);
     return NextResponse.json(res);
