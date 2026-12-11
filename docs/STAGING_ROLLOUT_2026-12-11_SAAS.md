@@ -110,3 +110,10 @@ platform role reads and writes the new tables, tenant role does not), ROLLBACK, 
   Admin, Team Lead and Staff of each firm that has one; nobody sees another firm's projects). Signed-out pages redirect to sign-in, APIs give 401.
 - Not checked: any screen in a browser with a signed-in user, and any saving on staging (Gate D).
 - Rollback: restore release_prev_dab0e35 + next_prev_dab0e35 (20261211_095154), `prisma generate`, restart; see section 2 for the database.
+
+## 8. Gate D, part 1 (2026-12-11, owner signed in as Super Admin; looking only, nothing saved)
+
+- Opened through an SSH tunnel (127.0.0.1:8092), because staging has no HTTPS. Desktop and 375 px: dashboard, firms, new firm, plans, billing, activity, settings and all
+  5 firm pages load, no sideways scrolling at 375 px, no failed requests on the pages opened one by one, error log unchanged. The sign-in is in Activity.
+- Two-step login is off; business details, plan prices and limits are empty.
+- Open: saving on staging (dummy-1), and an Admin, Team Lead and Staff signed in to a firm.
