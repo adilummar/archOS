@@ -28,3 +28,25 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN EXECUTE format('GRANT SELECT, INSERT, DELETE ON TABLE "FirmNote" TO %I', r); END IF;
   END LOOP;
 END $$;
+
+-- 3. Deleting a firm for good, the dashboard and the data download read and empty every table of a firm (src/services/firm-data.ts).
+--    The platform role usually has this already; stated here so it does not depend on how an environment was set up.
+DO $$
+DECLARE r text; t text;
+BEGIN
+  FOREACH r IN ARRAY ARRAY['archos_platform','archos_staging_platform'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+      FOREACH t IN ARRAY ARRAY[
+        'Firm','User','UserProfile','Client','Project','ProjectCategory','ProjectTemplate','TemplateStage','TemplateTask','TemplateSubtask',
+        'ProjectStage','ProjectStaff','ProjectContractor','ProjectDraft','Task','Subtask','TaskRevision','TaskReviewCycle','TaskAssignmentOverride',
+        'TaskClientRevision','TaskClientRevisionEvent','TaskWorkSession','TaskWorkSessionDeclaration','TaskWorkSessionAdjustment','TimeLog',
+        'AttendanceSession','AttendanceWorkInterval','AttendanceCorrectionRequest','BreakRecord','TaskTimeSegment','LeaveRequest','FirmHoliday',
+        'ActivityLog','AlertRule','AlertState','Meeting','MeetingType','MeetingAttendee','MeetingActionItem','MeetingActionItemReview',
+        'MeetingMinutesRevision','MeetingScheduleChange','SiteVisit','SiteVisitType','SiteVisitAttendee','SiteVisitScheduleChange','SiteReport',
+        'SiteIssue','SiteIssueCheck'
+      ] LOOP
+        EXECUTE format('GRANT SELECT, DELETE ON TABLE %I TO %I', t, r);
+      END LOOP;
+    END IF;
+  END LOOP;
+END $$;
