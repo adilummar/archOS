@@ -3,7 +3,7 @@
  * the real local database. WRITES test rows: test_ws_kit refuses anything but archos_remed* / archos_cr_test.
  * Invoices cannot be deleted, so every run numbers its own in a random financial year far in the future.
  */
-import { prisma, check, expectError, summary, ctxOf, mkFirm, mkUser, mkProject, uid, asRole } from "./test_ws_kit";
+import { prisma, check, expectError, summary, ctxOf, mkFirm, mkUser, mkProject, uid, asRole, deleteFirmNow } from "./test_ws_kit";
 import { NextRequest } from "next/server";
 import { BillingService } from "./src/services/billing.service";
 import { PlatformService } from "./src/services/platform.service";
@@ -121,7 +121,7 @@ async function main() {
   check(new Set(seq).size === 4 && seq[3] - seq[0] === 3, `four at the same moment get four numbers in a row (${seq.join(", ")})`);
 
   console.log("\n[6] Deleting a firm");
-  await PlatformService.deleteFirm(actor, t.id);
+  await deleteFirmNow(actor, t.id);
   check((await BillingService.getInvoice(a.id)).firmName.startsWith("Billing Test"), "its invoices stay");
   check((await prisma.subscription.findUnique({ where: { firmId: t.id } })) === null, "its subscription goes");
   await expectError(() => BillingService.payInvoice(actor, f.id, { paidOn: today, method: "upi" }, D), status(404), "an open invoice of a deleted firm cannot be paid");

@@ -3,7 +3,7 @@
  * WRITES test rows: test_ws_kit refuses anything but archos_remed* / archos_cr_test. Audit rows are append-only and stay behind.
  */
 import bcrypt from "bcryptjs";
-import { prisma, check, expectError, summary, ctxOf, mkFirm, mkUser, uid } from "./test_ws_kit";
+import { prisma, check, expectError, summary, ctxOf, mkFirm, mkUser, uid, deleteFirmNow } from "./test_ws_kit";
 import { PlatformService } from "./src/services/platform.service";
 import { listPlatformAudit } from "./src/services/platform-audit.service";
 import { getAuthContext } from "./src/services/auth.service";
@@ -80,15 +80,15 @@ async function main() {
   await expectError(() => PlatformService.resetUserPassword(actor, firm.id, stranger.id, "support-reset"), status(404), "a reset must name a user of that firm");
   await expectError(() => PlatformService.resetUserPassword(actor, firm.id, admin.id, "short"), status(400), "a reset needs 8 characters");
   await expectError(() => PlatformService.setFirmStatus(actor, "nope", "ACTIVE"), status(404), "an unknown firm is 'not found'");
-  await PlatformService.deleteFirm(actor, firm.id);
+  await deleteFirmNow(actor, firm.id);
   check((await prisma.firm.findUnique({ where: { id: firm.id } })) === null, "the firm is deleted");
   const log = await audit(firm.id);
-  check(log.map((r) => r.action).join() === "firm_created,firm_updated,plan_changed,features_changed,firm_suspended,firm_activated,user_password_reset,firm_deleted", "every change is recorded once, unchanged saves are not, and the record outlives the firm");
+  check(log.map((r) => r.action).join() === "firm_created,firm_updated,plan_changed,features_changed,firm_suspended,firm_activated,user_password_reset,firm_archived,firm_deleted", "every change is recorded once, unchanged saves are not, and the record outlives the firm");
   check(log.every((r) => r.adminEmail === actor.email && r.ip === actor.ip && r.firmName === name), "each entry says who, from where, and which firm");
   const text = JSON.stringify(log);
   check(!text.includes(firm._tempAdminPassword) && !text.includes("support-reset") && text.includes("off: ATTENDANCE") && text.includes("on: ALERTS"), "details are readable and hold no password");
   const before = await prisma.platformAuditLog.count();
-  await expectError(() => PlatformService.deleteFirm(actor, "nope"), status(404), "deleting an unknown firm fails");
+  await expectError(() => PlatformService.deleteFirm(actor, "nope", "x"), status(404), "deleting an unknown firm fails");
   check((await prisma.platformAuditLog.count()) === before, "a failed change leaves no record");
 
   console.log("\n[5] The log itself");
@@ -100,7 +100,7 @@ async function main() {
   const p1 = await listPlatformAudit();
   const all = await prisma.platformAuditLog.count();
   if (p1.nextCursor) { const p2 = await listPlatformAudit({ cursor: p1.nextCursor }); check(!p2.rows.some((r) => p1.rows.find((x) => x.id === r.id)), "the second page has no repeats"); }
-  check(p1.rows.length === Math.min(50, all) && (await listPlatformAudit({ firmId: firm.id })).rows.length === 8, "the list pages and filters by firm");
+  check(p1.rows.length === Math.min(50, all) && (await listPlatformAudit({ firmId: firm.id })).rows.length === 9, "the list pages and filters by firm");
 
   console.log("\n[6] Two-step login");
   const rfc = toBase32(Buffer.from("12345678901234567890"));
@@ -139,7 +139,7 @@ async function main() {
   check(["two_step_enabled", "two_step_disabled", "recovery_code_used", "sign_in_failed", "sign_in_blocked"].every((a) => acts.some((x) => x.action === a)) && !JSON.stringify(acts).includes(secret), "all of it is in the log, without the key");
   await prisma.platformAdmin.delete({ where: { id: pa.id } });
 
-  await PlatformService.deleteFirm(actor, reserved.id);
+  await deleteFirmNow(actor, reserved.id);
   await prisma.firm.delete({ where: { id: other.id } });
   const failed = summary("test_platform_security");
   await prisma.$disconnect();

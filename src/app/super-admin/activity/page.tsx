@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { AUDIT_LABELS, AUDIT_WARN } from "@/lib/platform-audit-labels";
 
 interface AuditRow {
   id: string;
@@ -12,33 +13,6 @@ interface AuditRow {
   ip: string | null;
   createdAt: string;
 }
-
-const LABELS: Record<string, string> = {
-  signed_in: "Signed in",
-  sign_in_failed: "Sign-in failed",
-  sign_in_blocked: "Sign-in blocked",
-  password_changed: "Changed own password",
-  two_step_enabled: "Two-step login on",
-  two_step_disabled: "Two-step login off",
-  recovery_code_used: "Recovery code used",
-  firm_created: "Firm created",
-  firm_updated: "Firm details changed",
-  plan_changed: "Plan changed",
-  project_limit_changed: "Project limit changed",
-  plan_created: "Plan added",
-  plan_updated: "Plan edited",
-  features_changed: "Modules changed",
-  firm_suspended: "Firm suspended",
-  firm_activated: "Firm activated",
-  firm_deleted: "Firm deleted",
-  user_password_reset: "Password reset",
-  subscription_changed: "Subscription changed",
-  billing_details_changed: "Billing details changed",
-  invoice_created: "Invoice created",
-  invoice_paid: "Payment recorded",
-  invoice_cancelled: "Invoice cancelled",
-};
-const WARN = new Set(["sign_in_failed", "sign_in_blocked", "two_step_disabled", "recovery_code_used", "firm_suspended", "firm_deleted", "invoice_cancelled"]);
 
 export default function ActivityPage() {
   const [rows, setRows] = useState<AuditRow[]>([]);
@@ -86,7 +60,7 @@ export default function ActivityPage() {
               {rows.map((r) => (
                 <tr key={r.id} className="align-top">
                   <td data-label="When" className="p-4 text-muted whitespace-nowrap">{new Date(r.createdAt).toLocaleString()}</td>
-                  <td data-label="What" className={`p-4 font-medium ${WARN.has(r.action) ? "text-danger" : "text-primary"}`}>{LABELS[r.action] ?? r.action}</td>
+                  <td data-label="What" className={`p-4 font-medium ${AUDIT_WARN.has(r.action) ? "text-danger" : "text-primary"}`}>{AUDIT_LABELS[r.action] ?? r.action}</td>
                   <td data-label="Firm" className="p-4 text-muted">
                     {r.firmId && r.action !== "firm_deleted" ? <Link href={`/super-admin/firms/${r.firmId}`} className="text-accent hover:underline">{r.firmName}</Link> : r.firmName ?? "-"}
                   </td>

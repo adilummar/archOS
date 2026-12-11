@@ -9,8 +9,10 @@ import { headers } from "next/headers";
 import { clientIp } from "@/lib/client-ip";
 import { recordPlatformAudit, type PlatformActor } from "./platform-audit.service";
 import { effectiveLimit, liveProjectsText, NON_LIVE_STATUSES } from "@/lib/project-usage";
-import { inputError, isReservedSlug, parseFirmPatch, slugifyFirmName, type NewFirmInput } from "@/lib/platform-firm-input";
-import { addDays, todayInIndia, TRIAL_DAYS } from "@/lib/subscription";
+import { inputError, isReservedSlug, parseFirmPatch, parseText, slugifyFirmName, type NewFirmInput } from "@/lib/platform-firm-input";
+import { addDays, dayText, todayInIndia, TRIAL_DAYS } from "@/lib/subscription";
+import { deletableFrom, mayDelete } from "@/lib/firm-archive";
+import { purgeFirm } from "./firm-data";
 import { firmStatusOf, SUBSCRIPTION_SELECT, toDate } from "./subscription.service";
 
 // Utility to verify platform authorization
@@ -123,6 +125,7 @@ export const PlatformService = {
         name: true,
         slug: true,
         status: true,
+        archivedAt: true,
         planType: true,
         projectLimitOverride: true,
         plan: { select: { name: true, projectLimit: true } },
@@ -205,22 +208,43 @@ export const PlatformService = {
     return updatedFirm;
   },
 
-  async deleteFirm(actor: PlatformActor, id: string) {
-    // Tenant offboarding is the ONLY path that may purge work-session history (task/revision FKs are RESTRICT and the
-    // history tables are append-only). The purge flag is transaction-local and is honoured by the guard triggers only
-    // for the platform role (migration 20261118_work_session_guards). Other related records rely on onDelete: Cascade.
-    const deleted = await platformPrisma.$transaction(async (tx) => {
-      const firm = await tx.firm.findUnique({ where: { id }, select: { id: true, name: true, slug: true, _count: { select: { users: true, projects: true } } } });
+  /** Closes the firm and takes it off the lists. Nothing is deleted; it can be restored at any time. */
+  async archiveFirm(actor: PlatformActor, id: string, reason: unknown) {
+    const why = parseText(reason, "Reason", 200, true);
+    await platformPrisma.$transaction(async (tx) => {
+      const firm = await tx.firm.findUnique({ where: { id }, select: { id: true, name: true, archivedAt: true } });
       if (!firm) throw notFound();
+      if (firm.archivedAt) throw inputError("This firm is already archived", 409);
+      await tx.firm.update({ where: { id }, data: { archivedAt: new Date(), status: "SUSPENDED" } });
+      await recordPlatformAudit(tx, actor, "firm_archived", { firm, detail: `Reason: ${why}` });
+    });
+    invalidateFirmCaches(id);
+  },
+
+  /** Back on the lists, still suspended: opening it again is a decision of its own (Activate). */
+  async restoreFirm(actor: PlatformActor, id: string) {
+    await platformPrisma.$transaction(async (tx) => {
+      const firm = await tx.firm.findUnique({ where: { id }, select: { id: true, name: true, archivedAt: true } });
+      if (!firm) throw notFound();
+      if (!firm.archivedAt) throw inputError("This firm is not archived", 409);
+      await tx.firm.update({ where: { id }, data: { archivedAt: null } });
+      await recordPlatformAudit(tx, actor, "firm_restored", { firm });
+    });
+    invalidateFirmCaches(id);
+  },
+
+  /** For good. Only an archived firm, only after ARCHIVE_DAYS, and only with its name typed. Invoices and the platform log stay. */
+  async deleteFirm(actor: PlatformActor, id: string, confirmName: unknown, today = todayInIndia()) {
+    await platformPrisma.$transaction(async (tx) => {
+      const firm = await tx.firm.findUnique({ where: { id }, select: { id: true, name: true, slug: true, archivedAt: true, _count: { select: { users: true, projects: true } } } });
+      if (!firm) throw notFound();
+      if (!firm.archivedAt) throw inputError("Archive the firm first", 409);
+      if (!mayDelete(firm.archivedAt, today)) throw inputError(`This firm can be deleted from ${dayText(deletableFrom(firm.archivedAt))}`, 409);
+      if (confirmName !== firm.name) throw inputError("The name does not match");
       await recordPlatformAudit(tx, actor, "firm_deleted", { firm, detail: `/${firm.slug}, ${firm._count.users} users, ${firm._count.projects} projects` });
-      await tx.$executeRawUnsafe(`SET LOCAL archos.tenant_purge = 'on'`);
-      await tx.$executeRaw`DELETE FROM "TaskWorkSessionAdjustment" WHERE "firmId" = ${id}`;
-      await tx.$executeRaw`DELETE FROM "TaskWorkSessionDeclaration" WHERE "firmId" = ${id}`;
-      await tx.$executeRaw`DELETE FROM "TaskWorkSession" WHERE "firmId" = ${id}`;
-      return tx.firm.delete({ where: { id } });
+      await purgeFirm(tx, id);
     }, { timeout: 60000 });
     invalidateFirmCaches(id);
-    return deleted;
   },
 
   async getFirm(id: string) {
@@ -244,8 +268,9 @@ export const PlatformService = {
 
   async setFirmStatus(actor: PlatformActor, id: string, status: "ACTIVE" | "SUSPENDED") {
     const updated = await platformPrisma.$transaction(async (tx) => {
-      const before = await tx.firm.findUnique({ where: { id }, select: { status: true } });
+      const before = await tx.firm.findUnique({ where: { id }, select: { status: true, archivedAt: true } });
       if (!before) throw notFound();
+      if (before.archivedAt) throw inputError("This firm is archived. Restore it first", 409);
       const after = await tx.firm.update({ where: { id }, data: { status } });
       if (before.status !== status) await recordPlatformAudit(tx, actor, status === "SUSPENDED" ? "firm_suspended" : "firm_activated", { firm: after });
       return after;

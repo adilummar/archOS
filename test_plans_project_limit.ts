@@ -2,7 +2,7 @@
  * Plans, the live-project limit and read-only completed projects (docs/SAAS_PLAN.md step 2, migration 20261217_plans_project_limit)
  * against the real local database. WRITES test rows: test_ws_kit refuses anything but archos_remed* / archos_cr_test.
  */
-import { prisma, check, expectError, summary, ctxOf, mkFirm, mkUser, mkProject, mkTask, mkOpenSession, minutesAgo, uid, asRole } from "./test_ws_kit";
+import { prisma, check, expectError, summary, ctxOf, mkFirm, mkUser, mkProject, mkTask, mkOpenSession, minutesAgo, uid, asRole, deleteFirmNow } from "./test_ws_kit";
 import { PlanService } from "./src/services/plan.service";
 import { PlatformService } from "./src/services/platform.service";
 import * as Projects from "./src/services/project.service";
@@ -151,9 +151,9 @@ async function main() {
 
   console.log("\n[7] Deleting a firm with completed projects");
   await Projects.updateProject(A, project.id, { status: "completed" });
-  await PlatformService.deleteFirm(actor, f.id);
+  await deleteFirmNow(actor, f.id);
   check(!(await prisma.firm.findUnique({ where: { id: f.id } })), "the read-only rule does not block it");
-  await PlatformService.deleteFirm(actor, firm.id);
+  await deleteFirmNow(actor, firm.id);
   await prisma.plan.delete({ where: { key: plan.key } });
   return summary("plans and project limit");
 }

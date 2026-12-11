@@ -24,10 +24,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ fi
   }
 }
 
+/** Permanent. Body: { confirmName }. */
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ firmId: string }> }) {
   try {
     const actor = await requirePlatformActor();
-    await PlatformService.deleteFirm(actor, (await params).firmId);
+    await PlatformService.deleteFirm(actor, (await params).firmId, (await req.json()).confirmName);
     return NextResponse.json({ success: true });
   } catch (err) {
     return platformErrorResponse(err, "firm");

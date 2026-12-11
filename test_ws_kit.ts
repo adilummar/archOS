@@ -99,3 +99,11 @@ export async function asRole<T>(role: string, firmId: string | null, fn: (tx: an
     throw e;
   }
 }
+
+/** Deletes a test firm for good the way the Super Admin does, as if it had been archived 40 days ago. */
+export async function deleteFirmNow(actor: { id: string | null; email: string; ip: string | null }, firmId: string) {
+  const { PlatformService } = await import("./src/services/platform.service");
+  await PlatformService.archiveFirm(actor, firmId, "test");
+  const { name } = await prisma.firm.update({ where: { id: firmId }, data: { archivedAt: daysAgo(40) } });
+  await PlatformService.deleteFirm(actor, firmId, name);
+}
