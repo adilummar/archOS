@@ -109,4 +109,4 @@ platform role reads and writes the new tables, tenant role does not), ROLLBACK, 
 - Read-only run of the app's services on the server: 24/24 (Super Admin overview, plans, billing, firms list, each firm's page; sign-in context and dashboard for an
   Admin, Team Lead and Staff of each firm that has one; nobody sees another firm's projects). Signed-out pages redirect to sign-in, APIs give 401.
 - Not checked: any screen in a browser with a signed-in user, and any saving on staging (Gate D).
-- Rollback: restore release_prev_dab0e35 + next_prev_dab0e35 (20261211_095154), `prisma generate`, restart; see section 3 for the database.
+- Rollback: restore release_prev_dab0e35 + next_prev_dab0e35 (20261211_095154), `prisma generate`, restart; see section 2 for the database.

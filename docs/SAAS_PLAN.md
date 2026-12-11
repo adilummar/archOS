@@ -3,7 +3,7 @@
 Written 2026-12-11 from a code review. Status: **Step 1 DONE locally 2026-12-11** (TASKS rows 149-155; migration 20261216 on
 the local archos_cr_test only). **Step 2 DONE locally 2026-12-11** (TASKS rows 156-160; migration 20261217, same database only).
 **Step 3 DONE locally 2026-12-11** (TASKS rows 161-164; migration 20261218, same database only).
-Steps 4-5 not started. Not on staging or production.
+Steps 1-4 are on staging (7a9f10e, 2026-12-11), not on production. Step 5 not started.
 
 ## Owner decisions (2026-12-11)
 1. **Pricing is based on projects**, not on staff numbers.
