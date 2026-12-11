@@ -125,3 +125,12 @@ platform role reads and writes the new tables, tenant role does not), ROLLBACK, 
 - Afterwards the Firm and Subscription rows of dummy-1 are identical to before, the other 4 firms are unchanged, 0 notes. Five lines stay in its history. Error log unchanged.
 - Not tested: data download, invoices (not on staging), deleting a firm (needs 30 days in the archive).
 - Open: an Admin, Team Lead and Staff signed in to a firm.
+
+## 10. Gate D, part 3: firm sign-ins (2026-12-11, dummy-1)
+
+- Admin (owner signed in after a Super Admin password reset; the forced own-password step worked): dashboard, projects, tasks, team, attendance, Alert Centre, settings and
+  Company Details load, no sideways scrolling at 375 px. Meetings and Site visits are off for this firm: pages go to the dashboard, API gives 403. Nothing saved.
+- Staff: SKIPPED by the owner. Not seen on staging: the Staff and Team Lead screens, the read-only completed project in archdemo, and a firm-only session being refused
+  on the Super Admin API (the Admin's browser also held a Super Admin session; signed out gives 401; the firm-only case passed locally).
+- Found, not fixed: the Reset Password box on a staff member's page says "6+ characters"; the rule is 8.
+- Gate D closed with those gaps.
