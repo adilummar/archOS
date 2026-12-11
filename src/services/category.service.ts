@@ -60,8 +60,8 @@ export async function getCategories(
   options: { includeInactive?: boolean; hasProjects?: boolean } = {}
 ) {
   return withAuthTx(ctx, async (tx) => {
-    // Ensure default categories exist if firm is fresh
-    await seedDefaultCategoriesIfEmpty(tx, ctx.firmId);
+    // Ensure default categories exist if firm is fresh (nothing can be saved while it is read-only)
+    if (!ctx.readOnly) await seedDefaultCategoriesIfEmpty(tx, ctx.firmId);
 
     const where: any = { firmId: ctx.firmId };
     

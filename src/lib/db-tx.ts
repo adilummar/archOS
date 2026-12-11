@@ -2,6 +2,7 @@ import { prisma } from "./db";
 import { Prisma } from "@prisma/client";
 import type { AuthContext } from "@/services/auth.service";
 import { projectCompletedError } from "./project-completed-error";
+import { readOnlyTransactionError } from "./read-only-error";
 
 export class TenantSecurityError extends Error {
   constructor(message: string) {
@@ -53,6 +54,9 @@ export async function withAuthTx<T>(
       );
     }
 
+    // The subscription ended: the database itself refuses every write, whichever route or server action it comes from.
+    if (ctx.readOnly) await tx.$queryRaw`SELECT set_config('transaction_read_only', 'on', true)`;
+
     return await callback(tx);
-  }).catch((err) => { throw projectCompletedError(err) ?? err; });
+  }).catch((err) => { throw projectCompletedError(err) ?? (ctx.readOnly && readOnlyTransactionError(err)) ?? err; });
 }

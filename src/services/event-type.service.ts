@@ -38,7 +38,7 @@ export function makeEventTypeService(cfg: TypeConfig) {
   async function list(ctx: AuthContext, opts: { includeArchived?: boolean } = {}): Promise<EventTypeRecord[]> {
     if (!mayUse(ctx)) throw httpError("Forbidden", 403);
     return withAuthTx(ctx, async (tx) => {
-      await ensureDefaults(tx, ctx.firmId);
+      if (!ctx.readOnly) await ensureDefaults(tx, ctx.firmId); // a read-only firm just sees an empty list
       const rows = await m(tx).findMany({ where: { firmId: ctx.firmId, ...(opts.includeArchived ? {} : { archivedAt: null }) }, orderBy: { name: "asc" } });
       return rows.map(out);
     });

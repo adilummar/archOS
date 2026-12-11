@@ -6,6 +6,8 @@ import { clientIp } from "@/lib/client-ip";
 import { beginLoginAttempt, tooManyAttemptsMessage } from "@/lib/login-throttle";
 import { verifyPassword } from "@/lib/password-check";
 import { sessionOptions, type SessionData } from "@/lib/session";
+import { SUSPENDED_MESSAGE } from "@/lib/subscription";
+import { firmStatusOf, SUBSCRIPTION_SELECT } from "@/services/subscription.service";
 
 export async function POST(req: NextRequest) {
   try {
@@ -38,7 +40,7 @@ export async function POST(req: NextRequest) {
         status: true,
         passwordHash: true,
         mustChangePassword: true,
-        firm: { select: { id: true, name: true, slug: true, status: true, onboardingState: true, enabledFeatures: true } },
+        firm: { select: { id: true, name: true, slug: true, status: true, onboardingState: true, enabledFeatures: true, subscription: { select: SUBSCRIPTION_SELECT } } },
       },
     });
 
@@ -54,8 +56,9 @@ export async function POST(req: NextRequest) {
     attempt.succeeded();
 
     // 3. Guard: the firm is suspended (told only to somebody who knows the password)
-    if (user.firm.status === "SUSPENDED") {
-      return NextResponse.json({ error: "Workspace is suspended." }, { status: 403 });
+    const { subscription, ...firm } = user.firm;
+    if (firmStatusOf({ status: firm.status, subscription }).state === "suspended") {
+      return NextResponse.json({ error: SUSPENDED_MESSAGE }, { status: 403 });
     }
 
     // 4. Replace session identity — store ONLY userId, never password or role
@@ -72,7 +75,7 @@ export async function POST(req: NextRequest) {
         name: user.name,
         role: user.role,
         mustChangePassword: user.mustChangePassword,
-        firm: user.firm,
+        firm,
       },
     });
   } catch (err) {
