@@ -18,6 +18,12 @@ model Firm {
   phone                   String
   email                   String
   gstin                   String?
+  // Company details printed on invoices made out to the firm (Settings > Company Details); legalName empty = not entered yet
+  legalName               String   @default("")
+  registeredAddress       String   @default("")
+  stateCode               String   @default("") // GST state code
+  pan                     String   @default("")
+  billingEmail            String   @default("")
   website                 String?
   planType                String   @default("starter") // Plan.key
   plan                    Plan     @relation(fields: [planType], references: [key])
@@ -76,7 +82,7 @@ model Subscription {
   kind        String    @default("open") // open (no end date), trial, paid
   endsOn      DateTime? @db.Date // last day of full access; null only for "open"
   cancelledAt DateTime? // the customer leaves at endsOn: no grace period
-  billName    String    @default("") // buyer details used on the last invoice, offered again for the next one
+  billName    String    @default("") // buyer details used on the last invoice, offered again while the firm has no company details of its own
   billAddress String    @default("")
   billGstin   String    @default("")
   billState   String    @default("")
