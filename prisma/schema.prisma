@@ -48,6 +48,7 @@ model Firm {
   holidays         FirmHoliday[]
   alertRules       AlertRule[]
   alertStates      AlertState[]
+  subscription     Subscription?
 
   @@index([planType])
 }
@@ -65,6 +66,75 @@ model Plan {
   updatedAt    DateTime @default(now()) @updatedAt
 
   firms Firm[]
+}
+
+/// One per firm; a firm without a row counts as kind "open". Its state is worked out from the dates (src/lib/subscription.ts).
+/// Platform role only, like the two billing tables below: tenant roles have no grant and no RLS policy.
+model Subscription {
+  firmId      String    @id
+  firm        Firm      @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  kind        String    @default("open") // open (no end date), trial, paid
+  endsOn      DateTime? @db.Date // last day of full access; null only for "open"
+  cancelledAt DateTime? // the customer leaves at endsOn: no grace period
+  billName    String    @default("") // buyer details used on the last invoice, offered again for the next one
+  billAddress String    @default("")
+  billGstin   String    @default("")
+  billState   String    @default("")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @default(now()) @updatedAt
+}
+
+/// The seller's details printed on invoices. One row (id 1).
+model BillingSettings {
+  id            Int      @id @default(1)
+  legalName     String   @default("")
+  address       String   @default("")
+  stateCode     String   @default("")
+  gstin         String   @default("") // empty = not registered: invoices carry no GST
+  email         String   @default("")
+  phone         String   @default("")
+  sacCode       String   @default("")
+  gstRate       Decimal  @default(18) @db.Decimal(5, 2)
+  invoicePrefix String   @default("ARC")
+  paymentNote   String   @default("")
+  updatedAt     DateTime @default(now()) @updatedAt
+}
+
+/// An issued invoice can only be paid or cancelled (DB trigger). No relation to Firm on purpose, so it outlives a deleted firm.
+model BillingInvoice {
+  id             String    @id @default(uuid())
+  number         String    @unique
+  financialYear  Int // 2026 = April 2026 to March 2027
+  sequence       Int
+  issuedOn       DateTime  @db.Date
+  firmId         String
+  firmName       String
+  planKey        String
+  planName       String
+  months         Int
+  startsOn       DateTime  @db.Date
+  endsOn         DateTime  @db.Date
+  seller         Json // copied at issue: later changes to the details never change an old invoice
+  buyer          Json
+  taxable        Decimal   @db.Decimal(12, 2)
+  gstRate        Decimal   @db.Decimal(5, 2)
+  cgst           Decimal   @db.Decimal(12, 2)
+  sgst           Decimal   @db.Decimal(12, 2)
+  igst           Decimal   @db.Decimal(12, 2)
+  total          Decimal   @db.Decimal(12, 2)
+  status         String    @default("unpaid") // unpaid, paid, cancelled
+  paidOn         DateTime? @db.Date
+  amountReceived Decimal?  @db.Decimal(12, 2)
+  method         String?
+  reference      String?
+  undo           Json? // the subscription as it was before this payment, so cancelling can put it back
+  cancelledAt    DateTime?
+  cancelReason   String?
+  createdBy      String
+  createdAt      DateTime  @default(now())
+
+  @@unique([financialYear, sequence])
+  @@index([firmId, startsOn])
 }
 
 // ─── USERS (STAFF) ─────────────────────────────────────────────────────────
