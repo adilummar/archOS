@@ -10,6 +10,7 @@ import { assertNoStaleOrAmbiguousSessionsTx, closeSpecificWorkSessionTx, closeOp
 import { randomUUID } from "crypto";
 import { createManyChunked, createdAtSequence } from "@/lib/batch-writes";
 import { seedDefaultCategoriesIfEmpty } from "./category.service";
+import { recordFeeChangeTx } from "./payment.service";
 import { canViewProjectFinance, redactProjectFinance, redactTemplateFinance, stripProjectFinanceInput } from "@/lib/project-finance";
 import {
   CREATE_STATUSES,
@@ -378,6 +379,8 @@ export async function updateProject(ctx: AuthContext, projectId: string, input: 
   if (ctx.role !== 'admin' && ctx.role !== 'team_lead') throw new Error('Unauthorized');
   // Only Admin may set or change project money (value, agreed fee, fee structure): a Team Lead's attempt is dropped, not an error.
   const data: Partial<any> = stripProjectFinanceInput(ctx.role, input);
+  // Plain values only: an object here would be a Prisma nested write into other tables (payments, tasks, the client).
+  for (const k of Object.keys(data)) if (data[k] && typeof data[k] === "object" && !Array.isArray(data[k]) && !(data[k] instanceof Date)) delete data[k];
   return withAuthTx(ctx, async (tx) => {
     const existing = await tx.project.findFirst({
       where: {
@@ -391,6 +394,7 @@ export async function updateProject(ctx: AuthContext, projectId: string, input: 
         clientId: true,
         description: true,
         status: true,
+        feeAgreed: true,
       },
     });
     if (!existing) {
@@ -404,6 +408,14 @@ export async function updateProject(ctx: AuthContext, projectId: string, input: 
     }
 
     await assertStatusChangeTx(tx, ctx, existing, data.status);
+
+    const newFee = data.feeAgreed === undefined ? undefined : Math.round(Number(data.feeAgreed ?? 0) * 100) / 100;
+    if (newFee !== undefined && newFee !== Math.round((existing.feeAgreed ?? 0) * 100) / 100) {
+      if (!(newFee >= 0 && newFee <= 100_000_000)) throw conflict("The agreed fee is not a valid amount.", "INVALID_FEE", 400);
+      await tx.$queryRaw`SELECT "id" FROM "Project" WHERE "id" = ${projectId} FOR UPDATE`; // a schedule may be saved at the same moment
+      if (await tx.paymentMilestone.count({ where: { projectId } })) throw conflict("This project has a payment schedule. Change the agreed fee in its Payments tab, together with the schedule.", "FEE_HAS_SCHEDULE");
+      await recordFeeChangeTx(tx, ctx, projectId, existing.feeAgreed, newFee, "Changed in the project details");
+    }
 
     if (data.categoryId !== undefined && data.categoryId !== null) {
       if (data.categoryId !== existing.categoryId) {

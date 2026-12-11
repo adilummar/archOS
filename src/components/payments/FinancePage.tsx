@@ -1,0 +1,107 @@
+"use client";
+/** Finance: what can be billed now, what comes soon, and which projects still need a payment schedule. Admin and Accounts only. */
+import { useState, type ReactNode } from "react";
+import Link from "next/link";
+import { Receipt } from "lucide-react";
+import { useAuthStore } from "@/lib/store/auth.store";
+import { C } from "@/components/events/EventDialogs";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { card, day, errorBox, inr, messageOf, page, td, th } from "@/components/crm/crm-ui";
+import { isLiveStatus } from "@/lib/project-usage";
+import { sumAmounts } from "@/lib/payments";
+import { usePaymentsOverview, type OverviewPayment, type PaymentsOverview } from "@/hooks/usePayments";
+import { Figure, figures } from "./payments-ui";
+
+const STATUS: Record<string, string> = { active: "Active", on_hold: "On hold", completed: "Completed", cancelled: "Cancelled" };
+const total = (rows: OverviewPayment[]) => sumAmounts(rows.map((r) => r.amount));
+const link = { color: C.text, fontWeight: 600, textDecoration: "none" } as const;
+const right = { ...td, textAlign: "right", whiteSpace: "nowrap" } as const;
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return <section style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8 }}><h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: C.text }}>{title}</h2><div style={{ ...card, overflowX: "auto" }}>{children}</div></section>;
+}
+function Head({ names }: { names: string[] }) {
+  return <thead><tr>{names.map((n) => <th key={n} style={n === "Amount" || n === "Agreed fee" || n === "Ready to bill" ? { ...th, textAlign: "right" } : th}>{n}</th>)}</tr></thead>;
+}
+
+function PaymentList({ rows, href, when, empty }: { rows: OverviewPayment[]; href: (projectId: string) => string; when: (r: OverviewPayment) => ReactNode; empty: string }) {
+  return (
+    <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse" }}>
+      <Head names={["Payment", "Project", "Client", "When", "Amount"]} />
+      <tbody>
+        {!rows.length && <tr><td colSpan={5} style={{ ...td, textAlign: "center", color: C.muted }}>{empty}</td></tr>}
+        {rows.map((r) => (
+          <tr key={r.id}>
+            <td style={td}><Link href={href(r.projectId)} style={link}>{r.name}</Link></td>
+            <td style={td} data-label="Project">{r.projectName}</td>
+            <td style={td} data-label="Client">{r.clientName ?? "–"}</td>
+            <td style={{ ...td, color: C.muted }} data-label="When">{when(r)}</td>
+            <td style={right} data-label="Amount">{inr(r.amount)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+type Project = PaymentsOverview["projects"][number];
+function scheduleNote(p: Project): ReactNode {
+  if (!p.payments) return <span style={{ color: isLiveStatus(p.status) ? C.amber : C.muted }}>Not made yet</span>;
+  return <>{p.payments} payment{p.payments === 1 ? "" : "s"}{p.needsPlan > 0 && <span style={{ color: C.red }}>, {p.needsPlan} without a stage or date</span>}</>;
+}
+
+export function FinancePage({ firmSlug }: { firmSlug: string }) {
+  const firmId = useAuthStore((s) => s.firm?.id) ?? "";
+  const q = usePaymentsOverview(firmId);
+  const [all, setAll] = useState(false);
+  const href = (id: string) => `/${firmSlug}/projects/${id}?tab=payments`;
+  const d = q.data;
+  const projects = d?.projects.filter((p) => all || isLiveStatus(p.status) || p.ready > 0) ?? [];
+  const missing = d?.projects.filter((p) => isLiveStatus(p.status) && !p.payments).length ?? 0;
+  const hidden = (d?.projects.length ?? 0) - projects.length;
+  return (
+    <div style={page}>
+      <header>
+        <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600, color: C.text }}>Finance</h1>
+        <p style={{ margin: "4px 0 0", fontSize: 13, color: C.muted }}>The payments agreed with your clients. Invoices and receipts are not part of ARCH OS yet.</p>
+      </header>
+      {q.isError && !d && <div role="alert" style={errorBox}>{messageOf(q.error)}</div>}
+      {!d && !q.isError && <div aria-busy="true" style={{ color: C.muted, fontSize: 13 }}>Loading…</div>}
+      {d && !d.projects.length && <div style={card}><EmptyState icon={Receipt} title="No projects yet" description="Payments are planned on a project. Make a project first, then open its Payments tab." /></div>}
+      {d && d.projects.length > 0 && (
+        <>
+          <div style={figures}>
+            <Figure label="Ready to bill" value={inr(total(d.ready))} note={`${d.ready.length} payment${d.ready.length === 1 ? "" : "s"}`} color={d.ready.length ? C.green : C.text} />
+            <Figure label="Expected in 30 days" value={inr(total(d.soon))} note={`${d.soon.length} payment${d.soon.length === 1 ? "" : "s"}${d.soon.some((r) => r.late) ? `, ${d.soon.filter((r) => r.late).length} late` : ""}`} />
+            <Figure label="Without a schedule" value={missing} note="live projects" color={missing ? C.amber : C.text} />
+          </div>
+          <Section title="Ready to bill">
+            <PaymentList rows={d.ready} href={href} empty="Nothing to bill right now." when={(r) => (r.projectCompleted ? "Project completed" : r.stageName ? `"${r.stageName}" is finished` : `Planned for ${day(r.expectedDate!)}`)} />
+          </Section>
+          <Section title="Expected in the next 30 days">
+            <PaymentList rows={d.soon} href={href} empty="No payment has an expected date in the next 30 days." when={(r) => (r.late ? <span style={{ color: C.amber }}>Late: was expected {day(r.expectedDate!)}</span> : day(r.expectedDate!))} />
+          </Section>
+          <Section title="Projects">
+            <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse" }}>
+              <Head names={["Project", "Client", "Status", "Payment schedule", "Agreed fee", "Ready to bill"]} />
+              <tbody>
+                {!projects.length && <tr><td colSpan={6} style={{ ...td, textAlign: "center", color: C.muted }}>No live projects.</td></tr>}
+                {projects.map((p) => (
+                  <tr key={p.id}>
+                    <td style={td}><Link href={href(p.id)} style={link}>{p.name}</Link>{p.code && <div style={{ color: C.muted, fontSize: 12, marginTop: 2 }}>{p.code}</div>}</td>
+                    <td style={td} data-label="Client">{p.clientName ?? "–"}</td>
+                    <td style={td} data-label="Status">{STATUS[p.status] ?? p.status}</td>
+                    <td style={td} data-label="Payment schedule">{scheduleNote(p)}</td>
+                    <td style={right} data-label="Agreed fee">{p.fee === null ? <span style={{ color: C.muted }}>Not entered</span> : inr(p.fee)}</td>
+                    <td style={right} data-label="Ready to bill">{p.ready ? inr(p.ready) : "–"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Section>
+          {(hidden > 0 || all) && <label style={{ display: "inline-flex", alignItems: "center", gap: 8, minHeight: 32, fontSize: 13, color: C.muted, cursor: "pointer" }}><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Show completed and cancelled projects too</label>}
+        </>
+      )}
+    </div>
+  );
+}

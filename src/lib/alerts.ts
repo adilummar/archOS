@@ -18,7 +18,7 @@ import {
 // ── Rules ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type AlertSeverity = "update" | "warning" | "critical" | "done";
-export type AlertArea = "projects" | "tasks" | "staff" | "events" | "leads";
+export type AlertArea = "projects" | "tasks" | "staff" | "events" | "leads" | "payments";
 export type AlertRecipient = "assignee" | "team_lead" | "admin" | "creator";
 export const ALERT_SEVERITIES: readonly AlertSeverity[] = ["update", "warning", "critical", "done"];
 export const ALERT_RECIPIENTS: readonly AlertRecipient[] = ["assignee", "team_lead", "admin", "creator"];
@@ -28,7 +28,7 @@ export const ALERT_RULE_KEYS = [
   "task_submitted", "task_returned", "task_approved",
   "leave_clash", "staff_load", "late_checkins",
   "visit_report_missing", "minutes_missing", "meeting_reminder",
-  "lead_follow_up",
+  "lead_follow_up", "payment_ready",
   "escalation",
 ] as const;
 export type AlertRuleKey = (typeof ALERT_RULE_KEYS)[number];
@@ -53,7 +53,7 @@ export interface AlertRuleMeta {
   thresholdLabel?: string;
   thresholdRange?: [number, number];
   /** Firm feature the rule depends on (the rule is skipped when the feature is off). */
-  feature?: "MEETINGS" | "SITE_REPORTS" | "ATTENDANCE" | "CRM";
+  feature?: "MEETINGS" | "SITE_REPORTS" | "ATTENDANCE" | "CRM" | "FINANCE";
 }
 
 export const ALERT_RULE_META: Record<AlertRuleKey, AlertRuleMeta> = {
@@ -74,6 +74,8 @@ export const ALERT_RULE_META: Record<AlertRuleKey, AlertRuleMeta> = {
   meeting_reminder: { label: "Meeting reminder", area: "events", kind: "watch", daysLabel: "days before the meeting (0 = on the day)", daysRange: [0, 14], feature: "MEETINGS" },
   // CRM: "assignee" = the person who has the lead. Nobody else but an Admin ever receives it (alert.service scopes it too).
   lead_follow_up: { label: "Lead follow-up due", area: "leads", kind: "watch", daysLabel: "days after the follow-up date (0 = on the day)", daysRange: [0, 14], feature: "CRM" },
+  // Never with an amount. Accounts always receive it; a Team Lead sees it for the projects they lead; Staff never (alert.service scopes it).
+  payment_ready: { label: "Payment ready to bill", area: "payments", kind: "watch", feature: "FINANCE" },
   escalation: { label: "Unresolved alerts move up one level", area: null, kind: "setting", daysLabel: "days open before a warning becomes critical", daysRange: [1, 60] },
 };
 
@@ -97,6 +99,8 @@ export const ALERT_RULE_DEFAULTS: Record<AlertRuleKey, AlertRuleSetting> = {
   minutes_missing: rule("minutes_missing", 1, null, "warning", ["creator"]),
   meeting_reminder: rule("meeting_reminder", 1, null, "update", ["assignee", "creator"]),
   lead_follow_up: rule("lead_follow_up", 0, null, "warning", ["assignee"]),
+  // "update": it does not become critical, because nothing can mark it as billed before the invoices exist (plan step 3).
+  payment_ready: rule("payment_ready", null, null, "update", ["admin"]),
   // 7 days (owner 2026-12-10; the mockups said 3, which turned almost every alert critical on real data).
   escalation: rule("escalation", 7, null, "critical", []),
 };
@@ -162,6 +166,9 @@ export interface AlertLead {
   /** null = the person left the firm: the Admins get it. */
   ownerId: string | null; createdById: string;
 }
+export interface AlertPayment { id: string; name: string; projectId: string; projectName: string; stageName: string | null;
+  /** null = not known (the project was completed before its stage or date). */
+  readyDay: string | null }
 export interface AlertProjectStatusChange { id: string; projectId: string; userId: string | null; at: Date; description: string }
 
 export interface AlertInput {
@@ -184,12 +191,14 @@ export interface AlertInput {
   projectStatusChanges: AlertProjectStatusChange[];
   /** Open leads with a follow-up date (absent = the firm has no CRM). */
   leads?: AlertLead[];
+  /** Payments that can be billed now (absent = the firm has no Finance). */
+  payments?: AlertPayment[];
 }
 
 // ── Output ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** projectTasks = a project's task list (for alerts about several tasks of one project); id is the project id. */
-export interface AlertLink { kind: "task" | "projectTasks" | "project" | "meeting" | "siteVisit" | "staff" | "lead"; id: string; projectId?: string | null }
+export interface AlertLink { kind: "task" | "projectTasks" | "project" | "meeting" | "siteVisit" | "staff" | "lead" | "payment"; id: string; projectId?: string | null }
 export interface Alert {
   /** Stable while the same problem lasts; a new occurrence of the same problem gets a new key (and is unread again). */
   key: string;
@@ -587,6 +596,20 @@ export function computeAlerts(input: AlertInput): AlertOutput {
         badge: null, projectId: null, projectName: null, subjectUserId: l.ownerId,
         recipientIds: l.ownerId ? resolve(rules.lead_follow_up.sentTo, { projectId: null, assigneeId: l.ownerId, creatorId: l.createdById }) : adminIds,
         link: { kind: "lead", id: l.id }, dueDay: l.followUpDate,
+      });
+    }
+  }
+
+  // Ready to bill: the stage is finished, or the planned date has come. No amounts: a Team Lead reads these too.
+  if (on("payment_ready")) {
+    const accounts = input.people.filter((p) => p.role === "accounts").map((p) => p.id);
+    for (const m of input.payments ?? []) {
+      push({
+        key: `payment_ready:${m.id}:${m.readyDay ?? "completed"}`, rule: "payment_ready", firedDay: m.readyDay ?? today, firedAt: `${m.readyDay ?? today}T00:00:00.000Z`,
+        title: `Ready to bill: ${m.name}`, detail: !m.readyDay ? "The project is completed." : m.stageName ? `The stage "${m.stageName}" is finished.` : "Its planned date has come.",
+        badge: null, projectId: m.projectId, projectName: m.projectName, subjectUserId: null,
+        recipientIds: [...new Set([...resolve(rules.payment_ready.sentTo, { projectId: m.projectId }), ...accounts])],
+        link: { kind: "payment", id: m.id, projectId: m.projectId }, dueDay: null,
       });
     }
   }

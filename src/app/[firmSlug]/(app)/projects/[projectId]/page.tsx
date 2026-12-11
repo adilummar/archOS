@@ -1,6 +1,7 @@
 "use client";
 
 import { isReadOnlyProject } from "@/lib/project-usage";
+import { canSeeMoney } from "@/lib/payments";
 import { useActiveTabInView } from "@/hooks/useActiveTabInView";
 import React, { useState, useMemo, Component, type ErrorInfo } from "react";
 import dynamic from "next/dynamic";
@@ -36,6 +37,7 @@ const TasksTab = dynamic(() => import("@/components/project/TasksTab").then((m) 
 const MeetingsTab = dynamic(() => import("@/components/project/MeetingsTab").then((m) => m.MeetingsTab), { ssr: false, loading: () => <TabSkeleton /> });
 const SiteVisitsTab = dynamic(() => import("@/components/project/SiteVisitsTab").then((m) => m.SiteVisitsTab), { ssr: false, loading: () => <TabSkeleton /> });
 const CalendarTab = dynamic(() => import("@/components/project/CalendarTab").then((m) => m.CalendarTab), { ssr: false, loading: () => <TabSkeleton /> });
+const PaymentsTab = dynamic(() => import("@/components/payments/PaymentsTab").then((m) => m.PaymentsTab), { ssr: false, loading: () => <TabSkeleton /> });
 const EditProjectDrawer = dynamic(() => import("@/components/project/EditProjectDrawer").then((m) => m.EditProjectDrawer), { ssr: false });
 const NewTaskDrawer = dynamic(() => import("@/components/drawers/NewTaskDrawer").then((m) => m.NewTaskDrawer), { ssr: false });
 const NewStageDrawer = dynamic(() => import("@/components/drawers/NewStageDrawer").then((m) => m.NewStageDrawer), { ssr: false });
@@ -49,6 +51,7 @@ const TABS = [
   { id: "meetings",    label: "Meetings" },
   { id: "site-visits", label: "Site Visits" },
   { id: "calendar",    label: "Calendar" },
+  { id: "payments",    label: "Payments" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -211,6 +214,10 @@ export default function ProjectDetailPage() {
     if (!project?.id) return [];
     return tasks.filter((t) => t.projectId === project.id);
   }, [tasks, project?.id]);
+
+  // Payments: Admin, Accounts and the Team Lead of this project (the API checks the same).
+  const showPayments = !!firm?.enabledFeatures?.includes("FINANCE") && (canSeeMoney(user?.role) || (user?.role === "team_lead" && project?.teamLeadId === user.id));
+  const tabs = TABS.filter((t) => t.id !== "payments" || showPayments);
 
   const client = clients.find((c) => c.id === project?.clientId);
 
@@ -435,6 +442,9 @@ export default function ProjectDetailPage() {
             tasks={projectSpecificTasks}
           />
         );
+      case "payments":
+        if (showPayments) return <PaymentsTab projectId={project.id} />;
+      // falls through: somebody without access who opened the link
       default:
         return (
           <DescriptionTab
@@ -669,7 +679,7 @@ export default function ProjectDetailPage() {
             )}
           </div>
 
-          {/* Five navigation tabs: Description, Overview, Task, Meetings, Site Visits */}
+          {/* Navigation tabs */}
           <div
             ref={tabStripRef}
             className="m-scroll"
@@ -680,7 +690,7 @@ export default function ProjectDetailPage() {
               flexWrap: "wrap",
             }}
           >
-            {TABS.map((tab) => {
+            {tabs.map((tab) => {
               const isActive = activeTab === tab.id;
               return (
                 <button

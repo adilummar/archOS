@@ -32,6 +32,7 @@ const TASK_VIEWS = [
   "tasks", // all task lists: firm list, project list, team-lead/staff lists, review queue, revision metrics
   "task", // task drawer detail
   "task-history",
+  "payments", // a finished stage makes its payment ready to bill
   "projects", // project list cards (progress) and project detail
   "project-stages",
   "project-logs",
@@ -43,6 +44,7 @@ const TASK_VIEWS = [
 
 /** Everything that shows project data (name, status, team, stages, category). */
 const PROJECT_VIEWS = [
+  "payments",
   "projects",
   "project-stages",
   "project-logs",

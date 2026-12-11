@@ -21,15 +21,15 @@ import {
 type TabId = "overview" | AlertArea | "activity" | "settings";
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: "overview", label: "Overview" }, { id: "projects", label: "Projects" }, { id: "tasks", label: "Tasks" }, { id: "staff", label: "Staff" },
-  { id: "events", label: "Meetings and visits" }, { id: "leads", label: "Leads" }, { id: "activity", label: "Activity" }, { id: "settings", label: "Settings" },
+  { id: "events", label: "Meetings and visits" }, { id: "leads", label: "Leads" }, { id: "payments", label: "Payments" }, { id: "activity", label: "Activity" }, { id: "settings", label: "Settings" },
 ];
-const AREA_LABEL: Record<AlertArea, string> = { projects: "Projects", tasks: "Tasks", staff: "Staff", events: "Meetings and visits", leads: "Leads" };
+const AREA_LABEL: Record<AlertArea, string> = { projects: "Projects", tasks: "Tasks", staff: "Staff", events: "Meetings and visits", leads: "Leads", payments: "Payments" };
 const isArea = (t: string): t is AlertArea => Object.hasOwn(AREA_LABEL, t);
 
 export const RULE_TAG: Record<AlertRuleKey, string> = {
   task_untouched: "Untouched", task_unassigned: "Unassigned", task_overdue: "Overdue", project_inactive: "Inactive", milestone_at_risk: "Milestone",
   task_submitted: "Submitted", task_returned: "Returned", task_approved: "Approved", leave_clash: "Leave clash", staff_load: "Over load",
-  late_checkins: "Attendance", visit_report_missing: "Report missing", minutes_missing: "Minutes", meeting_reminder: "Reminder", lead_follow_up: "Follow up", escalation: "Escalation",
+  late_checkins: "Attendance", visit_report_missing: "Report missing", minutes_missing: "Minutes", meeting_reminder: "Reminder", lead_follow_up: "Follow up", payment_ready: "Ready to bill", escalation: "Escalation",
 };
 const SEV_COLOR = { critical: C.red, warning: C.amber, update: C.blue, done: C.green } as const;
 
@@ -65,7 +65,7 @@ function linkFor(slug: string, a: { link: AlertView["link"] }): string | null {
   if (l.kind === "lead") return `/${slug}/crm?lead=${l.id}`;
   const p = l.projectId ?? (l.kind === "project" ? l.id : null);
   if (!p) return null;
-  const tab = l.kind === "task" || l.kind === "projectTasks" ? "tasks" : l.kind === "meeting" ? "meetings" : l.kind === "siteVisit" ? "site-visits" : "overview";
+  const tab = l.kind === "task" || l.kind === "projectTasks" ? "tasks" : l.kind === "meeting" ? "meetings" : l.kind === "siteVisit" ? "site-visits" : l.kind === "payment" ? "payments" : "overview";
   return `/${slug}/projects/${p}?tab=${tab}`;
 }
 
@@ -384,7 +384,7 @@ function Overview({ data, slug, names, goTab, onOpen }: { data: AlertCentreData;
           <div style={label}>Alerts by area</div>
           {(Object.keys(AREA_LABEL) as AlertArea[]).map((ar) => {
             const x = data.counts.byArea[ar];
-            if (ar === "leads" && !x.total) return null;
+            if ((ar === "leads" || ar === "payments") && !x.total) return null;
             return (
               <button key={ar} type="button" onClick={() => goTab(ar)} style={{ display: "block", width: "100%", textAlign: "left", background: "transparent", border: 0, padding: "12px 0", cursor: "pointer",
                 borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: C.line }}>
@@ -468,6 +468,7 @@ export function AlertCentre({ firmId, firmSlug }: { firmId: string; firmSlug: st
   const tabCount = (t: TabId) => (isArea(t) ? live.filter((a) => a.area === t).length : null);
   const current = TABS.find((t) => t.id === tab)!;
   const hasLeads = useAuthStore((s) => !!s.firm?.enabledFeatures?.includes("CRM"));
+  const hasPayments = useAuthStore((s) => !!s.firm?.enabledFeatures?.includes("FINANCE") && s.user?.role !== "staff");
 
   return (
     <div style={{ padding: "24px clamp(16px, 3vw, 40px)", maxWidth: 1180, margin: "0 auto", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }} data-testid="alert-centre">
@@ -487,7 +488,7 @@ export function AlertCentre({ firmId, firmSlug }: { firmId: string; firmSlug: st
       )}
 
       <div role="tablist" aria-label="Alert areas" ref={tablistRef} style={{ display: "flex", gap: 2, overflowX: "auto", borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: C.line }}>
-        {TABS.filter((t) => t.id !== "leads" || hasLeads).map((t) => {
+        {TABS.filter((t) => (t.id !== "leads" || hasLeads) && (t.id !== "payments" || hasPayments)).map((t) => {
           const on = t.id === tab, n = tabCount(t.id);
           return (
             <button key={t.id} role="tab" type="button" aria-selected={on} onClick={() => goTab(t.id)}

@@ -206,6 +206,8 @@ model User {
   projectDrafts                 ProjectDraft[]                @relation("ProjectDraftOwner")
   leads Lead[] @relation("LeadOwner")
   leadNotes LeadNote[] @relation("LeadNoteAuthor")
+  paymentMilestones PaymentMilestone[]
+  feeChanges ProjectFeeChange[]
   alertStates                   AlertState[]
 
   @@index([firmId])
@@ -358,11 +360,53 @@ model Project {
   siteReports SiteReport[]
   contractors ProjectContractor[]
   lead        Lead?
+  paymentMilestones PaymentMilestone[]
+  feeChanges        ProjectFeeChange[]
 
   @@unique([firmId, code])
   @@index([firmId])
   @@index([status])
   @@index([categoryId])
+}
+
+/// One part of the agreed fee, billed when its stage is finished or on its date. Amounts: Admin and Accounts only (src/lib/payments.ts).
+model PaymentMilestone {
+  id           String        @id @default(uuid())
+  firmId       String
+  projectId    String
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name         String
+  order        Int
+  amount       Decimal       @db.Decimal(12, 2)
+  stageId      String?
+  stage        ProjectStage? @relation(fields: [stageId], references: [id], onDelete: SetNull)
+  expectedDate String? // YYYY-MM-DD
+  createdById  String
+  createdBy    User          @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @default(now()) @updatedAt
+
+  @@unique([id, firmId])
+  @@index([projectId, order])
+  @@index([firmId])
+  @@index([stageId])
+}
+
+/// Every change of a project's agreed fee, with the reason (append-only).
+model ProjectFeeChange {
+  id          String   @id @default(uuid())
+  firmId      String
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  oldFee      Decimal? @db.Decimal(12, 2) // null = there was no fee before
+  newFee      Decimal  @db.Decimal(12, 2)
+  reason      String   @default("")
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime @default(now())
+
+  @@index([projectId, createdAt])
+  @@index([firmId])
 }
 
 /// A contractor or consultant attached to a project (free text name + discipline), entered in New project setup.
@@ -452,6 +496,7 @@ model ProjectStage {
   updatedAt                DateTime  @updatedAt
 
   tasks Task[]
+  paymentMilestones PaymentMilestone[]
 
   @@index([projectId])
   @@index([projectId, isArchived])

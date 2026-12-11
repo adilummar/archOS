@@ -8,11 +8,13 @@
  *  - Team Lead: alerts on the projects they lead or belong to, staff alerts about their team, and anything addressed to them.
  *  - Staff: only alerts addressed to them; their own load; activity about them.
  *  - Accounts: staff alerts only (late check-ins, leave clashes) with no project or task details.
+ *  - Payments ready to bill: Admin, Accounts, and the Team Lead of the project (never an amount).
  *  - Lead follow-ups: Admin, and the person who has the lead. Nobody else, whatever the rule says.
  */
 import type { AuthContext } from "./auth.service";
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { httpError } from "./event.service";
+import { readyPaymentsTx } from "./payment.service";
 import { leadProjectScope } from "@/lib/lead-scope";
 import { getTodayInTimezone } from "@/lib/timezone";
 import { addDays } from "@/lib/staff-calendar";
@@ -25,7 +27,7 @@ import {
 const isAdmin = (ctx: AuthContext) => ctx.role === "admin" || ctx.role === "super_admin";
 const COMPLETED = ["completed", "done", "approved"];
 /** Accounts may see these rules only, without project details. */
-const ACCOUNTS_RULES: readonly AlertRuleKey[] = ["late_checkins", "leave_clash"];
+const ACCOUNTS_RULES: readonly AlertRuleKey[] = ["late_checkins", "leave_clash", "payment_ready"];
 const UPCOMING_DAYS = 30;
 
 export interface AlertView extends Alert { toMe: boolean; read: boolean; snoozed: boolean }
@@ -112,7 +114,7 @@ async function loadSnapshot(tx: AuthTx, ctx: AuthContext, now: Date) {
   const stageIds = stages.map((s) => s.id);
   const visitIds = visits.map((v) => v.id);
   const monthStart = `${today.slice(0, 7)}-01`;
-  const [sessions, lastCycles, cycles, stageCounts, reports, leave, late, leads] = await Promise.all([
+  const [sessions, lastCycles, cycles, stageCounts, reports, leave, late, leads, payments] = await Promise.all([
     taskIds.length ? tx.taskWorkSession.groupBy({ by: ["taskId"], where: { taskId: { in: taskIds } }, _max: { startedAt: true, endedAt: true } }) : none,
     taskIds.length ? tx.taskReviewCycle.groupBy({ by: ["taskId"], where: { taskId: { in: taskIds } }, _max: { createdAt: true } }) : none,
     taskIds.length ? tx.taskReviewCycle.findMany({
@@ -132,6 +134,7 @@ async function loadSnapshot(tx: AuthTx, ctx: AuthContext, now: Date) {
       where: { firmId: ctx.firmId, closedAt: null, followUpDate: { not: null, lte: today }, ...(isAdmin(ctx) ? {} : { ownerId: ctx.userId }) },
       select: { id: true, name: true, followUpDate: true, followUpNote: true, ownerId: true, createdById: true },
     }) : none,
+    features.includes("FINANCE") ? readyPaymentsTx(tx, ctx, today, tz) : none,
   ]);
 
   const maxDate = (...ds: Array<Date | null | undefined>) => ds.reduce<Date | null>((m, d) => (d && (!m || d > m) ? d : m), null);
@@ -174,6 +177,7 @@ async function loadSnapshot(tx: AuthTx, ctx: AuthContext, now: Date) {
     leave,
     lateCounts: late.map((l) => ({ userId: l.userId, count: l._count._all })),
     leads: leads.map((l) => ({ ...l, followUpDate: l.followUpDate!, ownerId: people.some((p) => p.id === l.ownerId) ? l.ownerId : null })),
+    payments,
     projectStatusChanges: statusLogs.filter((s) => s.projectId).map((s) => ({ id: s.id, projectId: s.projectId as string, userId: s.userId, at: s.createdAt, description: s.description })),
   };
   const upcoming: UpcomingItem[] = [
@@ -239,7 +243,7 @@ export async function getAlertCentre(ctx: AuthContext, now = new Date()): Promis
   return withAuthTx(ctx, async (tx) => {
     const { today, alerts, visible, snap } = await compute(tx, ctx, now);
     const shown = alerts.filter((a) => !a.snoozed);
-    const byArea = { projects: { total: 0, critical: 0 }, tasks: { total: 0, critical: 0 }, staff: { total: 0, critical: 0 }, events: { total: 0, critical: 0 }, leads: { total: 0, critical: 0 } };
+    const byArea = { projects: { total: 0, critical: 0 }, tasks: { total: 0, critical: 0 }, staff: { total: 0, critical: 0 }, events: { total: 0, critical: 0 }, leads: { total: 0, critical: 0 }, payments: { total: 0, critical: 0 } };
     for (const a of shown) { byArea[a.area].total++; if (a.severity === "critical") byArea[a.area].critical++; }
     return {
       today, role: ctx.role, canSeeEveryone: ctx.role !== "staff",
@@ -282,7 +286,7 @@ export async function setAlertState(ctx: AuthContext, body: unknown, now = new D
     let today: string;
     if (action === "read_all") {
       const area = b.area;
-      if (area !== undefined && !["projects", "tasks", "staff", "events", "leads"].includes(area as string)) throw httpError("Unknown area", 422);
+      if (area !== undefined && !["projects", "tasks", "staff", "events", "leads", "payments"].includes(area as string)) throw httpError("Unknown area", 422);
       const c = await compute(tx, ctx, now);
       today = c.today;
       keys = c.alerts.filter((a) => !a.read && !a.snoozed && (!area || a.area === area)).map((a) => a.key);
