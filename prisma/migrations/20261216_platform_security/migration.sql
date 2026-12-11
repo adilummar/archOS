@@ -76,8 +76,10 @@ BEGIN
       EXECUTE format('GRANT SELECT, INSERT, UPDATE ON TABLE "PlatformAdmin" TO %I', r);
     END IF;
   END LOOP;
-  FOREACH r IN ARRAY ARRAY['archos_app_role','archos_staging_app_role'] LOOP
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+  -- The app's login roles too: an environment may have granted them directly, next to the tenant role. Never the table owner.
+  FOREACH r IN ARRAY ARRAY['archos_app_role','archos_staging_app_role','archos_app','archos_runtime','archos_staging_runtime'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r)
+       AND NOT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'PlatformAdmin' AND tableowner = r) THEN
       EXECUTE format('REVOKE ALL ON TABLE "PlatformAdmin" FROM %I', r);
     END IF;
   END LOOP;

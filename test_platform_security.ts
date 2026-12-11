@@ -96,6 +96,8 @@ async function main() {
   await expectError(() => prisma.platformAuditLog.delete({ where: { id: log[0].id } }), (e) => /AUDIT_APPEND_ONLY/.test(e.message), "or deleted");
   const t = ctxOf(stranger);
   await expectError(() => withAuthTx(t, (tx) => tx.platformAuditLog.findMany({ take: 1 })), (e) => /permission denied/i.test(e.message), "a firm's database role cannot read the log");
+  const open = await prisma.$queryRaw<{ rolname: string }[]>`SELECT r.rolname FROM pg_roles r JOIN pg_tables t ON t.schemaname = 'public' AND t.tablename = 'PlatformAdmin' AND t.tableowner <> r.rolname WHERE r.rolname IN ('archos_app_role','archos_staging_app_role','archos_app','archos_runtime','archos_staging_runtime') AND has_table_privilege(r.rolname, '"PlatformAdmin"', 'SELECT,INSERT,UPDATE,DELETE')`;
+  check(open.length === 0, `no tenant or app login role can reach the Super Admin accounts (${open.map((r) => r.rolname).join(", ") || "none"})`);
   await expectError(() => withAuthTx(t, (tx) => tx.platformAdmin.findMany({ take: 1 })), (e) => /permission denied/i.test(e.message), "nor the Super Admin accounts");
   const p1 = await listPlatformAudit();
   const all = await prisma.platformAuditLog.count();
