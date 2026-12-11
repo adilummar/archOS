@@ -25,3 +25,5 @@ export const MODULES: ModuleInfo[] = [
 ];
 
 export const MODULE_KEYS: readonly string[] = MODULES.map((m) => m.key);
+/** Older firms can still carry the name of a retired module (LEAVE_MANAGEMENT). Nothing reads it, and it goes with the next save. */
+export const knownModules = (keys: string[]): string[] => keys.filter((k) => MODULE_KEYS.includes(k));

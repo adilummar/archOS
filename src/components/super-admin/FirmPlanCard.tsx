@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { MODULES } from "@/lib/modules";
+import { knownModules, MODULES } from "@/lib/modules";
 import { effectiveLimit, isAtLimit, liveProjectsText, usageText } from "@/lib/project-usage";
 
 interface PlanOption { key: string; name: string; projectLimit: number | null; isActive: boolean }
@@ -20,7 +20,7 @@ export function FirmPlanCard({ firm, onSaved }: { firm: FirmPlanInfo; onSaved: (
   const [plans, setPlans] = useState<PlanOption[]>([]);
   const [planType, setPlanType] = useState(firm.planType);
   const [override, setOverride] = useState(firm.projectLimitOverride?.toString() ?? "");
-  const [features, setFeatures] = useState<string[]>(firm.enabledFeatures);
+  const [features, setFeatures] = useState<string[]>(knownModules(firm.enabledFeatures));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -32,7 +32,7 @@ export function FirmPlanCard({ firm, onSaved }: { firm: FirmPlanInfo; onSaved: (
   const chosen = plans.find((p) => p.key === planType);
   const usage = { live: firm.liveProjects, limit: effectiveLimit(chosen?.projectLimit ?? null, override ? Number(override) : null) };
   const planDirty = planType !== firm.planType || override !== (firm.projectLimitOverride?.toString() ?? "");
-  const modulesDirty = !sameSet(features, firm.enabledFeatures);
+  const modulesDirty = !sameSet(features, knownModules(firm.enabledFeatures));
   // Unfinished modules are listed only where a firm already has one, so it can be switched off.
   const shown = MODULES.filter((m) => m.ready || firm.enabledFeatures.includes(m.key));
 

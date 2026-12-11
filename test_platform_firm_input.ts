@@ -1,5 +1,6 @@
 // Pure rules for the Super Admin firm form and the middleware paths (no database).
 import { parseFirmPatch, parseNewFirm, parseNewPlan, parsePlanPatch, parseSlug, slugifyFirmName, isReservedSlug } from "./src/lib/platform-firm-input";
+import { knownModules, MODULE_KEYS } from "./src/lib/modules";
 import { isPlatformPath, isPublicPath } from "./src/lib/public-paths";
 
 let passed = 0, failed = 0;
@@ -43,6 +44,9 @@ for (const s of ["/client", "/client/login", "/client/x/files", "/contractor/das
 for (const s of ["/client-works/dashboard", "/clientele/projects", "/contractors-hub/staff", "/api/healthy", "/cda/dashboard", "/cda/login/x"]) check(!isPublicPath(s), `${s} needs a sign-in`);
 check(isPlatformPath("/super-admin") && isPlatformPath("/super-admin/firms") && isPlatformPath("/api/v1/platform/firms"), "Super Admin pages and APIs are recognised");
 check(!isPlatformPath("/super-admin-works/dashboard") && !isPlatformPath("/api/v1/platforms"), "similar names are not");
+
+console.log("[5] Retired modules");
+check(knownModules(["DASHBOARD", "LEAVE_MANAGEMENT", "TASKS"]).join() === "DASHBOARD,TASKS" && knownModules([...MODULE_KEYS]).length === MODULE_KEYS.length, "a retired module name is left out, so the switches can be saved");
 
 console.log(`\n=== test_platform_firm_input: ${passed} passed, ${failed} failed ===`);
 process.exit(failed ? 1 : 0);
