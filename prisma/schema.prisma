@@ -57,6 +57,7 @@ model User {
   name            String
   email           String    @unique
   passwordHash    String? // bcrypt hash — never plaintext, never exposed to client
+  mustChangePassword Boolean @default(false) // the password was set by somebody else: nothing works until it is changed
   phone           String?
   role            String // admin, team_lead, staff, accounts
   designation     String?
@@ -1276,8 +1277,30 @@ model PlatformAdmin {
   passwordHash String
   name         String
   active       Boolean  @default(true)
+  sessionVersion Int       @default(1) // raised on a password change: other sessions stop working
+  totpSecret     String? // encrypted (src/lib/totp.ts); in use only once totpEnabledAt is set
+  totpEnabledAt  DateTime?
+  totpLastStep   Int? // a code works once
+  recoveryCodes  String[]  @default([]) // hashes, removed when used
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+}
+
+/// What Super Admins did. Append-only (DB trigger); no relation to Firm on purpose, so it outlives a deleted firm.
+/// Platform role only: tenant roles have no grant and no RLS policy.
+model PlatformAuditLog {
+  id         String   @id @default(uuid())
+  adminId    String?
+  adminEmail String
+  action     String
+  firmId     String?
+  firmName   String?
+  detail     String   @default("")
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([firmId, createdAt])
 }
 
 // ─── ALERT CENTRE ─────────────────────────────────────────────────────────────────────────────────────────────────────
