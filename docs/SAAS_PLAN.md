@@ -2,7 +2,8 @@
 
 Written 2026-12-11 from a code review. Status: **Step 1 DONE locally 2026-12-11** (TASKS rows 149-155; migration 20261216 on
 the local archos_cr_test only). **Step 2 DONE locally 2026-12-11** (TASKS rows 156-160; migration 20261217, same database only).
-Steps 3-5 not started. Not on staging or production.
+**Step 3 DONE locally 2026-12-11** (TASKS rows 161-164; migration 20261218, same database only).
+Steps 4-5 not started. Not on staging or production.
 
 ## Owner decisions (2026-12-11)
 1. **Pricing is based on projects**, not on staff numbers.
@@ -87,14 +88,38 @@ Before this goes to staging (after 20261216):
 - Check each firm's module list before deploying: a firm using Attendance or Tasks with the module off loses it.
 - Set limits and prices only after the deploy. Until then no existing firm is limited.
 
-### Step 3. Subscription life cycle and manual billing
-Trial / active / grace / read-only / suspended / cancelled with dates, worked out from dates on each request so no scheduler is
-needed. Read-only enforced on the server. Record payments, renewal dates and GST invoices. Warning banners for the firm's Admin.
-MIGRATION. Needs the owner's GST details and invoice number format.
+### Step 3. Subscription life cycle and manual billing. DONE locally 2026-12-11
+Trial / paid / payment due / read-only / suspended, worked out from dates on each request so no scheduler is needed. Read-only
+enforced on the server. Payments, renewal dates and GST invoices. Warning banners for the firm. MIGRATION.
+
+How it works now:
+- `Subscription` (one row per firm): `open` (no end date), `trial` or `paid` with a last day. The state comes from that day, in India time
+  (src/lib/subscription.ts). Paid: 7 days with full access, then 30 days read-only, then suspended. Trial (14 days) or a customer who is
+  leaving: read-only straight after the last day.
+- Read-only is enforced twice: `withAuth` refuses every change with 403 FIRM_READ_ONLY, and `withAuthTx` opens a read-only database
+  transaction, so server actions are covered too. Sign-in, sign-out and changing your own password still work.
+- Code that saves something during a read fails for a read-only firm. Two default lists did (categories, meeting and visit types); they now
+  check `ctx.readOnly`. Keep new reads free of writes.
+- The "Suspend" button is separate from the dates (it is now shown as "Sign-in: Allowed / Suspended").
+- A new trial firm gets 14 days. A new firm on any other plan has 7 days to pay.
+- Business details, GST rate, SAC code and number prefix are entered on /super-admin/billing. Invoice numbers look like ARC/26-27/0001
+  and start again each April. Same state: CGST + SGST; other state: IGST; no GSTIN entered: no tax and the heading is "Invoice".
+- An invoice keeps a copy of both parties' details. It cannot be edited or deleted (database trigger), only cancelled. Recording a payment moves
+  the last day and the plan; cancelling a paid invoice puts them back when nothing changed since.
+- The three tables have RLS on, no policy and no tenant grant: only the platform role can read them.
+
+Not covered: part payments, a mid-period upgrade worked out by days, credit notes, e-invoicing, firms seeing their own invoices, emails and online payment.
+
+Before this goes to staging (after 20261216 and 20261217):
+- Migration 20261218_subscriptions_billing needs a backup, a rehearsal and separate approval. In the rehearsal check that every firm got an
+  `open` subscription and that the platform role can write the three tables.
+- Nobody is locked out by the deploy: existing firms have no last day until one is set ("Change dates") or a payment is recorded.
+- Enter the business details and have the accountant check one sample invoice (SAC code, rate, wording, numbering) before the first real one.
 
 ### Step 4. Daily running
 Dashboard (trials ending, payments due, monthly income, inactive firms), firm page with usage / history / notes, archive for 30
-days before permanent delete, data export, Owner / Support / Billing roles, email (invitations, password resets, reminders).
+days before permanent delete (today Delete fails with a database error once a firm has attendance records: AttendanceSession
+blocks it; found 2026-12-11, not fixed), data export, Owner / Support / Billing roles, email (invitations, password resets, reminders).
 
 ### Step 5. Later
 Online payment, public sign-up, time-limited and logged "view as firm" support access.

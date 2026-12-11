@@ -47,7 +47,7 @@ See docs/handoff/DECISIONS_LOG.md.
 | Staff, users, onboarding | Database |
 | Attendance, breaks, leave, holidays | Database |
 | Activity log | Database |
-| Super-admin firms/features | Database |
+| Super-admin firms/features, plans, subscriptions, billing (ARCH OS invoices to firms) | Database |
 | Meetings, site visits, site reports | Database (since the 2026-11-25 staging release; flag-gated MEETINGS / SITE_REPORTS) |
 | Dashboard statistics (all roles) | Database: GET /api/v1/dashboard/summary (role-scoped, shared formulas in src/lib/dashboard-stats.ts + task-overview.ts) |
 | Finance, CRM, RFI, change requests, VOs, files, chat, punch list | Zustand mock (placeholder; flag-gated, permanent 'Sample data' banner) |
@@ -86,7 +86,7 @@ UNVERIFIED as production behaviour.
 
 Checked 2026-11-04 (grep of src/services, src/app/api, src/app/actions):
 - NOT found in the database layer: on_hold/cancel setting tasks `isBlocked`, percent-complete
-  derived from closed tasks, invoice/GST logic, RFI/lead/file/expense models (no Prisma models exist).
+  derived from closed tasks, firm-to-client invoice/GST logic, RFI/lead/file/expense models (no Prisma models exist).
 - Found: staff deactivation sets `discontinuedAt` (user.service.ts); task reassignment on
   deactivation is not confirmed. Check docs/handoff/BUSINESS_RULES.md before relying on it.
 
