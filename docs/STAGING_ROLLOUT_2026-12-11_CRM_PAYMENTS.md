@@ -8,7 +8,8 @@
 - BUILD_ID cQABG8LOi5jD4NRZWqqP0. Health 200 one second after the restart, no new line in the error log, archos-prod and EL SCORE not restarted by it.
 - Checked on the server as Admin, Team Lead and Staff of archdemo and Admin of z-plus-studio: Finance overview, payments, leads, clients, alerts,
   who is refused, and that one firm cannot see the other's rows (test rows rolled back).
-- Not checked: the new screens on staging in a browser. No firm has CRM or FINANCE switched on yet (Super Admin, firm, modules).
+- CRM and FINANCE switched on for `archdemo` only (owner: "Use archdemo"), logged in PlatformAuditLog. Undo: take both out of its modules in Super Admin.
+- Not checked: the new screens on staging in a browser. The templates of archdemo have no payment stages, so nothing is suggested there.
 
 Rollback: extract release_prev over /opt/archos-staging, restore the .next copy, `npx prisma generate`, `pm2 restart archos-staging`. The old code
 runs on the new database. A database restore discards everything written after the dump.
