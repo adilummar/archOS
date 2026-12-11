@@ -98,3 +98,15 @@ platform role reads and writes the new tables, tenant role does not), ROLLBACK, 
 - After each run: `pg_dump -s` identical to before, row counts of all 51 tables identical, 28 migrations, no open transaction, health 200 three times,
   RELEASE_COMMIT dab0e35, error log unchanged (42,125 bytes), archos-prod restarts 0. Temporary folder removed.
 - Not covered: the build on the server and the app running on the new tables (Gate C), and signed-in use (Gate D).
+
+## 7. Gate C record (server time 2026-12-11 11:08 to 11:10 UTC; owner said "Yes, release it")
+
+- Staging is on **7a9f10e**, BUILD_ID vYcJ8gvBkD73nkMTZJVUS, 33 migrations (exactly the 5 new ones applied), none unfinished.
+- Order used: second dump (archos_staging_pre_saas_20261211_110828, 1,597,325 B, checksum OK, read in full), files (64 new, 87 changed, 1 removed, as in git),
+  generate, build (exit 0), THEN migrate deploy (exit 0) and `pm2 restart archos-staging` only. Health 200 about 1 s after the restart.
+- Row counts of the 50 app tables identical to Gate A. 5 subscriptions, all open; no firm limited. Error log unchanged (42,125 bytes). archos-prod and EL SCORE not restarted.
+- Real logins: archos_staging_runtime is refused on PlatformAdmin, Subscription, BillingInvoice, FirmNote, PlatformAuditLog; the platform login reads all of them.
+- Read-only run of the app's services on the server: 24/24 (Super Admin overview, plans, billing, firms list, each firm's page; sign-in context and dashboard for an
+  Admin, Team Lead and Staff of each firm that has one; nobody sees another firm's projects). Signed-out pages redirect to sign-in, APIs give 401.
+- Not checked: any screen in a browser with a signed-in user, and any saving on staging (Gate D).
+- Rollback: restore release_prev_dab0e35 + next_prev_dab0e35 (20261211_095154), `prisma generate`, restart; see section 3 for the database.
