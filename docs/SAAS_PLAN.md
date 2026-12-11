@@ -120,10 +120,18 @@ Before this goes to staging (after 20261216 and 20261217):
 - Nobody is locked out by the deploy: existing firms have no last day until one is set ("Change dates") or a payment is recorded.
 - Enter the business details and have the accountant check one sample invoice (SAC code, rate, wording, numbering) before the first real one.
 
-### Step 4. Daily running
-Dashboard (trials ending, payments due, monthly income, inactive firms), firm page with usage / history / notes, archive for 30
-days before permanent delete (today Delete fails with a database error once a firm has attendance records: AttendanceSession
-blocks it; found 2026-12-11, not fixed), data export, Owner / Support / Billing roles, email (invitations, password resets, reminders).
+### Step 4. Daily running (done locally 2026-12-11, migration 20261220, not deployed)
+- **Dashboard:** firms, monthly income (paid periods running today, before GST), received this month, waiting for payment; a list of
+  trials and paid periods ending within 7 days, late payments, unpaid invoices and firms at their project limit; firms nobody used for 14 days.
+- **Firm page:** usage (last day somebody saved something or checked in), the Super Admin's own notes, history from the Activity log.
+- **Closing a firm:** Archive (reason required; everybody is out at once; restorable) and, 30 days later, Delete for good with the name typed.
+  The delete follows the list in `src/services/firm-data.ts`; a new table with a firmId must be added there (test_firm_archive.ts fails otherwise).
+  Invoices and the Activity log stay. This also fixed Delete failing for firms with attendance records.
+- **Data download:** a ZIP of CSV files per firm, without passwords, recorded in the Activity log.
+- **Payment reminders:** ready-written text, sent by the owner from their own email or WhatsApp.
+
+Left out until needed: automatic email (needs an email provider chosen by the owner; also invitations and password resets) and
+Owner / Support / Billing roles (there is one platform person today).
 
 ### Step 5. Later
 Online payment, public sign-up, time-limited and logged "view as firm" support access.
