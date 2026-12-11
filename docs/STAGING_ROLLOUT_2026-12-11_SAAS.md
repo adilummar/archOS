@@ -4,8 +4,8 @@ Each gate needs the owner's go in the session. Production is not part of it.
 
 ## 1. What ships
 
-- From: staging `RELEASE_COMMIT` **dab0e35** (confirm in Gate A). To: last code commit **e0cee00** (later commits are docs only).
-- TASKS.md rows **149 to 173**, plan docs/SAAS_PLAN.md: Super Admin security and audit log, plans and project limit, subscriptions and
+- From: staging `RELEASE_COMMIT` **dab0e35** (confirm in Gate A). To: last code commit **7a9f10e** (later commits are docs only).
+- TASKS.md rows **149 to 174**, plan docs/SAAS_PLAN.md: Super Admin security and audit log, plans and project limit, subscriptions and
   billing, firm Company Details, dashboard, archive and delete, data download, reminders.
 - src + prisma: 69 files added, 88 changed, 1 deleted (`src/app/api/v1/onboarding/password/route.ts`, replaced by the change-password
   page). **No package, lockfile or next.config change** (no `npm ci`). Schema changed (`prisma generate`). No new environment variable.
@@ -34,7 +34,7 @@ projects stay refused. A database restore from the Gate A dump discards everythi
 
 ## 3. Local checks (2026-12-11)
 
-- Clean export of e0cee00: `next build` exit 0, `tsc` exit 0.
+- Clean export of e0cee00: `next build` exit 0, `tsc` exit 0. 7a9f10e changes only migration 20261216 and a test, no app code.
 - All 99 local suites: the same 9 older suites fail as before, none new (test_client_revisions failed once because the database was
   unreachable during a parallel build; 84/84 on two reruns).
 - Rehearsal on a restored copy of the database from before 20261216 (826 firms, 4,556 users):
@@ -59,7 +59,7 @@ projects stay refused. A database restore from the Gate A dump discards everythi
 platform role reads and writes the new tables, tenant role does not), ROLLBACK, then check that nothing remains.
 
 **Gate C: deploy**
-1. `git archive e0cee00` of src, prisma/schema.prisma and the 5 migration folders; sha256 on both sides; `rsync -a --delete` src.
+1. `git archive 7a9f10e` of src, prisma/schema.prisma and the 5 migration folders; sha256 on both sides; `rsync -a --delete` src.
 2. `prisma migrate deploy` (expect exactly 5), `prisma generate`, `npm run build`, `pm2 restart archos-staging` only, write RELEASE_COMMIT.
 3. Health 200 three times, error log before and after, archos-prod untouched.
 
@@ -85,3 +85,16 @@ platform role reads and writes the new tables, tenant role does not), ROLLBACK, 
   release_prev_dab0e35 (955,518 B, 788 entries), next_prev_dab0e35 (63 MB, same BUILD_ID), rowcounts_before (Firm 5, User 31, Project 30, Task 490,
   Meeting 3, SiteVisit 4, AttendanceSession 5317). The dump was not restored anywhere.
 - After: RELEASE_COMMIT dab0e35, health 200.
+
+## 6. Gate B record (server time 2026-12-11 11:05 and 11:06 UTC; owner said "Yes, trial run")
+
+- The 5 migration files (sha256 checked on both sides) ran twice as archos_staging_dba in one BEGIN ... ROLLBACK on archos_staging: no errors, about 0.2 to
+  0.4 s, lock_timeout 3 s.
+- Inside the transaction: 5 firms = 5 subscriptions, all 'open'; 4 plans, only 'trial' has a limit; no firm limited or archived; no password to change.
+  Tenant roles reach none of the new tables except reading Plan; the platform role has what it needs. 15 completed-project guards; a change in the completed
+  project is refused, 134 live stages can be changed; the audit log refuses deletion; an active firm cannot be marked archived.
+- Found in the first run: archos_staging_runtime (the app's login) holds a DIRECT grant on PlatformAdmin, which 20261216 did not remove. Fixed in 7a9f10e
+  (row 174), and the trial was repeated with the corrected file: no tenant or login role reaches PlatformAdmin. The app uses that table only through the platform login.
+- After each run: `pg_dump -s` identical to before, row counts of all 51 tables identical, 28 migrations, no open transaction, health 200 three times,
+  RELEASE_COMMIT dab0e35, error log unchanged (42,125 bytes), archos-prod restarts 0. Temporary folder removed.
+- Not covered: the build on the server and the app running on the new tables (Gate C), and signed-in use (Gate D).
