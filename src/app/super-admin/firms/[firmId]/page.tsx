@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { FirmPlanCard } from "@/components/super-admin/FirmPlanCard";
+import { FirmCareCard, FirmEndCard, FirmHistoryCard } from "@/components/super-admin/FirmCareCards";
 import { SubscriptionCard } from "@/components/super-admin/SubscriptionCard";
+import { dayText, todayInIndia } from "@/lib/subscription";
 import { passwordProblem } from "@/lib/password-policy";
 
 export default function FirmDetailPage({ params }: { params: Promise<{ firmId: string }> }) {
@@ -14,8 +15,8 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
   const [resetUserId, setResetUserId] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [isResetting, setIsResetting] = useState(false);
+  const [historyKey, setHistoryKey] = useState(0);
   const [missing, setMissing] = useState(false);
-  const router = useRouter();
 
   useEffect(() => { Promise.resolve(params).then(setResolvedParams); }, [params]);
   useEffect(() => { 
@@ -40,6 +41,7 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
 
   // A payment can move the firm to the plan it paid for.
   const refreshFirm = () => {
+    setHistoryKey((k) => k + 1);
     fetch(`/api/v1/platform/firms/${firm.id}`).then((r) => r.json()).then((d) => { if (d?.data) setFirm(d.data); }).catch(() => {});
   };
 
@@ -56,6 +58,8 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
     const d = await res.json();
     if (d.success) {
       setFirm({ ...firm, status: newStatus });
+    } else {
+      alert(d.error || "The firm could not be changed.");
     }
   };
 
@@ -99,24 +103,6 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
     }
   };
 
-  const handleDelete = async () => {
-    if (!confirm(`CRITICAL WARNING: Are you absolutely sure you want to PERMANENTLY delete ${firm.name}? This action cannot be undone and will destroy all tenant data.`)) return;
-    
-    const confirmName = prompt(`Type "${firm.name}" to confirm deletion:`);
-    if (confirmName !== firm.name) {
-      alert("Firm name did not match. Deletion cancelled.");
-      return;
-    }
-
-    const res = await fetch(`/api/v1/platform/firms/${firm.id}`, { method: "DELETE" });
-    if (res.ok) {
-      router.push("/super-admin/firms");
-    } else {
-      const data = await res.json();
-      alert(data.error || "Failed to delete firm");
-    }
-  };
-
   if (!firm && missing) return <div className="p-8 text-muted">This firm could not be loaded. It may have been deleted.</div>;
   if (!firm) return <div className="p-8">Loading...</div>;
 
@@ -133,7 +119,7 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
               Edit Details
             </button>
           )}
-          <button 
+          {!firm.archivedAt && <button 
             onClick={toggleStatus}
             className={`px-4 py-2 rounded font-medium border transition-colors ${
               firm.status === 'ACTIVE' 
@@ -142,15 +128,13 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
             }`}
           >
             {firm.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
-          </button>
-          <button 
-            onClick={handleDelete}
-            className="px-4 py-2 rounded font-medium bg-danger text-white hover:bg-danger/90 transition-colors"
-          >
-            Delete
-          </button>
+          </button>}
         </div>
       </div>
+
+      {firm.archivedAt && (
+        <div role="status" className="mb-6 p-4 rounded border border-danger/20 bg-danger/10 text-primary">Archived on {dayText(todayInIndia(new Date(firm.archivedAt)))}. Nobody in this firm can sign in. Restore it under &quot;Data and closing&quot; below.</div>
+      )}
 
       <div className="bg-surface border border-border p-6 rounded-lg shadow-sm grid grid-cols-2 gap-y-6 gap-x-12 mb-6 m-stack">
         
@@ -213,7 +197,7 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
             <div>
               <label className="text-xs text-muted font-medium block mb-1">Sign-in</label>
               <span className={`px-2 py-1 text-xs rounded-full font-medium ${firm.status === 'ACTIVE' ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
-                {firm.status === 'ACTIVE' ? 'Allowed' : 'Suspended by you'}
+                {firm.status === 'ACTIVE' ? 'Allowed' : firm.archivedAt ? 'Archived' : 'Suspended by you'}
               </span>
             </div>
             <div>
@@ -248,8 +232,10 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
 
       <FirmPlanCard key={firm.planType} firm={firm} onSaved={(changes) => setFirm((f: any) => ({ ...f, ...changes }))} />
 
+      <FirmCareCard firmId={firm.id} />
+
       <h2 className="text-lg font-bold mb-4">Firm Admins</h2>
-      <div className="bg-surface border border-border p-6 rounded-lg shadow-sm flex flex-col gap-4">
+      <div className="mb-6 bg-surface border border-border p-6 rounded-lg shadow-sm flex flex-col gap-4">
         {firm.users && firm.users.length > 0 ? (
           firm.users.map((u: any) => (
             <div key={u.id} className="flex items-center justify-between p-4 border border-border rounded bg-canvas m-wrap">
@@ -298,6 +284,9 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
           <div className="text-muted">No admins configured.</div>
         )}
       </div>
+
+      <FirmHistoryCard key={historyKey} firmId={firm.id} />
+      <FirmEndCard key={firm.archivedAt ?? ""} firm={firm} onChanged={refreshFirm} />
     </div>
   );
 }

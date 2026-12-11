@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { isAtLimit } from "@/lib/project-usage";
 import { STATE_LABELS, statusText, type SubscriptionStatus } from "@/lib/subscription";
-import { stateBadge } from "@/components/super-admin/platform-ui";
+import { plainButton, stateBadge } from "@/components/super-admin/platform-ui";
 
 function SubscriptionCell({ status }: { status: SubscriptionStatus }) {
   return (
@@ -17,6 +17,7 @@ function SubscriptionCell({ status }: { status: SubscriptionStatus }) {
 
 export default function FirmsPage() {
   const [firms, setFirms] = useState<any[]>([]);
+  const [showArchived, setShowArchived] = useState(false);
   const router = useRouter();
 
   useEffect(() => {
@@ -31,13 +32,21 @@ export default function FirmsPage() {
     });
   }, [router]);
 
+  const archived = firms.filter((f) => f.archivedAt);
+  const shown = showArchived ? archived : firms.filter((f) => !f.archivedAt);
+
   return (
     <div className="max-w-5xl">
       <div className="flex items-center justify-between mb-6 m-wrap">
-        <h1 className="text-2xl font-bold">Firms</h1>
-        <Link href="/super-admin/firms/new" className="px-4 py-2 bg-accent text-white rounded font-medium hover:bg-accent-muted transition-colors">
-          Create Firm
-        </Link>
+        <h1 className="text-2xl font-bold">{showArchived ? "Archived firms" : "Firms"}</h1>
+        <div className="flex gap-2">
+          {(archived.length > 0 || showArchived) && (
+            <button type="button" onClick={() => setShowArchived(!showArchived)} className={plainButton}>{showArchived ? "Back to firms" : `Archived (${archived.length})`}</button>
+          )}
+          <Link href="/super-admin/firms/new" className="px-4 py-2 bg-accent text-white rounded font-medium hover:bg-accent-muted transition-colors">
+            Create Firm
+          </Link>
+        </div>
       </div>
 
       <div className="bg-surface border border-border rounded-lg overflow-x-auto">
@@ -55,11 +64,11 @@ export default function FirmsPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {firms.map(f => (
+            {shown.map(f => (
               <tr key={f.id} className="hover:bg-canvas transition-colors">
                 <td className="p-4 font-medium text-primary">{f.name}</td>
                 <td data-label="Slug" className="p-4 text-muted">{f.slug}</td>
-                <td data-label="Subscription" className="p-4"><SubscriptionCell status={f.subscription} /></td>
+                <td data-label="Subscription" className="p-4">{f.archivedAt ? <span className="text-muted">Archived</span> : <SubscriptionCell status={f.subscription} />}</td>
                 <td data-label="Plan" className="p-4 text-muted"><span className="px-2 py-1 bg-surface border border-border rounded text-xs uppercase tracking-wider font-medium">{f.planName}</span></td>
                 <td data-label="Live projects" className={`p-4 ${isAtLimit({ live: f.liveProjects, limit: f.projectLimit }) ? "text-danger" : "text-muted"}`}>{f.liveProjects}{f.projectLimit !== null && ` of ${f.projectLimit}`}</td>
                 <td data-label="Initial Admin" className="p-4 text-muted">{f.users?.[0]?.email || "None"}</td>
