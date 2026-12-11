@@ -2,7 +2,7 @@
 
 Asked for by the owner on 2026-12-11: "for a firm they need accounts related things also crm also like new lead conversion, also payments also
 milestone based payments, and much more". Status: owner accepted every suggestion on 2026-12-11. Step 1 is built
-locally (b7d4f16, migration 20261221_clients_leads) and step 2 too (01a8540, migration 20261222_payment_schedule), neither on staging.
+locally (b7d4f16, migration 20261221_clients_leads) and step 2 too (01a8540, migration 20261222_payment_schedule), both on staging since 2026-12-11 (01a8540). The modules CRM and FINANCE are still off for every firm there.
 Steps 3 to 6 are not built.
 
 This is the firm's own business with its clients. It is separate from Super Admin billing (ARCH OS invoicing the firms, docs/SAAS_PLAN.md).
