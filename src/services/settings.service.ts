@@ -1,4 +1,6 @@
 import { withAuthTx } from "@/lib/db-tx";
+import type { ProjectUsage } from "@/lib/project-usage";
+import { getProjectUsageTx } from "./project-limit.service";
 import type { AuthContext } from "@/services/auth.service";
 
 export interface FirmSettingsData {
@@ -12,6 +14,8 @@ export interface FirmSettingsData {
   gstin: string | null;
   website: string | null;
   planType: string;
+  /** The plan, its live-project limit and how many are in use. */
+  usage: ProjectUsage;
   priorityPeriodDays: number;
   minimumTaskLeadTimeDays: number;
   timezone: string;
@@ -94,6 +98,7 @@ export async function getFirmSettings(ctx: AuthContext): Promise<FirmSettingsDat
 
     return {
       ...firm,
+      usage: await getProjectUsageTx(tx, ctx.firmId),
       defaultCurrency: "INR",
       defaultFeeStructure: "per_stage",
       defaultFileRequestWindowDays: 7,
@@ -250,6 +255,7 @@ export async function updateFirmSettings(
 
     return {
       ...updated,
+      usage: await getProjectUsageTx(tx, ctx.firmId),
       defaultCurrency: data.defaultCurrency ?? "INR",
       defaultFeeStructure: data.defaultFeeStructure ?? "per_stage",
       defaultFileRequestWindowDays: data.defaultFileRequestWindowDays ?? 7,

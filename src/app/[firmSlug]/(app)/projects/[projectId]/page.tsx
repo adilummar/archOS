@@ -1,5 +1,6 @@
 "use client";
 
+import { isReadOnlyProject } from "@/lib/project-usage";
 import { useActiveTabInView } from "@/hooks/useActiveTabInView";
 import React, { useState, useMemo, Component, type ErrorInfo } from "react";
 import dynamic from "next/dynamic";
@@ -409,7 +410,7 @@ export default function ProjectDetailPage() {
           <DescriptionTab
             project={project}
             tasks={projectSpecificTasks}
-            canEdit={user?.role === "admin" || user?.role === "team_lead"}
+            canEdit={!isReadOnlyProject(project.status) && (user?.role === "admin" || user?.role === "team_lead")}
           />
         );
       case "overview":
@@ -439,7 +440,7 @@ export default function ProjectDetailPage() {
           <DescriptionTab
             project={project}
             tasks={projectSpecificTasks}
-            canEdit={user?.role === "admin" || user?.role === "team_lead"}
+            canEdit={!isReadOnlyProject(project.status) && (user?.role === "admin" || user?.role === "team_lead")}
           />
         );
     }
@@ -629,6 +630,16 @@ export default function ProjectDetailPage() {
                 </>
               )}
             </div>
+
+            {project.status === "completed" && (
+              <div
+                data-testid="completed-banner"
+                style={{ marginTop: 10, padding: "8px 14px", borderRadius: 6, background: "rgba(111, 220, 149, 0.08)", border: "1px solid rgba(111, 220, 149, 0.25)", color: "#A9E5BF", fontSize: 12 }}
+              >
+                <strong>Completed project:</strong> everything here is read-only.
+                {(user?.role === "admin" || (user?.role === "team_lead" && project.teamLeadId === user?.id)) && " To make changes, open Edit Project and set the status to Active."}
+              </div>
+            )}
 
             {project.status === "cancelled" && (
               <div

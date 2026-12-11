@@ -26,7 +26,7 @@ export interface Firm {
   enabledFeatures: string[];
   logo?: string; address: string
   phone: string; email: string; gstin: string; website?: string
-  planType: 'starter' | 'professional' | 'enterprise'
+  planType: string
   priorityPeriodDays: number; minimumTaskLeadTimeDays: number;
   timezone?: string;
   officeStartTime?: string;

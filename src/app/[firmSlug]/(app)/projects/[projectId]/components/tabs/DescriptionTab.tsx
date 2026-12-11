@@ -1,5 +1,6 @@
 "use client";
 
+import { isReadOnlyProject } from "@/lib/project-usage";
 import React, { useState, useEffect } from "react";
 import { format, parseISO } from "date-fns";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
@@ -35,10 +36,9 @@ export function DescriptionTab({ project }: DescriptionTabProps) {
   const firm = useAuthStore((s) => s.firm);
   const updateProjectMutation = useUpdateProject(firm?.id || project.firmId);
 
-  // Authorization check for editing scope and brief (Admin or designated Team Lead, disabled if project is cancelled)
-  const isCancelled = project.status === "cancelled";
+  // Authorization check for editing scope and brief (Admin or designated Team Lead, disabled once the project is completed or cancelled)
   const canEditScope =
-    !isCancelled &&
+    !isReadOnlyProject(project.status) &&
     (user?.role === "admin" ||
       (user?.role === "team_lead" && project.teamLeadId === user?.id));
   const canEditBrief = canEditScope;

@@ -24,6 +24,7 @@ import type { AuthTx } from "@/lib/db-tx";
 import type { AuthContext } from "@/services/auth.service";
 import { classifyWorkSession, type ClassificationResult } from "./work-session-classifier";
 import { getDateInTimezone } from "./timezone";
+import { projectCompletedError } from "./project-completed-error";
 
 export type WorkSessionEvent = "start" | "resume" | "checkin" | "switch";
 
@@ -54,6 +55,8 @@ export class WorkSessionConflictError extends Error {
  */
 export function translateWorkSessionDbError(err: any): any {
   if (err instanceof WorkSessionConflictError) return err;
+  const completed = projectCompletedError(err);
+  if (completed) return new WorkSessionConflictError(completed.message, completed.code, completed.statusCode);
   const text = `${err?.message ?? ""} ${JSON.stringify(err?.meta ?? {})}`;
   const m = /ARCHOS_ERR:([A-Z_]+)/.exec(text);
   if (m) {

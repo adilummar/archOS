@@ -10,6 +10,7 @@
  *
  * Feature off or the Accounts role: the existing panels, which already handle those states.
  */
+import { isReadOnlyProject } from "@/lib/project-usage";
 import React, { useMemo, useState } from "react";
 import { addDays, endOfMonth, format, parseISO, startOfMonth, startOfWeek } from "date-fns";
 import { CalendarDays, ChevronDown, ChevronUp, Download, Plus } from "lucide-react";
@@ -107,7 +108,7 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
   }, [project]);
   // Mirrors the API: Admin, or a Team Lead who leads the project or is an active member of it (lib/lead-scope.ts).
   const leadsIt = !!project && (project.teamLead?.id === user?.id || (project.staffMembers ?? []).some((sm) => (sm.user?.id ?? sm.userId) === user?.id && (sm.status ?? "active") === "active"));
-  const canCreate = !!project && project.status !== "cancelled" && (role === "admin" || (role === "team_lead" && leadsIt));
+  const canCreate = !!project && !isReadOnlyProject(project.status) && (role === "admin" || (role === "team_lead" && leadsIt));
   const canReport = role === "admin" || role === "team_lead" || role === "staff";
 
   const visits = useMemo(() => visitsQ.data ?? [], [visitsQ.data]);
@@ -198,7 +199,7 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
         {tile("Open issues", openIssues.length, overdueIssues ? `${overdueIssues} overdue` : "to resolve", "tile-issues")}
         <div style={{ display: "grid", gap: 8, alignContent: "stretch" }}>
           {canCreate && <button type="button" onClick={() => setDrawer({})} data-testid="schedule-visit" style={{ ...smallBtn(true), minHeight: 0, height: "100%", fontSize: 13, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}><Plus size={14} /> Schedule site visit</button>}
-          {canReport && project?.status !== "cancelled" && <button type="button" onClick={() => setRaising(true)} data-testid="raise-issue" style={{ ...smallBtn(), minHeight: 0, height: "100%", fontSize: 13, color: C.red, borderColor: "rgba(255,154,143,0.45)" }}>+ Raise issue</button>}
+          {canReport && !!project && !isReadOnlyProject(project.status) && <button type="button" onClick={() => setRaising(true)} data-testid="raise-issue" style={{ ...smallBtn(), minHeight: 0, height: "100%", fontSize: 13, color: C.red, borderColor: "rgba(255,154,143,0.45)" }}>+ Raise issue</button>}
         </div>
       </div>
 

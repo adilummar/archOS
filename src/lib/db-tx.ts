@@ -1,6 +1,7 @@
 import { prisma } from "./db";
 import { Prisma } from "@prisma/client";
 import type { AuthContext } from "@/services/auth.service";
+import { projectCompletedError } from "./project-completed-error";
 
 export class TenantSecurityError extends Error {
   constructor(message: string) {
@@ -53,5 +54,5 @@ export async function withAuthTx<T>(
     }
 
     return await callback(tx);
-  });
+  }).catch((err) => { throw projectCompletedError(err) ?? err; });
 }

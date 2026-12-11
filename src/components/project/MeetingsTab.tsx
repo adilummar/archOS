@@ -10,6 +10,7 @@
  *
  * Feature off or the Accounts role: the existing EventPanel, which already handles those states.
  */
+import { isReadOnlyProject } from "@/lib/project-usage";
 import React, { useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { CalendarDays, Plus, Video } from "lucide-react";
@@ -80,7 +81,7 @@ function MeetingsOverview({ projectId, onShowSiteVisits }: { projectId: string; 
   }, [project]);
   // Mirrors the API: Admin; a Team Lead who leads or belongs to the project; staff who belong to it (meetings only).
   const belongs = !!project && (project.teamLead?.id === meId || (project.staffMembers ?? []).some((sm) => (sm.user?.id ?? sm.userId) === meId && (sm.status ?? "active") === "active"));
-  const canCreate = !!project && project.status !== "cancelled" && (role === "admin" || ((role === "team_lead" || role === "staff") && belongs));
+  const canCreate = !!project && !isReadOnlyProject(project.status) && (role === "admin" || ((role === "team_lead" || role === "staff") && belongs));
 
   const meetings = useMemo(() => meetingsQ.data ?? [], [meetingsQ.data]);
   const stats = useMemo(() => meetingStats(meetings, today), [meetings, today]);

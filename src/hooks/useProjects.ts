@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import { invalidateProjectData, invalidateProjectAndTaskData } from '@/lib/query-invalidation';
+import type { ProjectUsage } from '@/lib/project-usage';
 import type { Project, ActivityLog, ProjectStage } from '@/lib/store/types';
 
 export const projectKeys = {
@@ -21,6 +22,7 @@ export function useProjects(firmId: string, options?: { enabled?: boolean }) {
 
 export interface ProjectSetupContext {
   nextCode: string;
+  usage: ProjectUsage;
   workload: Record<string, number>;
   draft: { data: Record<string, unknown>; updatedAt: string } | null;
 }

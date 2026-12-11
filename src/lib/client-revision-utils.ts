@@ -137,6 +137,7 @@ export interface RevisionEligibilityInput {
 export function checkTaskEligibleForClientRevision(t: RevisionEligibilityInput): { ok: true } | { ok: false; reason: string } {
   if (t.isArchived) return { ok: false, reason: "Archived tasks cannot receive a client revision" };
   if (t.projectStatus === "cancelled") return { ok: false, reason: "Tasks of a cancelled project cannot receive a client revision" };
+  if (t.projectStatus === "completed") return { ok: false, reason: "The project is completed and read-only. Reopen it to add a client revision" };
   if (t.status !== "completed") return { ok: false, reason: "Only a completed (approved) task can receive a client revision" };
   return { ok: true };
 }

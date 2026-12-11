@@ -311,6 +311,7 @@ export async function previewDeadlineReconciliation(
         isArchived: false,
         status: { notIn: ["done", "approved", "completed"] },
         dueDate: { not: null },
+        project: { status: { not: "completed" } }, // read-only
       },
       include: {
         project: {

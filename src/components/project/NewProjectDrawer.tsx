@@ -9,6 +9,7 @@
  * Every project is instantiated from a template (first stage -> in_progress) by POST /api/v1/projects/instantiate.
  */
 
+import { isAtLimit, limitMessage } from "@/lib/project-usage";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { format } from "date-fns";
@@ -294,6 +295,7 @@ export function NewProjectDrawer({ open, onClose }: Props) {
   const selectedClient = firmClients.find((c) => c.id === form.clientId);
   const selectedLead = leadOptions.find((u) => u.id === form.teamLeadId);
   const workload = setupCtx?.workload ?? {};
+  const atLimit = !!setupCtx && isAtLimit(setupCtx.usage);
 
   // ── required fields ───────────────────────────────────────────────────────
   const missing = useMemo(() => {
@@ -983,14 +985,14 @@ export function NewProjectDrawer({ open, onClose }: Props) {
         <button
           type="button"
           onClick={handleSubmit}
-          disabled={busy}
+          disabled={busy || atLimit}
           style={{
             ...primaryBtnStyle,
             flex: 1,
             justifyContent: "center",
             padding: "12px 18px",
             fontWeight: 600,
-            ...(busy ? { opacity: 0.6, cursor: "not-allowed" } : {}),
+            ...(busy || atLimit ? { opacity: 0.6, cursor: "not-allowed" } : {}),
           }}
         >
           {busy ? "Creating…" : mode === "quick" ? "Quick create" : "Create project"}
@@ -1025,6 +1027,11 @@ export function NewProjectDrawer({ open, onClose }: Props) {
       width={width}
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {atLimit && (
+          <div role="alert" data-testid="project-limit" style={{ ...noticeStyle, borderColor: "var(--color-warning)", color: "var(--color-text-secondary)" }}>
+            {limitMessage(setupCtx.usage)}
+          </div>
+        )}
         {draftNotice && (
           <div style={{ ...noticeStyle, borderColor: "var(--color-border)", color: "var(--color-text-secondary)" }}>
             <span>{draftNotice}</span>

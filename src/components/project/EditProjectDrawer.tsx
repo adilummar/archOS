@@ -407,6 +407,16 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
                 </option>
               ))}
             </select>
+            {project.status === "completed" && status === "completed" && (
+              <span style={{ fontSize: 11, color: "var(--color-text-muted)", marginTop: 4, display: "block" }}>
+                A completed project is read-only. Choose Active to reopen it; it then counts as a live project again.
+              </span>
+            )}
+            {project.status !== "completed" && status === "completed" && (
+              <span style={{ fontSize: 11, color: "#FFC38A", marginTop: 4, display: "block" }}>
+                Its tasks, meetings and site visits become read-only. You can reopen it later.
+              </span>
+            )}
             {project.status === "cancelled" && (
               <span style={{ fontSize: 11, color: "#FF9A8F", marginTop: 4, display: "block" }}>
                 Cancelled projects cannot be reactivated from the general edit drawer.

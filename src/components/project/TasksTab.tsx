@@ -1,5 +1,6 @@
 "use client";
 
+import { isReadOnlyProject } from "@/lib/project-usage";
 import React, { useState, useMemo } from "react";
 import { format, parseISO, isBefore, differenceInDays } from "date-fns";
 import { Plus, ChevronDown, ChevronRight, Check, RotateCcw, UserMinus, AlertTriangle } from "lucide-react";
@@ -57,10 +58,11 @@ export function TasksTab({ project, tasks: propTasks, onNewTask, onNewStage }: T
 
   const canManageMembers = user?.role === "admin" || user?.id === project.teamLeadId;
   // Staff cannot create tasks (server enforces 403): no "Add Task" button and no "Add task to <stage>" row for them.
-  const canCreateTask = user?.role === "admin" || user?.role === "team_lead";
+  const readOnly = isReadOnlyProject(project.status);
+  const canCreateTask = !readOnly && (user?.role === "admin" || user?.role === "team_lead");
 
   // ── Bulk assignment (opt-in): select tasks across any milestones and assign them to one team member ──
-  const canBulkAssign = canManageMembers && project.status !== "cancelled";
+  const canBulkAssign = canManageMembers && !readOnly;
   const { data: staffUsers = [] } = useStaff(project.firmId);
   const bulkAssignMut = useBulkAssignTasks(project.firmId, project.id);
   const [selectMode, setSelectMode] = useState(false);
@@ -133,7 +135,7 @@ export function TasksTab({ project, tasks: propTasks, onNewTask, onNewStage }: T
   // whole project is waiting. With more than one team member nothing is auto-assigned, and staff only see locked
   // tasks. Read-only: it never assigns, starts or activates anything.
   const unassignedCurrentTask = useMemo(() => {
-    if (!canManageMembers || project.status === "cancelled") return null;
+    if (!canManageMembers || isReadOnlyProject(project.status)) return null;
     const found = findUnassignedCurrentTask(
       stages.map((s) => ({ id: s.id, name: s.name, order: s.order })),
       projectTasks.map((t) => ({
@@ -291,7 +293,7 @@ export function TasksTab({ project, tasks: propTasks, onNewTask, onNewStage }: T
   // Toggle task done
   const handleToggleTask = (task: Task, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (task.status === "cancelled") return;
+    if (readOnly || task.status === "cancelled") return;
     const isDone = isTaskCompleted(task.status);
     updateTaskMutation.mutate({
       taskId: task.id,
@@ -1382,7 +1384,7 @@ export function TasksTab({ project, tasks: propTasks, onNewTask, onNewStage }: T
         <TaskDrawer
           taskId={selectedTaskId}
           onClose={() => setSelectedTaskId(null)}
-          readonly={project.status === "cancelled"}
+          readonly={readOnly}
         />
       )}
 

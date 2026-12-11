@@ -2,7 +2,9 @@ import { Prisma } from "@prisma/client";
 import { projectProgressFromCounts } from "@/lib/dashboard-stats";
 import { leadProjectScope } from "@/lib/lead-scope";
 import { cancelScheduledEventsForProjectTx, projectHasEventRecordsTx } from "./event.service";
-import { withAuthTx } from "@/lib/db-tx";
+import { withAuthTx, type AuthTx } from "@/lib/db-tx";
+import { PROJECT_COMPLETED_MESSAGE } from "@/lib/project-usage";
+import { assertProjectSlotTx, getProjectUsageTx } from "./project-limit.service";
 import { assertNoStaleOrAmbiguousSessionsTx, closeSpecificWorkSessionTx, closeOpenSessionsTx, assertNoOpenSessionsBlockingRemovalTx } from "@/lib/work-session-coordinator";
 import { randomUUID } from "crypto";
 import { createManyChunked, createdAtSequence } from "@/lib/batch-writes";
@@ -340,6 +342,36 @@ export const embedPlotArea = (desc: string | null | undefined, plotArea: string 
   embedProjectMeta(desc, { plotArea });
 export const extractPlotArea = extractProjectMeta;
 
+const conflict = (message: string, code: string, statusCode = 409) => Object.assign(new Error(message), { statusCode, code, safe: true });
+
+/**
+ * What a status change needs. Reopening takes a live-project slot; completing makes the project read-only, so nothing may be left
+ * running in it; a completed project accepts no other change until it is reopened.
+ */
+async function assertStatusChangeTx(tx: AuthTx, ctx: AuthContext, project: { id: string; status: string }, next: unknown) {
+  if (next === undefined || next === project.status) {
+    if (project.status === "completed") throw conflict(PROJECT_COMPLETED_MESSAGE, "PROJECT_COMPLETED");
+    return;
+  }
+  if (next === "cancelled") throw conflict("Use Cancel project, which asks for the reason.", "USE_CANCEL", 400);
+  if (next !== "active" && next !== "on_hold" && next !== "completed") throw conflict("Unknown project status.", "INVALID_STATUS", 400);
+  if (project.status === "cancelled") throw conflict("A cancelled project cannot be reopened.", "PROJECT_CANCELLED");
+  if (next !== "completed") {
+    if (project.status === "completed") await assertProjectSlotTx(tx, ctx.firmId);
+    return;
+  }
+  const where = { firmId: ctx.firmId, projectId: project.id, status: "scheduled" };
+  const [timers, meetings, visits, revisions] = await Promise.all([
+    tx.taskWorkSession.count({ where: { firmId: ctx.firmId, endedAt: null, task: { projectId: project.id } } }),
+    tx.meeting.count({ where }),
+    tx.siteVisit.count({ where }),
+    tx.taskClientRevision.count({ where: { firmId: ctx.firmId, status: { notIn: ["closed", "cancelled"] }, task: { projectId: project.id } } }),
+  ]);
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  const open = [timers && count(timers, "running task timer"), meetings && count(meetings, "scheduled meeting"), visits && count(visits, "scheduled site visit"), revisions && count(revisions, "open client revision")].filter(Boolean);
+  if (open.length) throw conflict(`A completed project is read-only, and this one still has ${open.join(", ")}. Finish or cancel what is open first.`, "PROJECT_HAS_OPEN_WORK");
+}
+
 // ─── UPDATE project ──────────────────────────────────────────────────────────
 export async function updateProject(ctx: AuthContext, projectId: string, input: Partial<any>) {
   if (ctx.role !== 'admin' && ctx.role !== 'team_lead') throw new Error('Unauthorized');
@@ -357,6 +389,7 @@ export async function updateProject(ctx: AuthContext, projectId: string, input: 
         categoryId: true,
         clientId: true,
         description: true,
+        status: true,
       },
     });
     if (!existing) {
@@ -368,6 +401,8 @@ export async function updateProject(ctx: AuthContext, projectId: string, input: 
         throw new Error("Unauthorized: Only the designated Team Lead can mutate project metadata");
       }
     }
+
+    await assertStatusChangeTx(tx, ctx, existing, data.status);
 
     if (data.categoryId !== undefined && data.categoryId !== null) {
       if (data.categoryId !== existing.categoryId) {
@@ -1262,6 +1297,7 @@ export async function getProjectSetupContext(ctx: AuthContext) {
   }
   return withAuthTx(ctx, async (tx) => {
     const nextCode = await peekNextProjectCodeTx(tx, ctx.firmId);
+    const usage = await getProjectUsageTx(tx, ctx.firmId);
     const live = await tx.project.findMany({
       where: { firmId: ctx.firmId, status: "active" },
       select: { teamLeadId: true, staffMembers: { where: { status: "active" }, select: { userId: true } } },
@@ -1276,7 +1312,7 @@ export async function getProjectSetupContext(ctx: AuthContext) {
       where: { firmId: ctx.firmId, userId: ctx.userId },
       select: { data: true, updatedAt: true },
     });
-    return { nextCode, workload, draft: draft ? { data: draft.data, updatedAt: draft.updatedAt.toISOString() } : null };
+    return { nextCode, usage, workload, draft: draft ? { data: draft.data, updatedAt: draft.updatedAt.toISOString() } : null };
   });
 }
 
@@ -1420,6 +1456,7 @@ export async function instantiateProjectFromTemplate(ctx: AuthContext, data: {
     const staffIds = data.staffIds ?? [];
     if (staffIds.length > 0) { await validateStaffIds(tx, ctx.firmId, staffIds); }
 
+    await assertProjectSlotTx(tx, ctx.firmId); // every new project is live (active or on hold)
     const code = await allocateProjectCodeTx(tx, ctx.firmId);
 
     const project = await tx.project.create({
@@ -2012,6 +2049,7 @@ export async function cancelProject(
     if (existing.status === "cancelled") {
       throw new Error("Project is already cancelled");
     }
+    if (existing.status === "completed") throw conflict("This project is completed. Reopen it before cancelling it.", "PROJECT_COMPLETED");
 
     // Guard against stale or ambiguous work sessions across project tasks (Decision D3)
     const { activeSessions } = await assertNoStaleOrAmbiguousSessionsTx(tx, ctx, { projectId });

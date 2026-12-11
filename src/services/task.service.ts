@@ -64,6 +64,7 @@ export async function applySingleStaffAutoAssignment(tx: any, projectId: string,
     await tx.task.updateMany({
       where: {
         projectId,
+        project: { status: { not: 'completed' } }, // team changes stay possible there, its tasks are read-only
         firmId,
         status: 'active',
         assigneeId: null,
