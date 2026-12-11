@@ -104,6 +104,9 @@ How it works now:
 - A new trial firm gets 14 days. A new firm on any other plan has 7 days to pay.
 - Business details, GST rate, SAC code and number prefix are entered on /super-admin/billing. Invoice numbers look like ARC/26-27/0001
   and start again each April. Same state: CGST + SGST; other state: IGST; no GSTIN entered: no tax and the heading is "Invoice".
+- The customer's side comes from the firm itself: Settings > Company Details (owner request 2026-12-11; TASKS rows 165-166, migration
+  20261219): registered name, address, state, GSTIN, PAN, billing email. Until a firm fills it in, an invoice starts from the last invoice or the
+  firm's profile. The Super Admin can still correct an invoice before creating it.
 - An invoice keeps a copy of both parties' details. It cannot be edited or deleted (database trigger), only cancelled. Recording a payment moves
   the last day and the plan; cancelling a paid invoice puts them back when nothing changed since.
 - The three tables have RLS on, no policy and no tenant grant: only the platform role can read them.
@@ -111,6 +114,7 @@ How it works now:
 Not covered: part payments, a mid-period upgrade worked out by days, credit notes, e-invoicing, firms seeing their own invoices, emails and online payment.
 
 Before this goes to staging (after 20261216 and 20261217):
+- Migration 20261219_company_details goes with it. An old GSTIN that is not valid stays until the firm saves its Company Details.
 - Migration 20261218_subscriptions_billing needs a backup, a rehearsal and separate approval. In the rehearsal check that every firm got an
   `open` subscription and that the platform role can write the three tables.
 - Nobody is locked out by the deploy: existing firms have no last day until one is set ("Change dates") or a payment is recorded.
