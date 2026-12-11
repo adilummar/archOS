@@ -1,6 +1,7 @@
 # SaaS / Super Admin plan
 
-Written 2026-12-11 from a code review (nothing built or browser-tested yet). Status: Step 1 awaiting the owner's go-ahead.
+Written 2026-12-11 from a code review. Status: **Step 1 DONE locally 2026-12-11** (TASKS rows 149-155; migration 20261216 on
+the local archos_cr_test only). Steps 2-5 not started. Not on staging or production.
 
 ## Owner decisions (2026-12-11)
 1. **Pricing is based on projects**, not on staff numbers.
@@ -19,7 +20,7 @@ Written 2026-12-11 from a code review (nothing built or browser-tested yet). Sta
   "5 of 5 projects used" with an upgrade contact. A downgrade below current use is allowed and blocks only new projects.
 
 ## What the code does today
-- `Firm.planType` is a label only: no limit, price or module depends on it. It is also dropped when a firm is created.
+- `Firm.planType` is a label only: no limit, price or module depends on it.
 - Projects are created in one place (`instantiateProjectFromTemplate` in project.service.ts), so a limit on creation has one
   home. Reopening goes through `updateProject`, which needs the same check.
 - `updateProject` does not validate `status` in the service, so an unknown value could escape the count. Add an allow-list.
@@ -30,7 +31,7 @@ Written 2026-12-11 from a code review (nothing built or browser-tested yet). Sta
 
 ## Steps
 
-### Step 1. Super Admin security fixes (no decision needed, one commit each)
+### Step 1. Super Admin security fixes. DONE locally 2026-12-11
 1. Never return `passwordHash` from the platform APIs (`getFirm` includes full admin user rows).
 2. Firm edit API: allow-list the fields (today any field in the body is saved).
 3. Limit sign-in attempts, Super Admin and firm logins. Shorten the Super Admin session from 30 days.
@@ -41,6 +42,22 @@ Written 2026-12-11 from a code review (nothing built or browser-tested yet). Sta
 6. Save the plan chosen on create, and show it in the Firms list.
 7. Server-enforced change of temporary passwords, and a minimum password length. MIGRATION.
 8. Two-step login for Super Admin. MIGRATION.
+
+How it works now:
+- Sign-in limits (15 minutes): 5 tries per account and address, 25 per account, 50 per address. In memory, so one Node process only.
+- A password set by somebody else is temporary: every API answers 403 PASSWORD_CHANGE_REQUIRED until the person changes it at
+  /<firm>/change-password (a firm's first Admin does it in the setup wizard). At least 8 characters everywhere.
+- Super Admin sessions last 12 hours; changing the password or switching two-step login on ends the other ones.
+- Two-step login is optional (Settings). Its key is encrypted with a key derived from SESSION_SECRET: changing SESSION_SECRET
+  stops app codes working (recovery codes still work).
+
+Before this goes to staging:
+- Migration 20261216_platform_security needs a backup, a rehearsal and separate approval. In the rehearsal check that the
+  PLATFORM_DATABASE_URL role can read PlatformAdmin and write PlatformAuditLog (it grants archos_platform / archos_staging_platform).
+- It takes PlatformAdmin away from the tenant role only. The archos_app login role still has old table grants locally.
+- Look for existing firms whose slug is reserved or starts with client / contractor / super-admin.
+- Check that nginx sends X-Real-IP, otherwise only the per-account limits work.
+- Everybody signed in as Super Admin must sign in again.
 
 ### Step 2. Plans and project limit
 Plan table, Plans screen, module switches per firm, the limit check on create and reopen, completed = read-only, usage shown to
