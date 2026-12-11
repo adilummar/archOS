@@ -295,6 +295,7 @@ Blockers: cleanup policy needs separate approval
 | 175 | fix(staff): password hint on the staff page says at least 8 characters, taken from the shared rule | f97f4bb | tsc (src clean), lint unchanged | - | NOT deployed |
 | 176 | fix(projects): choosing another client for a project no longer renames the previous client | addfff8 | test_client_rename 3/3 (2 failed before the fix) | - | NOT deployed |
 | 177 | feat(crm): clients directory, leads, follow-up alert, won lead to client and project (docs/FIRM_BUSINESS_PLAN.md step 1) | b7d4f16 | test_crm 83/83, related suites green, build OK, local browser check (Admin, Team Lead, phone) | YES: 20261221_clients_leads | NOT deployed |
+| 178 | feat(finance): payment schedule per project, fee history, ready-to-bill list and alert (docs/FIRM_BUSINESS_PLAN.md step 2) | 01a8540 | test_payments 50/50, related suites green, build OK, local browser check (Admin, Team Lead, Accounts, Staff, phone) | YES: 20261222_payment_schedule (needs 177) | NOT deployed |
 
 Rows 149-174 went to staging as one release on 2026-12-11 (7a9f10e, migrations 20261216-20261220): docs/STAGING_ROLLOUT_2026-12-11_SAAS.md. Gate D done 2026-12-11 for Super Admin and a firm Admin; Staff and Team Lead sign-ins skipped by the owner. Not on production.
 

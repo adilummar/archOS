@@ -2,7 +2,8 @@
 
 Asked for by the owner on 2026-12-11: "for a firm they need accounts related things also crm also like new lead conversion, also payments also
 milestone based payments, and much more". Status: owner accepted every suggestion on 2026-12-11. Step 1 is built
-locally (b7d4f16, migration 20261221_clients_leads, not on staging). Steps 2 to 6 are not built.
+locally (b7d4f16, migration 20261221_clients_leads) and step 2 too (01a8540, migration 20261222_payment_schedule), neither on staging.
+Steps 3 to 6 are not built.
 
 This is the firm's own business with its clients. It is separate from Super Admin billing (ARCH OS invoicing the firms, docs/SAAS_PLAN.md).
 
@@ -43,7 +44,7 @@ Each step works on its own and can go to staging alone.
   A lead converts once. The live-project limit of the firm's plan applies as usual; if it is reached, the lead stays Won and can be converted later.
 - **Figures:** open leads, expected value, won and lost this month, share won per source.
 
-### Step 2. Payment schedule (milestones) on a project
+### Step 2. Payment schedule (milestones) on a project: DONE locally 2026-12-11
 - The agreed fee is split into milestones: name, percentage or fixed amount, linked stage (optional), expected date.
   Example: Advance 10%, Concept 20%, Working drawings 40%, Completion 30%.
 - Filled in from the template's payment stages, then editable per project. The total must equal the agreed fee before it is confirmed.
@@ -100,6 +101,12 @@ for large firms, recurring (monthly retainer) invoices, receipt photos (needs fi
 - Leads are not written to the activity log (it is read widely); each lead keeps its own history.
 - Anybody can be given a lead. Only an Admin or Team Lead can make the project from it.
 - The Clients page opens with the CRM module only; step 3 must open it for FINANCE as well.
+
+## Notes from step 2
+- Admin agrees and changes the fee; Accounts can divide it. A saved schedule always adds up to the fee, so with a schedule the fee changes only in the Payments tab.
+- A payment has a stage (ready when it is finished) or only a date (ready on that day). A completed project makes everything ready.
+- The app marks a stage WITHOUT tasks as completed as soon as any task is finished; isStageDone() ignores that until the stages before it are done.
+- Step 3 must add Billed / Part paid / Paid, lock billed payments, stop the ready-to-bill alert once billed (then its severity can become "warning"), refuse deleting a project with invoices, and label the module "Finance".
 
 ## Sample screens
 The existing CRM and Finance screens give the starting layout. Their sample data in the browser is not imported. The Salary tab is removed

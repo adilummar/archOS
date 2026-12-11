@@ -35,7 +35,7 @@ See docs/handoff/DECISIONS_LOG.md.
 - Layers: route handlers/server actions (`src/app/api`, `src/app/actions`) → services
   (`src/services`) → Prisma. Client data access: React Query hooks (`src/hooks`) + `src/lib/api-client.ts`.
 - Zustand (`src/lib/store`): auth/UI cache, toasts, and MOCK data for modules without a DB
-  model yet (finance, RFI, meetings, site reports, change requests, variation orders,
+  model yet (RFI, meetings, site reports, change requests, variation orders,
   files, chat, punch list, notifications). Do not treat mock-store behaviour as enforced business logic.
 
 ## MODULE STATUS (real vs mock)
@@ -51,7 +51,8 @@ See docs/handoff/DECISIONS_LOG.md.
 | Meetings, site visits, site reports | Database (since the 2026-11-25 staging release; flag-gated MEETINGS / SITE_REPORTS) |
 | Dashboard statistics (all roles) | Database: GET /api/v1/dashboard/summary (role-scoped, shared formulas in src/lib/dashboard-stats.ts + task-overview.ts) |
 | Clients and leads (module CRM) | Database since 2026-12-11 (local): Admin sees all leads, others only their own; client list Admin + Accounts |
-| Finance, RFI, change requests, VOs, files, chat, punch list | Zustand mock (placeholder; flag-gated, permanent 'Sample data' banner) |
+| Payment schedules and the Finance page (module FINANCE) | Database since 2026-12-11 (local): amounts Admin + Accounts only (src/lib/payments.ts); no invoices yet |
+| RFI, change requests, VOs, files, chat, punch list | Zustand mock (placeholder; flag-gated, permanent 'Sample data' banner) |
 | Alert Centre (was Notifications) | Database: computed on read from live data (src/lib/alerts.ts + alert.service.ts); rules (AlertRule) and per-person read/snooze (AlertState) stored; flag-gated ALERTS (bell count and page; "coming soon" page without it). No email/push yet. The old Time Tracker is retired |
 | Client portal, contractor portal | Zustand mock, simulated auth |
 
