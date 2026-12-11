@@ -19,7 +19,9 @@ model Firm {
   email                   String
   gstin                   String?
   website                 String?
-  planType                String   @default("starter") // starter, professional, enterprise
+  planType                String   @default("starter") // Plan.key
+  plan                    Plan     @relation(fields: [planType], references: [key])
+  projectLimitOverride    Int? // a live-project limit agreed with this firm; replaces the plan's limit
   priorityPeriodDays      Int      @default(7)
   minimumTaskLeadTimeDays Int      @default(3)
   status                  String   @default("ACTIVE") // ACTIVE, SUSPENDED
@@ -46,6 +48,23 @@ model Firm {
   holidays         FirmHoliday[]
   alertRules       AlertRule[]
   alertStates      AlertState[]
+
+  @@index([planType])
+}
+
+// What a firm buys (edited by the Super Admin). projectLimit = live projects (not completed, not cancelled); null = no limit.
+model Plan {
+  key          String   @id
+  name         String
+  description  String   @default("")
+  projectLimit Int?
+  monthlyPrice Decimal? @db.Decimal(12, 2) // INR, before GST
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  firms Firm[]
 }
 
 // ─── USERS (STAFF) ─────────────────────────────────────────────────────────
