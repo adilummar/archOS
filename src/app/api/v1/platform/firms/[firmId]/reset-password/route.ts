@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { platformPrisma } from "@/lib/platform-db";
+import { platformErrorResponse } from "@/lib/platform-api";
 import { requirePlatformAuth } from "@/services/platform.service";
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ firmId: string }> }) {
@@ -30,9 +31,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ fi
     });
 
     return NextResponse.json({ success: true });
-  } catch (err: any) {
-    if (err.message === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    console.error("User password reset error:", err);
-    return NextResponse.json({ error: "Server error" }, { status: 500 });
+  } catch (err) {
+    return platformErrorResponse(err, "password reset");
   }
 }

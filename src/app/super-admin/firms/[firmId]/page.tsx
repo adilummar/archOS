@@ -57,7 +57,7 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
     const d = await res.json();
     setIsSaving(false);
     if (res.ok && d.data) {
-      setFirm({ ...firm, ...editData });
+      setFirm({ ...firm, ...d.data, users: firm.users });
       setIsEditing(false);
     } else {
       alert(d.error || "Failed to update firm");
@@ -219,6 +219,9 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
                   });
                   if (res.ok) {
                     setFirm({ ...firm, planType: newPlan });
+                  } else {
+                    const d = await res.json().catch(() => null);
+                    alert(d?.error || "Failed to change the plan");
                   }
                 }}
                 className="p-1 border border-border rounded bg-canvas text-primary uppercase text-sm font-medium cursor-pointer"

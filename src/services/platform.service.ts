@@ -3,6 +3,7 @@ import { platformPrisma } from "@/lib/platform-db";
 import { invalidateFirmCaches } from "@/lib/tenant-cache";
 import { getPlatformSession } from "@/lib/session";
 import bcrypt from "bcryptjs";
+import { isReservedSlug, parseFirmPatch, slugifyFirmName, type NewFirmInput } from "@/lib/platform-firm-input";
 
 // Utility to verify platform authorization
 export async function requirePlatformAuth() {
@@ -21,33 +22,27 @@ export async function requirePlatformAuth() {
 
 export const PlatformService = {
   // FIRM PROVISIONING
-  async createFirmWithAdmin(firmData: any, adminEmail: string, adminName: string) {
-    let finalSlug = firmData.slug;
-    
+  async createFirmWithAdmin(input: NewFirmInput) {
+    let finalSlug = input.slug;
+
     if (!finalSlug) {
-      // Generate a unique URL slug
-      let baseSlug = firmData.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)+/g, "");
-      if (!baseSlug) baseSlug = "firm";
-      
+      // Generate a unique web address; names the app itself uses (client, api, super-admin...) get a number like a taken one.
+      const baseSlug = slugifyFirmName(input.name);
       finalSlug = baseSlug;
       let counter = 1;
-      while (true) {
-        const existing = await platformPrisma.firm.findUnique({ where: { slug: finalSlug } });
-        if (!existing) break;
+      while (isReservedSlug(finalSlug) || (await platformPrisma.firm.findUnique({ where: { slug: finalSlug }, select: { id: true } }))) {
         finalSlug = `${baseSlug}-${counter}`;
         counter++;
       }
-    } else {
-      const existing = await platformPrisma.firm.findUnique({ where: { slug: finalSlug } });
-      if (existing) {
-        throw new Error("DUPLICATE_FIRM_SLUG");
-      }
+    } else if (await platformPrisma.firm.findUnique({ where: { slug: finalSlug }, select: { id: true } })) {
+      throw new Error("DUPLICATE_FIRM_SLUG");
     }
+    const slug = finalSlug;
 
     // Atomic transaction for provisioning
     return platformPrisma.$transaction(async (tx) => {
       // 1. Check if admin email already exists globally across users
-      const existingUser = await tx.user.findUnique({ where: { email: adminEmail.toLowerCase().trim() } });
+      const existingUser = await tx.user.findUnique({ where: { email: input.adminEmail }, select: { id: true } });
       if (existingUser) {
         throw new Error("DUPLICATE_ADMIN_EMAIL");
       }
@@ -55,12 +50,12 @@ export const PlatformService = {
       // 2. Create Firm
       const firm = await tx.firm.create({
         data: {
-          name: firmData.name,
-          slug: finalSlug,
-          address: firmData.address || "TBD",
-          phone: firmData.phone || "TBD",
-          email: firmData.email || adminEmail,
-          planType: firmData.planType || "starter",
+          name: input.name,
+          slug,
+          address: input.address || "TBD",
+          phone: input.phone || "TBD",
+          email: input.email,
+          planType: input.planType,
           status: "ACTIVE",
           onboardingState: "NOT_STARTED",
           enabledFeatures: ["DASHBOARD", "PROJECTS", "TASKS", "STAFF", "ATTENDANCE"]
@@ -71,11 +66,11 @@ export const PlatformService = {
       const tempPassword = crypto.randomBytes(6).toString("hex"); // 12 char random password
       const passwordHash = await bcrypt.hash(tempPassword, 10);
       
-      const admin = await tx.user.create({
+      await tx.user.create({
         data: {
           firmId: firm.id,
-          name: adminName,
-          email: adminEmail.toLowerCase().trim(),
+          name: input.adminName,
+          email: input.adminEmail,
           role: "admin",
           status: "active",
           passwordHash
@@ -94,6 +89,7 @@ export const PlatformService = {
         name: true,
         slug: true,
         status: true,
+        planType: true,
         onboardingState: true,
         createdAt: true,
         users: {
@@ -105,8 +101,9 @@ export const PlatformService = {
     });
   },
 
-  async updateFirm(id: string, data: any) {
-    // Feature entitlements are now managed independently from planType
+  async updateFirm(id: string, body: unknown) {
+    // Only the fields parseFirmPatch knows can change here; status and modules have their own routes.
+    const data = parseFirmPatch(body);
     const updated = await platformPrisma.firm.update({
       where: { id },
       data
@@ -162,8 +159,11 @@ export const PlatformService = {
     return platformPrisma.firm.findUnique({
       where: { id },
       include: {
+        // Named fields only: never send the password hash (or cost rates) to the browser.
         users: {
-          where: { role: 'admin' }
+          where: { role: 'admin' },
+          select: { id: true, name: true, email: true, role: true, status: true },
+          orderBy: { joinedAt: 'asc' }
         }
       }
     });

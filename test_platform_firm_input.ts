@@ -1,0 +1,41 @@
+// Pure rules for the Super Admin firm form and the middleware paths (no database).
+import { parseFirmPatch, parseNewFirm, parseSlug, slugifyFirmName, isReservedSlug } from "./src/lib/platform-firm-input";
+import { isPlatformPath, isPublicPath } from "./src/lib/public-paths";
+
+let passed = 0, failed = 0;
+const check = (ok: boolean, label: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}`); };
+const rejects = (fn: () => unknown, label: string, status = 400) => {
+  try { fn(); check(false, `${label} (nothing thrown)`); } catch (e) { const x = e as { statusCode?: number; safe?: boolean }; check(x.statusCode === status && x.safe === true, label); }
+};
+
+console.log("[1] Editing a firm");
+const p = parseFirmPatch({ name: "  New Name ", email: " A@B.com ", phone: "", address: "Kochi", planType: "professional" });
+check(p.name === "New Name" && p.email === "a@b.com" && p.phone === "" && p.address === "Kochi" && p.planType === "professional", "the form fields are cleaned and accepted");
+for (const key of ["id", "slug", "status", "enabledFeatures", "onboardingState", "users", "createdAt"]) rejects(() => parseFirmPatch({ name: "x", [key]: "y" }), `"${key}" is refused`);
+rejects(() => parseFirmPatch({}), "an empty change is refused");
+rejects(() => parseFirmPatch([]), "a list is refused");
+rejects(() => parseFirmPatch(null), "null is refused");
+rejects(() => parseFirmPatch({ name: "  " }), "a blank name is refused");
+rejects(() => parseFirmPatch({ name: { set: "x" } }), "a database operation in a field is refused");
+rejects(() => parseFirmPatch({ planType: "gold" }), "an unknown plan is refused");
+rejects(() => parseFirmPatch({ email: "nope" }), "a bad email is refused");
+
+console.log("[2] Creating a firm");
+const n = parseNewFirm({ name: "Z Studio", adminName: "Asha", adminEmail: "Asha@Z.com", planType: "enterprise" });
+check(n.planType === "enterprise" && n.email === "asha@z.com" && n.slug === undefined, "the chosen plan is kept; the firm email falls back to the admin's");
+check(parseNewFirm({ name: "Z", adminName: "A", adminEmail: "a@z.com" }).planType === "starter", "no plan means Starter");
+rejects(() => parseNewFirm({ name: "Z", adminName: "A" }), "an admin email is required");
+
+console.log("[3] Web addresses");
+for (const s of ["client", "contractor", "api", "super-admin", "login"]) { check(isReservedSlug(slugifyFirmName(s.replace("-", " "))), `a firm called "${s}" is recognised as reserved`); rejects(() => parseSlug(s), `"${s}" cannot be typed in`, 409); }
+check(parseSlug("client-works") === "client-works" && slugifyFirmName("--Ünique & Co.--") === "nique-co" && slugifyFirmName("***") === "firm", "ordinary addresses still work");
+rejects(() => parseSlug("a/b"), "a slash is refused");
+
+console.log("[4] Which pages are public");
+for (const s of ["/client", "/client/login", "/client/x/files", "/contractor/dashboard", "/cda/login", "/api/auth/login", "/api/auth/super-admin/login", "/api/health", "/_next/data"]) check(isPublicPath(s), `${s} is public`);
+for (const s of ["/client-works/dashboard", "/clientele/projects", "/contractors-hub/staff", "/api/healthy", "/cda/dashboard", "/cda/login/x"]) check(!isPublicPath(s), `${s} needs a sign-in`);
+check(isPlatformPath("/super-admin") && isPlatformPath("/super-admin/firms") && isPlatformPath("/api/v1/platform/firms"), "Super Admin pages and APIs are recognised");
+check(!isPlatformPath("/super-admin-works/dashboard") && !isPlatformPath("/api/v1/platforms"), "similar names are not");
+
+console.log(`\n=== test_platform_firm_input: ${passed} passed, ${failed} failed ===`);
+process.exit(failed ? 1 : 0);

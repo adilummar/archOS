@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { platformErrorResponse } from "@/lib/platform-api";
 import { PlatformService, requirePlatformAuth } from "@/services/platform.service";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ firmId: string }> }) {
@@ -7,9 +8,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ firm
     const firm = await PlatformService.getFirm((await params).firmId);
     if (!firm) return NextResponse.json({ error: "Not found" }, { status: 404 });
     return NextResponse.json({ data: firm.enabledFeatures });
-  } catch (err: any) {
-    if (err.message === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    return NextResponse.json({ error: "Server error" }, { status: 500 });
+  } catch (err) {
+    return platformErrorResponse(err, "firm features");
   }
 }
 
@@ -33,8 +33,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ fi
     // Explicitly update only enabledFeatures
     const firm = await PlatformService.updateFirmFeatures((await params).firmId, uniqueFeatures as string[], admin.id);
     return NextResponse.json({ data: firm.enabledFeatures });
-  } catch (err: any) {
-    if (err.message === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-    return NextResponse.json({ error: "Server error" }, { status: 500 });
+  } catch (err) {
+    return platformErrorResponse(err, "firm features");
   }
 }
