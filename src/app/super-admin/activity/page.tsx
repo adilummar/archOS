@@ -32,8 +32,13 @@ const LABELS: Record<string, string> = {
   firm_activated: "Firm activated",
   firm_deleted: "Firm deleted",
   user_password_reset: "Password reset",
+  subscription_changed: "Subscription changed",
+  billing_details_changed: "Billing details changed",
+  invoice_created: "Invoice created",
+  invoice_paid: "Payment recorded",
+  invoice_cancelled: "Invoice cancelled",
 };
-const WARN = new Set(["sign_in_failed", "sign_in_blocked", "two_step_disabled", "recovery_code_used", "firm_suspended", "firm_deleted"]);
+const WARN = new Set(["sign_in_failed", "sign_in_blocked", "two_step_disabled", "recovery_code_used", "firm_suspended", "firm_deleted", "invoice_cancelled"]);
 
 export default function ActivityPage() {
   const [rows, setRows] = useState<AuditRow[]>([]);

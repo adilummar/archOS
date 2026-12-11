@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FirmPlanCard } from "@/components/super-admin/FirmPlanCard";
+import { SubscriptionCard } from "@/components/super-admin/SubscriptionCard";
 import { passwordProblem } from "@/lib/password-policy";
 
 export default function FirmDetailPage({ params }: { params: Promise<{ firmId: string }> }) {
@@ -36,6 +37,11 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
       })
       .catch(() => setMissing(true));
   }, [resolvedParams?.firmId]);
+
+  // A payment can move the firm to the plan it paid for.
+  const refreshFirm = () => {
+    fetch(`/api/v1/platform/firms/${firm.id}`).then((r) => r.json()).then((d) => { if (d?.data) setFirm(d.data); }).catch(() => {});
+  };
 
   const toggleStatus = async () => {
     if (!firm) return;
@@ -205,9 +211,9 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
         ) : (
           <>
             <div>
-              <label className="text-xs text-muted font-medium block mb-1">Status</label>
+              <label className="text-xs text-muted font-medium block mb-1">Sign-in</label>
               <span className={`px-2 py-1 text-xs rounded-full font-medium ${firm.status === 'ACTIVE' ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
-                {firm.status}
+                {firm.status === 'ACTIVE' ? 'Allowed' : 'Suspended by you'}
               </span>
             </div>
             <div>
@@ -238,7 +244,9 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
         )}
       </div>
 
-      <FirmPlanCard firm={firm} onSaved={(changes) => setFirm((f: any) => ({ ...f, ...changes }))} />
+      <SubscriptionCard firm={firm} onChanged={refreshFirm} />
+
+      <FirmPlanCard key={firm.planType} firm={firm} onSaved={(changes) => setFirm((f: any) => ({ ...f, ...changes }))} />
 
       <h2 className="text-lg font-bold mb-4">Firm Admins</h2>
       <div className="bg-surface border border-border p-6 rounded-lg shadow-sm flex flex-col gap-4">

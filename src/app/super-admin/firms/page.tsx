@@ -3,6 +3,17 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { isAtLimit } from "@/lib/project-usage";
+import { STATE_LABELS, statusText, type SubscriptionStatus } from "@/lib/subscription";
+import { stateBadge } from "@/components/super-admin/platform-ui";
+
+function SubscriptionCell({ status }: { status: SubscriptionStatus }) {
+  return (
+    <>
+      <span className={stateBadge(status.state)}>{STATE_LABELS[status.state]}</span>
+      {status.state !== "open" && <div className="text-xs text-muted mt-1">{statusText(status)}</div>}
+    </>
+  );
+}
 
 export default function FirmsPage() {
   const [firms, setFirms] = useState<any[]>([]);
@@ -35,7 +46,7 @@ export default function FirmsPage() {
             <tr>
               <th className="p-4 font-medium">Firm Name</th>
               <th className="p-4 font-medium">Slug</th>
-              <th className="p-4 font-medium">Status</th>
+              <th className="p-4 font-medium">Subscription</th>
               <th className="p-4 font-medium">Plan</th>
               <th className="p-4 font-medium">Live projects</th>
               <th className="p-4 font-medium">Initial Admin</th>
@@ -48,11 +59,7 @@ export default function FirmsPage() {
               <tr key={f.id} className="hover:bg-canvas transition-colors">
                 <td className="p-4 font-medium text-primary">{f.name}</td>
                 <td data-label="Slug" className="p-4 text-muted">{f.slug}</td>
-                <td data-label="Status" className="p-4">
-                  <span className={`px-2 py-1 text-xs rounded-full font-medium ${f.status === 'ACTIVE' ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
-                    {f.status}
-                  </span>
-                </td>
+                <td data-label="Subscription" className="p-4"><SubscriptionCell status={f.subscription} /></td>
                 <td data-label="Plan" className="p-4 text-muted"><span className="px-2 py-1 bg-surface border border-border rounded text-xs uppercase tracking-wider font-medium">{f.planName}</span></td>
                 <td data-label="Live projects" className={`p-4 ${isAtLimit({ live: f.liveProjects, limit: f.projectLimit }) ? "text-danger" : "text-muted"}`}>{f.liveProjects}{f.projectLimit !== null && ` of ${f.projectLimit}`}</td>
                 <td data-label="Initial Admin" className="p-4 text-muted">{f.users?.[0]?.email || "None"}</td>

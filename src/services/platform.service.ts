@@ -10,6 +10,8 @@ import { clientIp } from "@/lib/client-ip";
 import { recordPlatformAudit, type PlatformActor } from "./platform-audit.service";
 import { effectiveLimit, liveProjectsText, NON_LIVE_STATUSES } from "@/lib/project-usage";
 import { inputError, isReservedSlug, parseFirmPatch, slugifyFirmName, type NewFirmInput } from "@/lib/platform-firm-input";
+import { addDays, todayInIndia, TRIAL_DAYS } from "@/lib/subscription";
+import { firmStatusOf, SUBSCRIPTION_SELECT, toDate } from "./subscription.service";
 
 // Utility to verify platform authorization
 export async function requirePlatformAuth() {
@@ -85,6 +87,12 @@ export const PlatformService = {
         }
       });
 
+      // A trial runs from today. Any other plan starts with the first payment due: full access for the grace period, then read-only.
+      const today = todayInIndia();
+      await tx.subscription.create({
+        data: { firmId: firm.id, ...(input.planType === "trial" ? { kind: "trial", endsOn: toDate(addDays(today, TRIAL_DAYS)) } : { kind: "paid", endsOn: toDate(addDays(today, -1)) }) },
+      });
+
       // 3. Create initial Firm Admin with temporary password
       const tempPassword = crypto.randomBytes(6).toString("hex"); // 12 char random password
       const passwordHash = await bcrypt.hash(tempPassword, 10);
@@ -120,6 +128,7 @@ export const PlatformService = {
         plan: { select: { name: true, projectLimit: true } },
         onboardingState: true,
         createdAt: true,
+        subscription: { select: SUBSCRIPTION_SELECT },
         users: {
           where: { role: 'admin' },
           select: { name: true, email: true },
@@ -128,8 +137,9 @@ export const PlatformService = {
         _count: { select: { projects: { where: { status: { notIn: [...NON_LIVE_STATUSES] } } } } }
       }
     });
-    return firms.map(({ _count, plan, projectLimitOverride, ...f }) => ({
-      ...f, planName: plan.name, liveProjects: _count.projects, projectLimit: effectiveLimit(plan.projectLimit, projectLimitOverride),
+    const today = todayInIndia();
+    return firms.map(({ _count, plan, projectLimitOverride, subscription, ...f }) => ({
+      ...f, subscription: firmStatusOf({ status: f.status, subscription }, today), planName: plan.name, liveProjects: _count.projects, projectLimit: effectiveLimit(plan.projectLimit, projectLimitOverride),
     }));
   },
 

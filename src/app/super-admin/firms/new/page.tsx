@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { GRACE_DAYS, TRIAL_DAYS } from "@/lib/subscription";
 import { useRouter } from "next/navigation";
 import { liveProjectsText } from "@/lib/project-usage";
 
@@ -90,6 +91,7 @@ export default function NewFirmPage() {
                   <option key={p.key} value={p.key}>{p.name} ({p.projectLimit === null ? "no limit" : liveProjectsText(p.projectLimit)})</option>
                 ))}
               </select>
+              <p className="text-xs text-muted">The free trial lasts {TRIAL_DAYS} days. A firm on any other plan has {GRACE_DAYS} days to make its first payment.</p>
             </div>
             <div className="flex flex-col gap-1">
               <label className="text-xs text-muted font-medium">Firm Email *</label>
