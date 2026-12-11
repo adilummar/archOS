@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useRouter, useParams } from "next/navigation";
 import { useAuthStore } from "@/lib/store/auth.store";
+import { passwordProblem } from "@/lib/password-policy";
 
 export default function OnboardingWizard() {
   const router = useRouter();
@@ -34,15 +35,23 @@ export default function OnboardingWizard() {
     }
   }, [firm]);
 
+  // Coming back to the setup after the password step: do not ask for the temporary password again.
+  useEffect(() => {
+    fetch("/api/auth/me").then((r) => (r.ok ? r.json() : null)).then((d) => {
+      if (d?.user && !d.user.mustChangePassword) setStep((s) => (s === 0 ? 1 : s));
+    }).catch(() => null);
+  }, []);
+
   const handleStep0 = async (e: React.FormEvent) => {
     e.preventDefault();
     if (newPassword !== confirmPassword) return setError("Passwords do not match");
-    if (newPassword.length < 8) return setError("Password must be at least 8 characters");
+    const problem = passwordProblem(newPassword);
+    if (problem) return setError(problem);
     setLoading(true); setError("");
-    const res = await fetch("/api/v1/onboarding/password", {
-      method: "PATCH",
+    const res = await fetch("/api/auth/change-password", {
+      method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ oldPassword, newPassword })
+      body: JSON.stringify({ currentPassword: oldPassword, newPassword })
     });
     setLoading(false);
     if (!res.ok) {

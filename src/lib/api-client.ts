@@ -26,7 +26,11 @@ async function handleResponse<T>(res: Response): Promise<T> {
 
     if (res.status === 401) code = 'UNAUTHORIZED';
     if (res.status === 403) {
-      if (errorMsg.includes('Feature not enabled')) {
+      if (code === 'PASSWORD_CHANGE_REQUIRED') {
+        // An Admin reset this person's password while they were signed in.
+        const firmSlug = window.location.pathname.split('/')[1];
+        window.location.assign(`/${firmSlug}/change-password`);
+      } else if (errorMsg.includes('Feature not enabled')) {
         code = 'FEATURE_DISABLED';
       } else if (errorMsg.includes('suspended')) {
         code = 'FIRM_SUSPENDED';

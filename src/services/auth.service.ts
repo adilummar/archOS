@@ -18,11 +18,13 @@ export async function getAuthContext(userId: string): Promise<AuthContext> {
   const ctx = await authCache.getOrLoad(userId, async () => {
     const user = await platformPrisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, firmId: true, role: true, status: true, firm: { select: { status: true } } }
+      select: { id: true, firmId: true, role: true, status: true, mustChangePassword: true, firm: { select: { status: true } } }
     });
     if (!user) throw new Error("Unauthorized");
     if (user.status !== "active") throw new Error("USER_DEACTIVATED");
     if (user.firm.status === "SUSPENDED") throw new Error("FIRM_SUSPENDED");
+    // Temporary password: every API and server action stops here; only /api/auth/change-password works (it does not use this).
+    if (user.mustChangePassword) throw new Error("PASSWORD_CHANGE_REQUIRED");
     return { value: { userId: user.id, firmId: user.firmId, role: user.role }, firmId: user.firmId };
   });
   // Hand out a copy so a handler mutating its ctx can never corrupt the shared cache entry.

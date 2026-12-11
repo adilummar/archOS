@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { PasswordInput } from "@/components/ui/PasswordInput";
+import { TwoStepCard } from "@/components/super-admin/TwoStepCard";
 
 export default function SettingsPage() {
   const [currentPassword, setCurrentPassword] = useState("");
@@ -97,6 +97,8 @@ export default function SettingsPage() {
           </div>
         </form>
       </div>
+
+      <TwoStepCard />
     </div>
   );
 }

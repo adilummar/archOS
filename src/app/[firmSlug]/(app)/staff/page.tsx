@@ -746,7 +746,7 @@ export default function StaffPage() {
                     type={showAddPwd ? "text" : "password"}
                     required
                     className="staff-input"
-                    placeholder="Min. 6 characters"
+                    placeholder="Min. 8 characters (temporary)"
                     value={addForm.password}
                     onChange={(e) => setAddForm((f) => ({ ...f, password: e.target.value }))}
                     style={{ paddingRight: 38 }}

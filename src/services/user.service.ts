@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { prisma } from "@/lib/db";
 import { platformPrisma } from "@/lib/platform-db";
+import { assertPassword } from "@/lib/password-policy";
 import { invalidateUserCaches } from "@/lib/tenant-cache";
 import { applyProfilePatchTx } from "./staff-profile.service";
 import { assertNoStaleOrAmbiguousSessionsTx, closeSpecificWorkSessionTx } from "@/lib/work-session-coordinator";
@@ -112,7 +113,7 @@ export async function createUser(ctx: AuthContext, data: {
       throw new Error("A user with this email already exists");
     }
 
-    const tempPassword = data.password || crypto.randomBytes(6).toString("hex");
+    const tempPassword = data.password ? assertPassword(data.password) : crypto.randomBytes(6).toString("hex");
     const passwordHash = await bcrypt.hash(tempPassword, 10);
 
     const user = await tx.user.create({
@@ -127,6 +128,7 @@ export async function createUser(ctx: AuthContext, data: {
         avatarInitials: initials,
         avatarColor,
         passwordHash,
+        mustChangePassword: true, // known to whoever created the account
         status: "active"
       },
       select: SAFE_USER_SELECT
@@ -223,10 +225,11 @@ export async function updateUser(ctx: AuthContext, userId: string, data: any) {
     }
 
     // Password handling
-    if (typeof data.password === "string" && data.password.length >= 6) {
-      updateData.passwordHash = await bcrypt.hash(data.password, 10);
-    } else if (typeof data.passwordHash === "string" && data.passwordHash.length > 0) {
-      updateData.passwordHash = data.passwordHash;
+    const newPassword = data.password ? assertPassword(data.password) : null;
+    if (newPassword) {
+      updateData.passwordHash = await bcrypt.hash(newPassword, 10);
+      // Somebody else's new password is temporary: they must choose their own at the next request.
+      updateData.mustChangePassword = userId !== ctx.userId;
     }
 
     const user = await tx.user.update({
@@ -240,7 +243,7 @@ export async function updateUser(ctx: AuthContext, userId: string, data: any) {
     if (data.status && data.status !== target.status) {
       actionDetails = data.status === "discontinued" ? "deactivated" : "activated";
       actionDescription = `${actionDetails === "deactivated" ? "Deactivated" : "Activated"} user`;
-    } else if (data.passwordHash !== undefined) {
+    } else if (newPassword) {
       actionDetails = "password_changed";
       actionDescription = "Changed user password";
     }

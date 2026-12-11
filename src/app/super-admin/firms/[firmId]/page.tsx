@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { passwordProblem } from "@/lib/password-policy";
 
 export default function FirmDetailPage({ params }: { params: Promise<{ firmId: string }> }) {
   const [firm, setFirm] = useState<any>(null);
@@ -69,8 +70,9 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
   };
 
   const handleResetPassword = async (userId: string) => {
-    if (!newPassword || newPassword.length < 6) {
-      alert("Password must be at least 6 characters.");
+    const problem = passwordProblem(newPassword);
+    if (problem) {
+      alert(problem);
       return;
     }
     setIsResetting(true);
@@ -81,7 +83,7 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
     });
     setIsResetting(false);
     if (res.ok) {
-      alert("Password successfully updated for this user.");
+      alert("Password updated. They must choose their own the next time they use ARCH OS.");
       setResetUserId(null);
       setNewPassword("");
     } else {

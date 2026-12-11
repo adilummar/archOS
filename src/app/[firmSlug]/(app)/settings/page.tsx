@@ -64,6 +64,7 @@ import { useCreateTemplate, useDeleteTemplate, useTemplates, useUpdateTemplate }
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { DEFAULT_RESIDENTIAL_TEMPLATE_STAGES } from "@/lib/project-template";
 import { Avatar } from "@/components/shared/Avatar";
+import { passwordProblem } from "@/lib/password-policy";
 import { addStaffMember, changeStaffPassword, editStaffMember, suspendStaffMember, unsuspendStaffMember } from "@/app/actions/staff.actions";
 import { useAddStaff, useStaff } from "@/hooks/useStaff";
 import { EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_LABEL } from "@/lib/staff-profile-shared";
@@ -1587,6 +1588,8 @@ function StaffRolesSection() {
 
   const handleChangePasswordSubmit = async () => {
     if (!showPasswordModal || !newPassword) return;
+    const problem = passwordProblem(newPassword);
+    if (problem) return toast(problem, "error");
     setActionLoading(true);
     try {
       await changeStaffPassword(showPasswordModal.id, newPassword);

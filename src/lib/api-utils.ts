@@ -77,6 +77,9 @@ export function withAuth(
       if (msg === "Unauthorized" || msg.includes("Unauthorized") || msg.includes("Forbidden")) {
         return NextResponse.json({ error: msg }, { status: 403 });
       }
+      if (msg === "PASSWORD_CHANGE_REQUIRED") {
+        return NextResponse.json({ error: "Change your temporary password to continue", code: "PASSWORD_CHANGE_REQUIRED" }, { status: 403 });
+      }
       if (msg === "USER_DEACTIVATED") {
         return NextResponse.json({ error: "User is deactivated" }, { status: 403 });
       }

@@ -48,6 +48,7 @@ export default function LoginPage() {
           firmId: string;
           name: string;
           role: string;
+          mustChangePassword: boolean;
           firm: {
             id: string;
             name: string;
@@ -106,6 +107,7 @@ export default function LoginPage() {
         costRatePerHour: 0,
         joinedAt: new Date().toISOString(),
         status: "active",
+        mustChangePassword: dbUser.mustChangePassword,
       };
 
       clearTenantPersistedState();
@@ -115,9 +117,11 @@ export default function LoginPage() {
 
       toast(`Welcome back, ${dbUser.name}!`, "success");
       const destSlug = dbUser.firm.slug || firmSlug;
-      const destPage = (dbUser.firm as { onboardingState?: string }).onboardingState === "COMPLETED"
-        ? "dashboard"
-        : "onboarding";
+      const settingUp = (dbUser.firm as { onboardingState?: string }).onboardingState !== "COMPLETED";
+      // The first Admin changes the temporary password as step 1 of the setup; everybody else on its own page.
+      const destPage = dbUser.mustChangePassword && !(settingUp && dbUser.role === "admin")
+        ? "change-password"
+        : settingUp ? "onboarding" : "dashboard";
       window.location.assign(`/${destSlug}/${destPage}`);
     } catch {
       setError("Network error. Please check your connection.");

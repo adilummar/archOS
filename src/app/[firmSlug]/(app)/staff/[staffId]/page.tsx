@@ -229,8 +229,8 @@ export default function StaffDetailPage() {
       toast("Please enter a valid email address", "error");
       return;
     }
-    if (credPassword && credPassword.length < 6) {
-      toast("New password must be at least 6 characters", "error");
+    if (credPassword && credPassword.trim().length < 8) {
+      toast("New password must be at least 8 characters", "error");
       return;
     }
 

@@ -28,6 +28,13 @@ export async function POST(req: NextRequest) {
     attempt.succeeded();
 
     const session = await getPlatformSession();
+    if (admin.totpEnabledAt) {
+      session.destroy();
+      session.pending = { adminId: admin.id, sessionVersion: admin.sessionVersion, expiresAt: Date.now() + 5 * 60_000 };
+      await session.save();
+      return NextResponse.json({ twoStepRequired: true });
+    }
+    session.pending = undefined;
     session.platformAdminId = admin.id;
     session.sessionVersion = admin.sessionVersion;
     await session.save();

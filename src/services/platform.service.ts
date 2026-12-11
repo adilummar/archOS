@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { platformPrisma } from "@/lib/platform-db";
-import { invalidateFirmCaches } from "@/lib/tenant-cache";
+import { assertPassword } from "@/lib/password-policy";
+import { invalidateFirmCaches, invalidateUserCaches } from "@/lib/tenant-cache";
 import { getPlatformSession } from "@/lib/session";
 import bcrypt from "bcryptjs";
 import { headers } from "next/headers";
@@ -84,7 +85,8 @@ export const PlatformService = {
           email: input.adminEmail,
           role: "admin",
           status: "active",
-          passwordHash
+          passwordHash,
+          mustChangePassword: true
         }
       });
 
@@ -215,14 +217,15 @@ export const PlatformService = {
     return updated;
   },
 
-  /** Give a firm's user a new password chosen by the Super Admin. */
+  /** Give a firm's user a temporary password. They must choose their own before anything else works, also where they are signed in now. */
   async resetUserPassword(actor: PlatformActor, firmId: string, userId: string, newPassword: string) {
-    const passwordHash = await bcrypt.hash(newPassword, 10);
+    const passwordHash = await bcrypt.hash(assertPassword(newPassword), 10);
     await platformPrisma.$transaction(async (tx) => {
       const user = await tx.user.findFirst({ where: { id: userId, firmId }, select: { id: true, email: true, firm: { select: { id: true, name: true } } } });
       if (!user) throw Object.assign(new Error("User not found in this firm"), { statusCode: 404, safe: true });
-      await tx.user.update({ where: { id: user.id }, data: { passwordHash } });
+      await tx.user.update({ where: { id: user.id }, data: { passwordHash, mustChangePassword: true } });
       await recordPlatformAudit(tx, actor, "user_password_reset", { firm: user.firm, detail: user.email });
     });
+    invalidateUserCaches(userId);
   }
 };

@@ -23,6 +23,7 @@ export async function GET() {
         email: true,
         role: true,
         status: true,
+        mustChangePassword: true,
         designation: true,
         avatarInitials: true,
         avatarColor: true,

@@ -17,7 +17,8 @@ export const RESERVED_SLUGS = new Set([
 ]);
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Sign-in names such as "name@123" are in use, so a dot after the @ is not required.
+const EMAIL_RE = /^[^\s@]+@[^\s@]+$/;
 
 /** An error whose message is safe to show, with the HTTP status the route should answer with. */
 export function inputError(message: string, statusCode = 400) {

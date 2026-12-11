@@ -3,9 +3,8 @@ import { getSession } from "@/lib/session";
 import { getAuthContext } from "@/services/auth.service";
 import { revalidatePath } from "next/cache";
 import * as Service from "@/services/staff.service";
-import { prisma } from "@/lib/db";
-import { invalidateUserCaches } from "@/lib/tenant-cache";
-import bcrypt from "bcryptjs";
+import * as UserService from "@/services/user.service";
+import { assertPassword } from "@/lib/password-policy";
 
 async function getCtx() {
   const session = await getSession();
@@ -52,25 +51,14 @@ export async function editStaffMember(
   }
 ) {
   const ctx = await getCtx();
-  const caller = await prisma.user.findUnique({ where: { id: ctx.userId }, select: { role: true, firmId: true } });
-  if (!caller || caller.role !== "admin") throw new Error("Only admins can edit staff");
-
-  const target = await prisma.user.findUnique({ where: { id: userId }, select: { firmId: true } });
-  if (!target || target.firmId !== caller.firmId) throw new Error("Staff member not found");
-
-  const updated = await prisma.user.update({
-    where: { id: userId },
-    data: {
-      name: data.name,
-      email: data.email?.toLowerCase().trim(),
-      designation: data.designation,
-      role: data.role,
-      costRatePerHour: data.costRatePerHour,
-      phone: data.phone,
-    },
-    select: { id: true, name: true, email: true, role: true, status: true, designation: true },
+  const updated = await UserService.updateUser(ctx, userId, {
+    name: data.name,
+    email: data.email,
+    designation: data.designation,
+    role: data.role,
+    costRatePerHour: data.costRatePerHour,
+    phone: data.phone,
   });
-  invalidateUserCaches(userId); // role may have changed (perf audit C3)
 
   revalidatePath("/[firmSlug]/settings", "page");
   revalidatePath("/[firmSlug]/staff", "page");
@@ -80,16 +68,7 @@ export async function editStaffMember(
 /** @deprecated Migrated to TanStack Query */
 export async function suspendStaffMember(staffId: string) {
   const ctx = await getCtx();
-  const caller = await prisma.user.findUnique({ where: { id: ctx.userId }, select: { role: true } });
-  if (!caller || caller.role !== "admin") throw new Error("Only admins can suspend staff");
-
-  const updated = await prisma.user.update({
-    where: { id: staffId },
-    data: { status: "discontinued", discontinuedAt: new Date() },
-    select: { id: true, name: true, status: true },
-  });
-  invalidateUserCaches(staffId); // takes effect immediately (perf audit C3)
-
+  const updated = await UserService.updateUser(ctx, staffId, { status: "discontinued" });
   revalidatePath("/[firmSlug]/staff", "page");
   return updated;
 }
@@ -97,16 +76,7 @@ export async function suspendStaffMember(staffId: string) {
 /** @deprecated Migrated to TanStack Query */
 export async function unsuspendStaffMember(staffId: string) {
   const ctx = await getCtx();
-  const caller = await prisma.user.findUnique({ where: { id: ctx.userId }, select: { role: true } });
-  if (!caller || caller.role !== "admin") throw new Error("Only admins can reinstate staff");
-
-  const updated = await prisma.user.update({
-    where: { id: staffId },
-    data: { status: "active", discontinuedAt: null },
-    select: { id: true, name: true, status: true },
-  });
-  invalidateUserCaches(staffId);
-
+  const updated = await UserService.updateUser(ctx, staffId, { status: "active" });
   revalidatePath("/[firmSlug]/staff", "page");
   return updated;
 }
@@ -114,15 +84,6 @@ export async function unsuspendStaffMember(staffId: string) {
 /** @deprecated Migrated to TanStack Query */
 export async function changeStaffPassword(staffId: string, newPassword: string) {
   const ctx = await getCtx();
-  const caller = await prisma.user.findUnique({ where: { id: ctx.userId }, select: { role: true } });
-  if (!caller || caller.role !== "admin") throw new Error("Only admins can change staff passwords");
-  if (newPassword.length < 6) throw new Error("Password must be at least 6 characters");
-
-  const passwordHash = await bcrypt.hash(newPassword, 10);
-  await prisma.user.update({
-    where: { id: staffId },
-    data: { passwordHash },
-  });
-
+  await UserService.updateUser(ctx, staffId, { password: assertPassword(newPassword) });
   return { ok: true };
 }

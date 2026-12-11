@@ -37,6 +37,7 @@ export async function POST(req: NextRequest) {
         role: true,
         status: true,
         passwordHash: true,
+        mustChangePassword: true,
         firm: { select: { id: true, name: true, slug: true, status: true, onboardingState: true, enabledFeatures: true } },
       },
     });
@@ -70,6 +71,7 @@ export async function POST(req: NextRequest) {
         firmId: user.firmId,
         name: user.name,
         role: user.role,
+        mustChangePassword: user.mustChangePassword,
         firm: user.firm,
       },
     });

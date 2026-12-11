@@ -41,6 +41,10 @@ export function DBProvider({ firmSlug }: { firmSlug: string }) {
         return;
       }
       lastCheckedAtRef.current = Date.now();
+      if (user.mustChangePassword && !(user.role === "admin" && user.firm.onboardingState !== "COMPLETED")) {
+        window.location.assign(`/${user.firm.slug || firmSlug}/change-password`);
+        return;
+      }
 
       // Only write to the store when something actually changed, so unchanged
       // revalidations do not trigger a global re-render.

@@ -26,6 +26,7 @@ export const POST = withAuth(async (ctx, req: any) => {
           email: u.email.toLowerCase().trim(),
           role: u.role,
           passwordHash,
+          mustChangePassword: true,
           status: "active"
         }
       });

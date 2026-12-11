@@ -55,6 +55,7 @@ export interface User {
   role: Role; designation: string; avatarInitials: string; avatarColor: string
   costRatePerHour: number; joinedAt: string
   status: 'active' | 'discontinued'; discontinuedAt?: string
+  mustChangePassword?: boolean // set on a temporary password
 }
 
 export interface Client {
