@@ -2,34 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getIronSession } from "iron-session";
 import { sessionOptions, type SessionData, platformSessionOptions, type PlatformSessionData } from "@/lib/session";
-
-/**
- * Protected routes — any path that requires authentication.
- * Public routes — accessible without a session.
- */
-const PUBLIC_PATHS = ["/api/health", 
-  "/api/auth/login",
-  "/api/auth/logout",
-  "/api/auth/super-admin/login",
-  "/api/auth/super-admin/logout",
-  "/client",
-  "/contractor",
-  "/_next",
-  "/favicon.ico",
-];
-
-function isPublicPath(pathname: string): boolean {
-  // Login pages: /<firmSlug>/login
-  if (pathname.match(/^\/[^/]+\/login$/)) return true;
-  return PUBLIC_PATHS.some((p) => pathname.startsWith(p));
-}
+import { isPlatformPath, isPublicPath } from "@/lib/public-paths";
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   // Platform routes
-  if (pathname.startsWith("/super-admin") || pathname.startsWith("/api/v1/platform")) {
-    if (pathname === "/super-admin/login" || pathname === "/api/auth/super-admin/login") {
+  if (isPlatformPath(pathname)) {
+    if (pathname === "/super-admin/login") {
       return NextResponse.next();
     }
     const platformSession = await getIronSession<PlatformSessionData>(await cookies(), platformSessionOptions);
