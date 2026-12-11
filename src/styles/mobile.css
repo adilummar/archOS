@@ -261,6 +261,192 @@
     color: #8c877d;
   }
 
+  /* ── Admin dashboard: `.m-dash` is set only for the Admin role, so the other roles keep their own phone layout ── */
+  .m-dash {
+    padding: 12px 16px 32px !important;
+  }
+  .m-dash .m-dash-gap {
+    display: none;
+  }
+  /* greeting left, clock right, the three headline counts on one line below */
+  .m-dash .m-dash-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 16px;
+    align-items: start;
+    margin: 4px 0 16px;
+  }
+  .m-dash .m-dash-head > :first-child {
+    order: 2;
+    text-align: right;
+  }
+  .m-dash #clock {
+    font-size: 24px !important;
+  }
+  .m-dash #date {
+    font-size: 12px !important;
+    margin-top: 2px !important;
+    color: #cfcac4 !important;
+  }
+  .m-dash .m-dash-head > :last-child {
+    display: contents;
+  }
+  .m-dash .m-dash-head > :last-child > :first-child {
+    order: 1;
+    overflow-wrap: anywhere;
+  }
+  .m-dash .m-dash-head > :last-child > :last-child {
+    order: 3;
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 5px;
+    font-size: 13px !important;
+    color: #cfcac4 !important;
+  }
+  .m-dash .m-dash-head span > br {
+    display: none;
+  }
+
+  /* tiles are as tall as their content; the two single-number tiles share a row */
+  .m-dash .m-dash-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: auto !important;
+    gap: 10px;
+  }
+  .m-dash .m-dash-grid > * {
+    grid-column: 1 / -1;
+    order: 4;
+    min-width: 0;
+    min-height: 0 !important;
+    padding: 16px !important;
+  }
+  .m-dash .m-dash-grid > .m-dash-tasks {
+    order: 1;
+  }
+  .m-dash .m-dash-grid > .m-dash-stat {
+    grid-column: auto;
+    order: 2;
+    justify-content: flex-start;
+    gap: 4px;
+  }
+  .m-dash .m-dash-grid > .m-dash-quick {
+    order: 3;
+    gap: 14px;
+  }
+
+  .m-dash .m-dash-tasks .s {
+    white-space: nowrap;
+  }
+  .m-dash .m-dash-tasks .ch {
+    min-height: 36px;
+    padding: 0 12px !important;
+    font-size: 12px !important;
+    white-space: nowrap;
+  }
+  .m-dash .m-dash-counts {
+    display: grid;
+    align-items: stretch;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 0;
+  }
+  .m-dash .m-dash-counts > * {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.22);
+    text-align: left;
+  }
+  .m-dash .m-dash-counts > * > :first-child {
+    margin: 0;
+  }
+
+  /* Approval and Project: name, number, then the detail, all from the left */
+  .m-dash .m-dash-stat > :first-child {
+    display: contents;
+  }
+  .m-dash .m-dash-stat div {
+    order: 3;
+    margin-top: 0 !important;
+    text-align: left !important;
+  }
+  .m-dash .m-dash-stat > :first-child > :first-child,
+  .m-dash .m-dash-stat > :last-child {
+    order: 1;
+  }
+  .m-dash .m-dash-stat .n {
+    order: 2;
+    font-size: 30px;
+  }
+  .m-dash .m-dash-stat > :first-child > .s:first-child {
+    order: 3;
+  }
+  .m-dash .m-dash-stat .s > span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .m-dash .m-dash-stat br {
+    display: none;
+  }
+
+  /* Quick Actions: two equal buttons */
+  .m-dash .m-dash-quick > :last-child {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0 !important;
+  }
+  .m-dash .m-dash-quick > :last-child > button {
+    gap: 10px !important;
+    min-height: 56px;
+    padding: 8px 10px !important;
+  }
+  .m-dash .m-dash-quick > :last-child > button > svg,
+  .m-dash .m-dash-quick > :last-child > button > :nth-child(2) > :last-child {
+    display: none;
+  }
+  .m-dash [data-testid="quick-actions-plus"] {
+    width: 44px !important;
+    height: 44px !important;
+  }
+  .m-dash [data-testid="quick-actions-plus-menu"] {
+    top: 50px !important;
+  }
+  .m-dash [data-testid="quick-actions-plus-menu"] > button {
+    min-height: 48px;
+  }
+
+  .m-dash .m-dash-overview {
+    gap: 12px;
+  }
+
+  /* Team: full name and check-in on the first line, the open-task bar and count on the second */
+  .m-dash .m-dash-team {
+    gap: 12px !important;
+  }
+  .m-dash .m-dash-team .sr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px 12px;
+    padding: 10px 12px;
+  }
+  .m-dash .m-dash-team .sr > span {
+    width: auto !important;
+  }
+  .m-dash .m-dash-team .sr > :first-child {
+    font-size: 13px !important;
+  }
+  .m-dash .m-dash-team .sr > :last-child {
+    order: -1;
+  }
+  .m-dash .m-dash-team .sr > :first-child {
+    order: -2;
+  }
+
   /* ── Navigation drawer (opened by the menu button) ── */
   .m-nav {
     width: min(300px, 84vw);

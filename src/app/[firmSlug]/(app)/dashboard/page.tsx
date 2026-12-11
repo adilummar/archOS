@@ -108,7 +108,9 @@ export default function DashboardPage() {
       {/* Ambient Green Background Glow (Reference exact ellipse, rotated 18deg, top-right) */}
       <div aria-hidden="true" className="obsidian-glow" />
 
+      {/* m-dash: the Admin's own phone layout (src/styles/mobile.css); no effect from 768 px up */}
       <div
+        className={user.role === "admin" ? "m-dash" : undefined}
         style={{
           position: "relative",
           zIndex: 1,
@@ -121,7 +123,7 @@ export default function DashboardPage() {
       >
         {/* Time and Greeting Section (Indented 64px on desktop) */}
         <section
-          className="flex flex-col gap-5 mt-2 md:mt-2.5 ml-0 md:ml-16"
+          className="m-dash-head flex flex-col gap-5 mt-2 md:mt-2.5 ml-0 md:ml-16"
         >
           {/* Clock and Date */}
           <div>
@@ -215,11 +217,11 @@ export default function DashboardPage() {
         {(user.role === "staff" || user.role === "team_lead") && <StaleSessionBanner />}
 
         {/* Flexible Vertical Spacer */}
-        <div style={{ flex: 1, minHeight: 24 }} />
+        <div className="m-dash-gap" style={{ flex: 1, minHeight: 24 }} />
 
         {/* Dashboard Grid — Responsive across Desktop, Tablet, and Mobile with flexible row sizing */}
         <section
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-3.5"
+          className="m-dash-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-3.5"
           style={{
             gridAutoRows: "minmax(236px, auto)",
           }}
@@ -228,7 +230,7 @@ export default function DashboardPage() {
               ROW 1, COLS 1-2: OPEN TASKS CHART TILE (Refined & Unclipped)
              ========================================================================= */}
           <article
-            className="t cursor-pointer col-span-1 md:col-span-2 lg:col-span-2 flex flex-col justify-between"
+            className="m-dash-tasks t cursor-pointer col-span-1 md:col-span-2 lg:col-span-2 flex flex-col justify-between"
             onClick={() => router.push(`/${params.firmSlug}/tasks`)}
             style={{
               padding: "18px 20px",
@@ -367,7 +369,7 @@ export default function DashboardPage() {
               </div>
 
               {/* Side-by-side Summary Metrics: Overdue and Priority */}
-              <div className="flex items-end gap-5 sm:gap-7 justify-end shrink-0 sm:ml-4 pb-0.5">
+              <div className="m-dash-counts flex items-end gap-5 sm:gap-7 justify-end shrink-0 sm:ml-4 pb-0.5">
                 <div
                   onClick={(e) => {
                     e.stopPropagation();
@@ -432,7 +434,7 @@ export default function DashboardPage() {
             </article>
           ) : (
             <article
-              className="t cursor-pointer col-span-1 flex flex-col justify-between"
+              className="m-dash-stat t cursor-pointer col-span-1 flex flex-col justify-between"
               onClick={() => router.push(`/${params.firmSlug}/tasks?section=approvals`)}
               style={{ padding: "18px 20px", minHeight: 236 }}
             >
@@ -473,7 +475,7 @@ export default function DashboardPage() {
           )}
           {user.role !== "staff" && (
           <article
-            className="t col-span-1 flex flex-col"
+            className="m-dash-overview t col-span-1 flex flex-col"
             data-testid="overview-tile"
             style={{ padding: "18px 20px", minHeight: 236 }}
             title={week ? `Tracked work time ÷ expected office hours so far this week (${week.people} ${week.people === 1 ? "person" : "people"})` : undefined}
@@ -602,7 +604,7 @@ export default function DashboardPage() {
             </article>
           ) : (
           <article
-            className="t cursor-pointer col-span-1 flex flex-col justify-between"
+            className="m-dash-stat t cursor-pointer col-span-1 flex flex-col justify-between"
             onClick={() => router.push(`/${params.firmSlug}/projects`)}
             style={{ padding: "18px 20px", minHeight: 236 }}
           >
@@ -641,7 +643,7 @@ export default function DashboardPage() {
              ========================================================================= */}
           {showStaffTile && (
           <article
-            className={`t cursor-pointer col-span-1 md:col-span-2 ${user.role === "team_lead" ? "lg:col-span-4" : "lg:col-span-2"} flex flex-col justify-between`}
+            className={`m-dash-team t cursor-pointer col-span-1 md:col-span-2 ${user.role === "team_lead" ? "lg:col-span-4" : "lg:col-span-2"} flex flex-col justify-between`}
             onClick={() => router.push(`/${params.firmSlug}/staff`)}
             style={{ padding: "16px 18px", gap: 8, minHeight: 236 }}
           >
@@ -661,6 +663,7 @@ export default function DashboardPage() {
                 <div key={row.userId} className="sr">
                   <span style={{ fontSize: 12, width: 48, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {row.name.split(" ")[0]}
+                    {user.role === "admin" ? <span className="m-only"> {row.name.split(" ").slice(1).join(" ")}</span> : null}
                   </span>
                   <div className="bar">
                     <div style={{ width: `${row.open === 0 ? 0 : Math.max(6, Math.round((row.open / maxOpen) * 100))}%`, height: "100%", background: row.overdue > 0 ? "#FFA64D" : "#6FDC95" }} />

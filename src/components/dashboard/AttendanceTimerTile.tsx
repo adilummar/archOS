@@ -49,7 +49,7 @@ export function AttendanceTimerTile({
 
   return (
     <article
-      className="t-accent col-span-1 flex flex-col justify-between"
+      className="m-dash-quick t-accent col-span-1 flex flex-col justify-between"
       style={{
         padding: "18px 20px",
         minHeight: 236,
