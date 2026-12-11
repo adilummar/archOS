@@ -1,7 +1,8 @@
 # Firm business plan: leads, clients, milestone payments, invoices, accounts
 
 Asked for by the owner on 2026-12-11: "for a firm they need accounts related things also crm also like new lead conversion, also payments also
-milestone based payments, and much more". Status: PLAN ONLY, nothing built. Decisions marked **OPEN** need the owner.
+milestone based payments, and much more". Status: owner accepted every suggestion on 2026-12-11. Step 1 is built
+locally (b7d4f16, migration 20261221_clients_leads, not on staging). Steps 2 to 6 are not built.
 
 This is the firm's own business with its clients. It is separate from Super Admin billing (ARCH OS invoicing the firms, docs/SAAS_PLAN.md).
 
@@ -31,7 +32,7 @@ CRM and Finance stay hidden from firms (marked "not ready" in src/lib/modules.ts
 
 Each step works on its own and can go to staging alone.
 
-### Step 1. Clients and leads (CRM)
+### Step 1. Clients and leads (CRM): DONE locally 2026-12-11
 - **Clients page:** list, search, add and edit: name, company, phone, email, address, state, GSTIN. Shows the client's projects. Warns about a likely
   duplicate (same phone, email or GSTIN).
 - **Leads:** board and list. New, Contacted, Proposal sent, Negotiation, Won, Lost. Name, phone, project type, location, expected fee, source,
@@ -82,7 +83,7 @@ for large firms, recurring (monthly retainer) invoices, receipt photos (needs fi
 
 1. **Money is private.** Amounts are never sent to Staff or Team Leads, not even hidden in the data. Milestones live in their own table,
    because stage rows are sent to everybody on the project. Activity log lines that Staff can read carry no amounts.
-2. **Who does what** (OPEN, question 1): Admin everything; Accounts clients, schedule, invoices, payments, expenses; Team Lead sees only
+2. **Who does what** (question 1): Admin everything; Accounts clients, schedule, invoices, payments, expenses; Team Lead sees only
    "ready to bill / billed" without amounts; Staff only their own expenses.
 3. **A completed project is read-only for work, not for money.** The last payment usually comes after completion, so invoices and payments stay
    open. Cancelled projects can still be billed for work done.
@@ -94,17 +95,23 @@ for large firms, recurring (monthly retainer) invoices, receipt photos (needs fi
 7. Two modules the Super Admin can sell: **CRM** (steps 1 and 4) and **FINANCE** (steps 2, 3, 5, 6). The Clients page comes with either.
 8. Numbers, tax and wording need an accountant before the first real invoice: SAC code, GST on advances, TDS, credit notes, invoice layout.
 
+## Notes from step 1
+- A lead's expected fee is not copied to the project's agreed fee: the agreed fee is set on the project (step 2 asks for it).
+- Leads are not written to the activity log (it is read widely); each lead keeps its own history.
+- Anybody can be given a lead. Only an Admin or Team Lead can make the project from it.
+- The Clients page opens with the CRM module only; step 3 must open it for FINANCE as well.
+
 ## Sample screens
 The existing CRM and Finance screens give the starting layout. Their sample data in the browser is not imported. The Salary tab is removed
-unless the owner wants salaries now (question 3).
+in step 3 (salaries come later, question 3).
 
 ## Decisions
 
 | # | Question | Suggestion | Status |
 |---|---|---|---|
-| 1 | Who may see money? Today only the Admin | Admin + Accounts. Team Leads see status without amounts | **OPEN** |
-| 2 | Who works on leads? | Admin sees all; anybody else sees only leads given to them | **OPEN** |
-| 3 | Salaries now? | Later. Payslips, PF, ESI and tax are a product of their own | **OPEN** |
-| 4 | Order | Steps 1 to 6 as written. Clients first, because invoices need the client's name, state and GSTIN | **OPEN** |
+| 1 | Who may see money? Today only the Admin | Admin + Accounts. Team Leads see status without amounts | Decided 2026-12-11: as suggested |
+| 2 | Who works on leads? | Admin sees all; anybody else sees only leads given to them | Decided 2026-12-11: as suggested |
+| 3 | Salaries now? | Later. Payslips, PF, ESI and tax are a product of their own | Decided 2026-12-11: as suggested |
+| 4 | Order | Steps 1 to 6 as written. Clients first, because invoices need the client's name, state and GSTIN | Decided 2026-12-11: as suggested |
 | 5 | Invoice when a stage is finished | Alert "Ready to bill"; a person checks and makes the invoice | Suggested, used unless the owner objects |
 | 6 | Which plans include CRM and Finance | Decide when step 3 is done; until then switched on per firm | Later |

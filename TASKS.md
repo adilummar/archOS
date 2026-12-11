@@ -293,6 +293,8 @@ Blockers: cleanup policy needs separate approval
 | 173 | fix(super-admin): module switches can be saved for firms that carry a retired module name (found in Gate A) | e0cee00 | test_platform_firm_input | needs 157 | on staging 7a9f10e (2026-12-11) |
 | 174 | fix(db): migration 20261216 also closes the Super Admin accounts to the app's login roles (found in Gate B) | 7a9f10e | test_platform_security 59/59 | changes migration 20261216 (not yet on staging) | on staging 7a9f10e (2026-12-11) |
 | 175 | fix(staff): password hint on the staff page says at least 8 characters, taken from the shared rule | f97f4bb | tsc (src clean), lint unchanged | - | NOT deployed |
+| 176 | fix(projects): choosing another client for a project no longer renames the previous client | addfff8 | test_client_rename 3/3 (2 failed before the fix) | - | NOT deployed |
+| 177 | feat(crm): clients directory, leads, follow-up alert, won lead to client and project (docs/FIRM_BUSINESS_PLAN.md step 1) | b7d4f16 | test_crm 83/83, related suites green, build OK, local browser check (Admin, Team Lead, phone) | YES: 20261221_clients_leads | NOT deployed |
 
 Rows 149-174 went to staging as one release on 2026-12-11 (7a9f10e, migrations 20261216-20261220): docs/STAGING_ROLLOUT_2026-12-11_SAAS.md. Gate D done 2026-12-11 for Super Admin and a firm Admin; Staff and Team Lead sign-ins skipped by the owner. Not on production.
 
