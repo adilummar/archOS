@@ -117,3 +117,11 @@ platform role reads and writes the new tables, tenant role does not), ROLLBACK, 
   5 firm pages load, no sideways scrolling at 375 px, no failed requests on the pages opened one by one, error log unchanged. The sign-in is in Activity.
 - Two-step login is off; business details, plan prices and limits are empty.
 - Open: saving on staging (dummy-1), and an Admin, Team Lead and Staff signed in to a firm.
+
+## 9. Gate D, part 2: saving, on dummy-1 only (2026-12-11 11:35 UTC, owner said "Yes, test DUMMY 1")
+
+- In the browser: note added and deleted; own project limit 2 saved and removed; archived (both users refused with FIRM_SUSPENDED, deletable from 10 Jan 2027);
+  restored (still suspended); activated (both users allowed again).
+- Afterwards the Firm and Subscription rows of dummy-1 are identical to before, the other 4 firms are unchanged, 0 notes. Five lines stay in its history. Error log unchanged.
+- Not tested: data download, invoices (not on staging), deleting a firm (needs 30 days in the archive).
+- Open: an Admin, Team Lead and Staff signed in to a firm.
