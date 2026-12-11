@@ -113,7 +113,7 @@ export function StaffCalendar({ firmSlug, className }: { firmSlug: string; class
           <div style={{ fontSize: 15, color: "#F3F1EE" }}>Calendar</div>
           <div className="s" data-testid="staff-calendar-summary" style={{ marginTop: 2 }}>{summaryLine}</div>
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <div className="m-cal-nav" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <button type="button" style={navBtn} aria-label={view === "month" ? "Previous month" : "Previous week"} onClick={() => go(-1)}><ChevronLeft size={16} /></button>
           <span data-testid="staff-calendar-title" style={{ minWidth: 130, textAlign: "center", fontSize: 13, color: "#F3F1EE" }}>{rangeTitle(anchor, view)}</span>
           <button type="button" style={navBtn} aria-label={view === "month" ? "Next month" : "Next week"} onClick={() => go(1)}><ChevronRight size={16} /></button>
@@ -138,7 +138,7 @@ export function StaffCalendar({ firmSlug, className }: { firmSlug: string; class
                   const max = view === "week" ? 6 : 2;
                   return (
                     <div
-                      key={d} role="button" tabIndex={0} data-testid={`cal-day-${d}`} aria-label={`${longDay(d)}, ${list.length} item${list.length === 1 ? "" : "s"}`} aria-pressed={isSel}
+                      key={d} className="m-cal-day" role="button" tabIndex={0} data-testid={`cal-day-${d}`} aria-label={`${longDay(d)}, ${list.length} item${list.length === 1 ? "" : "s"}`} aria-pressed={isSel}
                       onClick={() => setSelected(d)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelected(d); } }}
                       style={{ minHeight: view === "week" ? 112 : 54, padding: "4px 6px", borderRadius: 6, cursor: "pointer", overflow: "hidden", opacity: outside ? 0.45 : 1,
                         background: isSel ? "rgba(111,220,149,0.08)" : "rgba(255,255,255,0.03)", border: "1px solid " + (isSel ? "#2F6B4F" : isToday ? "#4f9a72" : "rgba(255,255,255,0.06)") }}

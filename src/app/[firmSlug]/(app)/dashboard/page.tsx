@@ -108,9 +108,9 @@ export default function DashboardPage() {
       {/* Ambient Green Background Glow (Reference exact ellipse, rotated 18deg, top-right) */}
       <div aria-hidden="true" className="obsidian-glow" />
 
-      {/* m-dash: the Admin's own phone layout (src/styles/mobile.css); no effect from 768 px up */}
+      {/* m-dash: the Admin and Staff phone layouts (src/styles/mobile.css); no effect from 768 px up */}
       <div
-        className={user.role === "admin" ? "m-dash" : undefined}
+        className={user.role === "admin" ? "m-dash" : user.role === "staff" ? "m-dash m-dash-staff" : undefined}
         style={{
           position: "relative",
           zIndex: 1,
@@ -408,7 +408,7 @@ export default function DashboardPage() {
              ========================================================================= */}
           {summary && !summary.canApprove ? (
             <article
-              className="t cursor-pointer col-span-1 flex flex-col justify-between"
+              className="m-dash-stat t cursor-pointer col-span-1 flex flex-col justify-between"
               onClick={() => router.push(`/${params.firmSlug}/tasks`)}
               style={{ padding: "18px 20px", minHeight: 236 }}
             >
@@ -567,7 +567,7 @@ export default function DashboardPage() {
           {user.role === "staff" ? (
             /* Staff: THEIR meetings and site visits (no project health). If both features are off, just the number of projects they are on. */
             <article
-              className="t col-span-1 md:col-span-2 lg:col-span-2 flex flex-col justify-between"
+              className="m-dash-stat t col-span-1 md:col-span-2 lg:col-span-2 flex flex-col justify-between"
               data-testid="staff-events-tile"
               style={{ padding: "18px 20px", minHeight: 236 }}
             >
