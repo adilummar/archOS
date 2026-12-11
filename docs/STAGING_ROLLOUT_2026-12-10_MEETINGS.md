@@ -231,3 +231,17 @@ tracked file is modified. Local verification only, not proof staging works.
 - Signed-in as demo Admin (existing session, read-only): new dashboard layout at 375 px with nothing past the edge, usual desktop layout at
   1440 px, no console errors. Team Lead / Staff dashboards on staging and real phones not checked.
 - Rollback: extract release_prev_bfe86e7_20261211_033456.tgz, restore next_prev_bfe86e7_20261211_033456 as .next, restart archos-staging.
+
+## Follow-up code-only deploy: Staff dashboard phone layout (server time 2026-12-11 ~04:27 UTC; owner said "Yes, deploy to staging")
+
+- Row 148. No migration, no package or schema change. Local: predeploy-check passed, `npm run build` exit 0.
+- Package archos_staging_dab0e35.tgz = `git archive HEAD src`, 461 files, 827,157 B, sha256 47f850b12a17a5e7…995584 equal on both sides;
+  no .env / key files.
+- Backups 20261211_042649: release_prev_c5f7137_20261211_042649.tgz and next_prev_c5f7137_20261211_042649.
+- Dry run: 3 changed, nothing added or deleted (the 3 files of the release). src identical to the package; build exit 0, BUILD_ID
+  pplBEBXvdy3cH5QfRPRwS -> P5-xk2QFJbS5q8iUnh0-W; `pm2 restart archos-staging --update-env` only; RELEASE_COMMIT dab0e35.
+- Checks: health 200; logins 200; signed-out dashboard 307; unauthenticated API 401; x-test-user-id probe 401; error log 42,125 B before and
+  after; archos-prod health 200, restarts 0 (not touched); the new Staff rules are in the served CSS and JS.
+- Signed-in as demo Admin (existing session, read-only): Admin dashboard at 375 px unchanged, no console errors. The STAFF dashboard itself was
+  NOT seen on staging (no Staff sign-in available); it was checked on the local copy only. Real phones not checked.
+- Rollback: extract release_prev_c5f7137_20261211_042649.tgz, restore next_prev_c5f7137_20261211_042649 as .next, restart archos-staging.
