@@ -3,9 +3,6 @@
  * The platform client bypasses row-level security, so a request body must never reach `firm.update` unchecked.
  */
 
-export const PLAN_TYPES = ["starter", "professional", "enterprise"] as const;
-export type PlanType = (typeof PLAN_TYPES)[number];
-
 /**
  * First path segments that belong to the app itself. A firm's slug is the first segment of all its pages (/<slug>/dashboard),
  * so a firm with one of these would collide with our own pages.
@@ -40,9 +37,62 @@ export function parseSlug(value: unknown): string {
   return slug;
 }
 
-export function parsePlanType(value: unknown): PlanType {
-  if (typeof value !== "string" || !(PLAN_TYPES as readonly string[]).includes(value)) throw inputError("Unknown plan");
-  return value as PlanType;
+/** Shape only: whether the plan exists and is offered is checked where it is saved. */
+export function parsePlanType(value: unknown): string {
+  if (typeof value !== "string" || !value || value.length > 60) throw inputError("Unknown plan");
+  return value;
+}
+
+/** A live-project limit. null (or an empty box) = no limit of its own. */
+export function parseProjectLimit(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 100000) throw inputError("The project limit must be a whole number from 1 to 100000, or empty for no limit");
+  return n;
+}
+
+/** Monthly price in rupees, before GST. null (or an empty box) = not priced. */
+export function parseMonthlyPrice(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = typeof value === "string" && /^\d+(\.\d{1,2})?$/.test(value.trim()) ? Number(value) : value;
+  if (typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 10_000_000 || Math.abs(n * 100 - Math.round(n * 100)) > 1e-6) {
+    throw inputError("The price must be an amount in rupees, with at most two decimals");
+  }
+  return n;
+}
+
+export interface PlanFields {
+  name: string;
+  description: string;
+  projectLimit: number | null;
+  monthlyPrice: number | null;
+  isActive: boolean;
+}
+
+export function parsePlanPatch(body: unknown): Partial<PlanFields> {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw inputError("Invalid request");
+  const patch: Partial<PlanFields> = {};
+  for (const [key, value] of Object.entries(body)) {
+    switch (key) {
+      case "name": patch.name = parseText(value, "Plan name", 60, true); break;
+      case "description": patch.description = parseText(value, "Description", 200, false); break;
+      case "projectLimit": patch.projectLimit = parseProjectLimit(value); break;
+      case "monthlyPrice": patch.monthlyPrice = parseMonthlyPrice(value); break;
+      case "isActive":
+        if (typeof value !== "boolean") throw inputError("Invalid request");
+        patch.isActive = value;
+        break;
+      default: throw inputError(`"${key.slice(0, 40)}" cannot be changed here`);
+    }
+  }
+  if (Object.keys(patch).length === 0) throw inputError("Nothing to change");
+  return patch;
+}
+
+export function parseNewPlan(body: unknown): PlanFields {
+  const p = parsePlanPatch(body);
+  if (!p.name) throw inputError("Plan name is required");
+  return { name: p.name, description: p.description ?? "", projectLimit: p.projectLimit ?? null, monthlyPrice: p.monthlyPrice ?? null, isActive: p.isActive ?? true };
 }
 
 export function parseEmail(value: unknown, label = "Email"): string {
@@ -65,7 +115,8 @@ export interface FirmPatch {
   email?: string;
   phone?: string;
   address?: string;
-  planType?: PlanType;
+  planType?: string;
+  projectLimitOverride?: number | null;
 }
 
 /** The only fields PATCH /platform/firms/{id} may change. Status, modules and the web address have their own rules. */
@@ -79,6 +130,7 @@ export function parseFirmPatch(body: unknown): FirmPatch {
       case "phone": patch.phone = parseText(value, "Phone", 40, false); break;
       case "address": patch.address = parseText(value, "Address", 500, false); break;
       case "planType": patch.planType = parsePlanType(value); break;
+      case "projectLimitOverride": patch.projectLimitOverride = parseProjectLimit(value); break;
       default: throw inputError(`"${key.slice(0, 40)}" cannot be changed here`);
     }
   }
@@ -92,7 +144,7 @@ export interface NewFirmInput {
   email: string;
   phone?: string;
   address?: string;
-  planType: PlanType;
+  planType: string;
   adminName: string;
   adminEmail: string;
 }

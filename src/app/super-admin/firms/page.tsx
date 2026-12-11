@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { isAtLimit } from "@/lib/project-usage";
 
 export default function FirmsPage() {
   const [firms, setFirms] = useState<any[]>([]);
@@ -28,7 +29,7 @@ export default function FirmsPage() {
         </Link>
       </div>
 
-      <div className="bg-surface border border-border rounded-lg overflow-hidden">
+      <div className="bg-surface border border-border rounded-lg overflow-x-auto">
         <table className="m-cards w-full text-left">
           <thead className="bg-canvas border-b border-border text-muted">
             <tr>
@@ -36,6 +37,7 @@ export default function FirmsPage() {
               <th className="p-4 font-medium">Slug</th>
               <th className="p-4 font-medium">Status</th>
               <th className="p-4 font-medium">Plan</th>
+              <th className="p-4 font-medium">Live projects</th>
               <th className="p-4 font-medium">Initial Admin</th>
               <th className="p-4 font-medium">Onboarding</th>
               <th className="p-4 font-medium">Actions</th>
@@ -51,7 +53,8 @@ export default function FirmsPage() {
                     {f.status}
                   </span>
                 </td>
-                <td data-label="Plan" className="p-4 text-muted"><span className="px-2 py-1 bg-surface border border-border rounded text-xs uppercase tracking-wider font-medium">{f.planType || 'unknown'}</span></td>
+                <td data-label="Plan" className="p-4 text-muted"><span className="px-2 py-1 bg-surface border border-border rounded text-xs uppercase tracking-wider font-medium">{f.planName}</span></td>
+                <td data-label="Live projects" className={`p-4 ${isAtLimit({ live: f.liveProjects, limit: f.projectLimit }) ? "text-danger" : "text-muted"}`}>{f.liveProjects}{f.projectLimit !== null && ` of ${f.projectLimit}`}</td>
                 <td data-label="Initial Admin" className="p-4 text-muted">{f.users?.[0]?.email || "None"}</td>
                 <td data-label="Onboarding" className="p-4 text-muted">{f.onboardingState}</td>
                 <td data-label="Actions" className="p-4">

@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import type { Prisma } from "@prisma/client";
 import { platformPrisma } from "@/lib/platform-db";
 import { assertPassword } from "@/lib/password-policy";
 import { invalidateFirmCaches, invalidateUserCaches } from "@/lib/tenant-cache";
@@ -7,7 +8,8 @@ import bcrypt from "bcryptjs";
 import { headers } from "next/headers";
 import { clientIp } from "@/lib/client-ip";
 import { recordPlatformAudit, type PlatformActor } from "./platform-audit.service";
-import { isReservedSlug, parseFirmPatch, slugifyFirmName, type NewFirmInput } from "@/lib/platform-firm-input";
+import { effectiveLimit, liveProjectsText, NON_LIVE_STATUSES } from "@/lib/project-usage";
+import { inputError, isReservedSlug, parseFirmPatch, slugifyFirmName, type NewFirmInput } from "@/lib/platform-firm-input";
 
 // Utility to verify platform authorization
 export async function requirePlatformAuth() {
@@ -31,6 +33,13 @@ export async function requirePlatformActor(): Promise<PlatformActor & { id: stri
 }
 
 const notFound = () => Object.assign(new Error("Firm not found"), { statusCode: 404, safe: true });
+
+/** A firm may be put only on a plan that is still offered (it keeps one that was retired later). */
+async function assertPlanOffered(tx: Pick<Prisma.TransactionClient, "plan">, key: string) {
+  const plan = await tx.plan.findUnique({ where: { key }, select: { name: true, isActive: true } });
+  if (!plan) throw inputError("Unknown plan");
+  if (!plan.isActive) throw inputError(`The ${plan.name} plan is no longer offered`);
+}
 
 export const PlatformService = {
   // FIRM PROVISIONING
@@ -58,6 +67,8 @@ export const PlatformService = {
       if (existingUser) {
         throw new Error("DUPLICATE_ADMIN_EMAIL");
       }
+
+      await assertPlanOffered(tx, input.planType);
 
       // 2. Create Firm
       const firm = await tx.firm.create({
@@ -97,7 +108,7 @@ export const PlatformService = {
   },
 
   async listFirms() {
-    return platformPrisma.firm.findMany({
+    const firms = await platformPrisma.firm.findMany({
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
@@ -105,15 +116,21 @@ export const PlatformService = {
         slug: true,
         status: true,
         planType: true,
+        projectLimitOverride: true,
+        plan: { select: { name: true, projectLimit: true } },
         onboardingState: true,
         createdAt: true,
         users: {
           where: { role: 'admin' },
           select: { name: true, email: true },
           take: 1
-        }
+        },
+        _count: { select: { projects: { where: { status: { notIn: [...NON_LIVE_STATUSES] } } } } }
       }
     });
+    return firms.map(({ _count, plan, projectLimitOverride, ...f }) => ({
+      ...f, planName: plan.name, liveProjects: _count.projects, projectLimit: effectiveLimit(plan.projectLimit, projectLimitOverride),
+    }));
   },
 
   async updateFirm(actor: PlatformActor, id: string, body: unknown) {
@@ -122,14 +139,19 @@ export const PlatformService = {
     const updated = await platformPrisma.$transaction(async (tx) => {
       const before = await tx.firm.findUnique({ where: { id } });
       if (!before) throw notFound();
+      if (data.planType && data.planType !== before.planType) await assertPlanOffered(tx, data.planType);
       const after = await tx.firm.update({ where: { id }, data });
-      const { planType, ...details } = data;
+      const { planType, projectLimitOverride, ...details } = data;
       const changed = (Object.keys(details) as (keyof typeof details)[]).filter((k) => before[k] !== after[k]);
       if (changed.length > 0) {
         await recordPlatformAudit(tx, actor, "firm_updated", { firm: after, detail: changed.map((k) => `${k}: "${before[k]}" to "${after[k]}"`).join("; ") });
       }
       if (planType && before.planType !== planType) {
         await recordPlatformAudit(tx, actor, "plan_changed", { firm: after, detail: `${before.planType} to ${planType}` });
+      }
+      if (projectLimitOverride !== undefined && before.projectLimitOverride !== projectLimitOverride) {
+        const say = (n: number | null) => (n === null ? "plan limit" : liveProjectsText(n));
+        await recordPlatformAudit(tx, actor, "project_limit_changed", { firm: after, detail: `${say(before.projectLimitOverride)} to ${say(projectLimitOverride)}` });
       }
       return after;
     });
@@ -192,9 +214,11 @@ export const PlatformService = {
   },
 
   async getFirm(id: string) {
-    return platformPrisma.firm.findUnique({
+    const firm = await platformPrisma.firm.findUnique({
       where: { id },
       include: {
+        plan: { select: { name: true, projectLimit: true } },
+        _count: { select: { projects: { where: { status: { notIn: [...NON_LIVE_STATUSES] } } } } },
         // Named fields only: never send the password hash (or cost rates) to the browser.
         users: {
           where: { role: 'admin' },
@@ -203,6 +227,9 @@ export const PlatformService = {
         }
       }
     });
+    if (!firm) return null;
+    const { _count, ...rest } = firm;
+    return { ...rest, liveProjects: _count.projects };
   },
 
   async setFirmStatus(actor: PlatformActor, id: string, status: "ACTIVE" | "SUSPENDED") {

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { FirmPlanCard } from "@/components/super-admin/FirmPlanCard";
 import { passwordProblem } from "@/lib/password-policy";
 
 export default function FirmDetailPage({ params }: { params: Promise<{ firmId: string }> }) {
@@ -214,31 +215,6 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
               <div className="text-primary font-medium">{firm.slug}</div>
             </div>
             <div>
-              <label className="text-xs text-muted font-medium block mb-1">Subscription Plan</label>
-              <select 
-                value={firm.planType || "starter"} 
-                onChange={async (e) => {
-                  const newPlan = e.target.value;
-                  const res = await fetch(`/api/v1/platform/firms/${firm.id}`, {
-                    method: "PATCH",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ planType: newPlan })
-                  });
-                  if (res.ok) {
-                    setFirm({ ...firm, planType: newPlan });
-                  } else {
-                    const d = await res.json().catch(() => null);
-                    alert(d?.error || "Failed to change the plan");
-                  }
-                }}
-                className="p-1 border border-border rounded bg-canvas text-primary uppercase text-sm font-medium cursor-pointer"
-              >
-                <option value="starter">STARTER</option>
-                <option value="professional">PROFESSIONAL</option>
-                <option value="enterprise">ENTERPRISE</option>
-              </select>
-            </div>
-            <div>
               <label className="text-xs text-muted font-medium block mb-1">Onboarding State</label>
               <div className="text-primary font-medium">{firm.onboardingState}</div>
             </div>
@@ -261,6 +237,8 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
           </>
         )}
       </div>
+
+      <FirmPlanCard firm={firm} onSaved={(changes) => setFirm((f: any) => ({ ...f, ...changes }))} />
 
       <h2 className="text-lg font-bold mb-4">Firm Admins</h2>
       <div className="bg-surface border border-border p-6 rounded-lg shadow-sm flex flex-col gap-4">

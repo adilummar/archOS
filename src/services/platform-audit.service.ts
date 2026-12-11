@@ -10,7 +10,7 @@ export interface PlatformActor {
 
 export type PlatformAuditAction =
   | "signed_in" | "sign_in_failed" | "sign_in_blocked" | "password_changed" | "two_step_enabled" | "two_step_disabled" | "recovery_code_used"
-  | "firm_created" | "firm_updated" | "plan_changed" | "features_changed" | "firm_suspended" | "firm_activated" | "firm_deleted" | "user_password_reset";
+  | "firm_created" | "firm_updated" | "plan_changed" | "plan_created" | "plan_updated" | "project_limit_changed" | "features_changed" | "firm_suspended" | "firm_activated" | "firm_deleted" | "user_password_reset";
 
 /**
  * Write one audit row. Pass the transaction of the change itself, so a change is never saved without its record.

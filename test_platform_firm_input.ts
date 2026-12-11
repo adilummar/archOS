@@ -1,5 +1,5 @@
 // Pure rules for the Super Admin firm form and the middleware paths (no database).
-import { parseFirmPatch, parseNewFirm, parseSlug, slugifyFirmName, isReservedSlug } from "./src/lib/platform-firm-input";
+import { parseFirmPatch, parseNewFirm, parseNewPlan, parsePlanPatch, parseSlug, slugifyFirmName, isReservedSlug } from "./src/lib/platform-firm-input";
 import { isPlatformPath, isPublicPath } from "./src/lib/public-paths";
 
 let passed = 0, failed = 0;
@@ -17,7 +17,14 @@ rejects(() => parseFirmPatch([]), "a list is refused");
 rejects(() => parseFirmPatch(null), "null is refused");
 rejects(() => parseFirmPatch({ name: "  " }), "a blank name is refused");
 rejects(() => parseFirmPatch({ name: { set: "x" } }), "a database operation in a field is refused");
-rejects(() => parseFirmPatch({ planType: "gold" }), "an unknown plan is refused");
+rejects(() => parseFirmPatch({ planType: 5 }), "a plan that is not text is refused (whether it exists is checked on save)");
+check(parseFirmPatch({ projectLimitOverride: "" }).projectLimitOverride === null && parseFirmPatch({ projectLimitOverride: "12" }).projectLimitOverride === 12, "a firm's own limit: empty = none");
+for (const bad of [0, -1, 1.5, "abc", "1e3", true, 100001]) rejects(() => parsePlanPatch({ projectLimit: bad }), `project limit ${JSON.stringify(bad)} is refused`);
+for (const bad of [-1, "9.999", "abc", Infinity]) rejects(() => parsePlanPatch({ monthlyPrice: bad }), `price ${String(bad)} is refused`);
+const np = parseNewPlan({ name: " Studio ", projectLimit: "5", monthlyPrice: "1999.50", description: "", isActive: true });
+check(np.name === "Studio" && np.projectLimit === 5 && np.monthlyPrice === 1999.5, "a plan form is cleaned and accepted");
+rejects(() => parseNewPlan({ projectLimit: 5 }), "a plan needs a name");
+rejects(() => parsePlanPatch({ key: "x" }), "a plan's key cannot be changed");
 rejects(() => parseFirmPatch({ email: "nope" }), "a bad email is refused");
 
 console.log("[2] Creating a firm");

@@ -1,12 +1,19 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { liveProjectsText } from "@/lib/project-usage";
 
 export default function NewFirmPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [successData, setSuccessData] = useState<{slug: string, password: string} | null>(null);
+
+  const [plans, setPlans] = useState<{ key: string; name: string; projectLimit: number | null; isActive: boolean }[]>([]);
+
+  useEffect(() => {
+    fetch("/api/v1/platform/plans").then((r) => (r.ok ? r.json() : Promise.reject())).then((d) => setPlans(d.data)).catch(() => setError("The plans could not be loaded."));
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -79,9 +86,9 @@ export default function NewFirmPage() {
             <div className="flex flex-col gap-1 col-span-2">
               <label className="text-xs text-muted font-medium">Subscription Plan *</label>
               <select name="planType" required className="p-2 border border-border rounded bg-canvas text-primary">
-                <option value="starter">Starter (PM, Tasks, Team, Attendance)</option>
-                <option value="professional">Professional (All MVP features)</option>
-                <option value="enterprise">Enterprise (All MVP features)</option>
+                {plans.filter((p) => p.isActive).map((p) => (
+                  <option key={p.key} value={p.key}>{p.name} ({p.projectLimit === null ? "no limit" : liveProjectsText(p.projectLimit)})</option>
+                ))}
               </select>
             </div>
             <div className="flex flex-col gap-1">
