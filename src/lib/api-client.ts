@@ -36,7 +36,7 @@ async function handleResponse<T>(res: Response): Promise<T> {
         code = 'FIRM_SUSPENDED';
       } else if (errorMsg.includes('deactivated')) {
         code = 'USER_DEACTIVATED';
-      } else {
+      } else if (code !== 'FIRM_READ_ONLY') {
         code = 'FORBIDDEN';
       }
     }

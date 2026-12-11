@@ -3,6 +3,7 @@ import { getIronSession } from "iron-session";
 import { cookies } from "next/headers";
 import { platformPrisma } from "@/lib/platform-db";
 import { sessionOptions, type SessionData } from "@/lib/session";
+import { billingContact, firmStatusOf, SUBSCRIPTION_SELECT } from "@/services/subscription.service";
 
 export async function GET() {
   try {
@@ -35,6 +36,8 @@ export async function GET() {
             id: true,
             name: true,
             slug: true,
+            status: true,
+            subscription: { select: SUBSCRIPTION_SELECT },
             email: true,
             phone: true,
             address: true,
@@ -59,7 +62,13 @@ export async function GET() {
       return NextResponse.json({ user: null }, { status: 401 });
     }
 
-    return NextResponse.json({ user });
+    // What the banner needs; only an Admin is told when it ends and whom to contact.
+    const { subscription: row, ...firm } = user.firm;
+    const status = firmStatusOf({ status: firm.status, subscription: row });
+    const isAdmin = user.role === "admin";
+    const subscription = isAdmin || status.state === "read_only" || status.state === "suspended" ? status : null;
+    const contact = isAdmin && subscription ? await billingContact() : null;
+    return NextResponse.json({ user: { ...user, firm: { ...firm, subscription, billingContact: contact } } });
   } catch (err) {
     console.error("[auth/me] error:", err);
     return NextResponse.json({ user: null }, { status: 500 });

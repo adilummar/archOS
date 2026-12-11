@@ -1,3 +1,5 @@
+import type { SubscriptionStatus } from '../subscription'
+
 export type Role = 'admin' | 'team_lead' | 'staff' | 'accounts'
 export type PortalRole = 'client' | 'contractor'
 export type ProjectStatus = 'active' | 'on_hold' | 'completed' | 'cancelled'
@@ -36,6 +38,8 @@ export interface Firm {
   workweekDays?: number[];
   saturdayPolicy?: string;
   settings: FirmSettings; createdAt: string
+  subscription?: SubscriptionStatus | null // null for staff while nothing is wrong
+  billingContact?: { name: string; email: string; phone: string } | null
 }
 
 export interface FirmSettings {

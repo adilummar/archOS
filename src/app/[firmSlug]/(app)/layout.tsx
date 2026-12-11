@@ -16,6 +16,8 @@ import { useAuthStore } from "@/lib/store/auth.store";
 import { DBProvider } from "@/components/providers/DBProvider";
 import { SampleDataBanner } from "@/components/shared/SampleDataBanner";
 import { isSampleDataPage } from "@/lib/sample-data-pages";
+import { clearTenantPersistedState } from "@/lib/reset-tenant-state";
+import { SubscriptionBanner, SuspendedScreen } from "@/components/shared/SubscriptionBanner";
 
 // Staff-only slide-over: its code is only downloaded the first time it is opened, and it is mounted only while open.
 const MyWorkPanel = dynamic(() => import("@/components/my-work/MyWorkPanel").then((m) => m.MyWorkPanel), { ssr: false });
@@ -133,6 +135,21 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
     );
   }
 
+  if (firm.subscription?.state === "suspended") {
+    const signOut = async () => {
+      await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+      useAuthStore.getState().logout();
+      clearTenantPersistedState();
+      window.location.href = `/${params.firmSlug}/login`;
+    };
+    return (
+      <>
+        <DBProvider firmSlug={params.firmSlug} />
+        <SuspendedScreen firm={firm} onSignOut={signOut} />
+      </>
+    );
+  }
+
   const pageTitle = getPageTitle(pathname);
 
   return (
@@ -158,6 +175,7 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
               background: "var(--color-bg-canvas)",
             }}
           >
+            <SubscriptionBanner firm={firm} isAdmin={user.role === "admin"} />
             {isSampleDataPage(pathname) && <SampleDataBanner />}
             {children}
           </main>

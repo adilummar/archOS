@@ -5,6 +5,7 @@
  */
 
 import { isAtLimit, usageText } from "@/lib/project-usage";
+import { dayText } from "@/lib/subscription";
 import { useEffect, useState, Suspense } from "react";
 import { useRouter, usePathname, useSearchParams, useParams } from "next/navigation";
 import Link from "next/link";
@@ -620,6 +621,11 @@ function FirmProfileSection() {
             </div>
           </div>
           <div className="m-wrap" style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            {authFirm?.subscription?.endsOn && (
+              <span data-testid="subscription-ends" style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
+                {authFirm.subscription.kind === "trial" ? "Trial ends" : "Paid until"} {dayText(authFirm.subscription.endsOn)}
+              </span>
+            )}
             {usage && (
               <span data-testid="plan-usage" title="Live projects are Active or On hold. Completed and cancelled projects are free." style={{ fontSize: "var(--text-xs)", color: isAtLimit(usage) ? "var(--color-warning)" : "var(--color-text-muted)" }}>
                 {usageText(usage)}
