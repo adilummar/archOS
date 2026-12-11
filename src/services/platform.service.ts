@@ -17,7 +17,7 @@ export async function requirePlatformAuth() {
   const admin = await platformPrisma.platformAdmin.findUnique({
     where: { id: session.platformAdminId },
   });
-  if (!admin || !admin.active) {
+  if (!admin || !admin.active || session.sessionVersion !== admin.sessionVersion) {
     throw new Error("UNAUTHORIZED");
   }
   return admin;

@@ -20,7 +20,8 @@ export default function SuperAdminLogin() {
     if (res.ok) {
       router.push("/super-admin");
     } else {
-      setError("Invalid credentials or inactive account");
+      const data = await res.json().catch(() => null);
+      setError(res.status === 429 && data?.error ? data.error : res.status >= 500 ? "Something went wrong. Please try again." : "Invalid credentials or inactive account");
     }
   };
 

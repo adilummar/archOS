@@ -33,16 +33,22 @@ export async function getSession() {
 
 export interface PlatformSessionData {
   platformAdminId: string;
+  /** Must equal PlatformAdmin.sessionVersion; a password change raises that and so ends every other session. */
+  sessionVersion: number;
 }
+
+/** A Super Admin signs in again every working day. */
+const PLATFORM_SESSION_SECONDS = 60 * 60 * 12;
 
 export const platformSessionOptions: SessionOptions = {
   cookieName: "archos_platform_session",
   password: process.env.SESSION_SECRET as string,
+  ttl: PLATFORM_SESSION_SECONDS, // enforced by the server, not only by the browser dropping the cookie
   cookieOptions: {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production" && process.env.REQUIRE_HTTPS !== "false",
     sameSite: "lax",
-    maxAge: 60 * 60 * 24 * 30, // 30 days
+    maxAge: PLATFORM_SESSION_SECONDS,
     path: "/",
   },
 };
