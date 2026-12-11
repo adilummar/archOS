@@ -4,13 +4,14 @@ import Link from "next/link";
 import { rupees, type Buyer } from "@/lib/billing";
 import type { CompanyDetails } from "@/lib/company-details";
 import { dayText, STATE_LABELS, statusText, type SubscriptionStatus } from "@/lib/subscription";
+import { mailtoLink, type Reminder } from "@/lib/reminders";
 import type { Invoice } from "@/services/billing.service";
 import { InvoiceForm, type SellerBrief } from "./InvoiceForm";
 import { blankPayment, PaymentFields, type PaymentForm } from "./PaymentFields";
 import { ErrorBox, Field, inputClass, invoiceStatus, plainButton, platformRequest, primaryButton, stateBadge, type InvoiceStatusKey } from "./platform-ui";
 
-interface Billing { today: string; status: SubscriptionStatus; nextStart: string; invoices: Invoice[]; buyer: Buyer; company: CompanyDetails | null; seller: SellerBrief }
-interface FirmInfo { id: string; planType: string; status: string }
+interface Billing { today: string; status: SubscriptionStatus; nextStart: string; invoices: Invoice[]; buyer: Buyer; company: CompanyDetails | null; reminder: Reminder | null; seller: SellerBrief }
+interface FirmInfo { id: string; planType: string; status: string; archivedAt: string | null }
 type Open = { what: "invoice" } | { what: "dates" } | { what: "pay" | "cancel"; invoice: Invoice } | null;
 
 const link = "text-accent hover:underline font-medium";
@@ -38,7 +39,7 @@ export function SubscriptionCard({ firm, onChanged }: { firm: FirmInfo; onChange
       </section>
     );
   }
-  const { status, invoices, today, seller, buyer, company } = data;
+  const { status, invoices, today, seller, buyer, company, reminder } = data;
 
   return (
     <section className="bg-surface border border-border p-6 rounded-lg mb-6">
@@ -51,13 +52,15 @@ export function SubscriptionCard({ firm, onChanged }: { firm: FirmInfo; onChange
       </div>
       <p className="mb-2" data-testid="subscription-status"><span className={`${stateBadge(status.state)} mr-2`}>{STATE_LABELS[status.state]}</span>{statusText(status)}</p>
       {!seller.ready && <p className="text-muted">Enter your business details on the <Link href="/super-admin/billing" className={link}>Billing page</Link> before the first invoice.</p>}
-      {status.byHand && <p className="text-muted">A payment does not open this firm again. Use Activate at the top.</p>}
+      {status.byHand && !firm.archivedAt && <p className="text-muted">A payment does not open this firm again. Use Activate at the top.</p>}
       <p className="text-muted mb-2" data-testid="company-details">
         {company
           ? <>Invoices to <span className="text-primary">{company.legalName}</span>{company.gstin ? `, GSTIN ${company.gstin}` : ", no GSTIN"}{company.pan && `, PAN ${company.pan}`}{company.billingEmail && `, ${company.billingEmail}`}</>
           : "This firm has not entered its company details yet (its Admin does that in Settings, Company Details). Check the customer's details on the invoice."}
       </p>
       {note && <p role="status" className="text-muted">{note}</p>}
+
+      {reminder && !open && <ReminderBox reminder={reminder} />}
 
       {open?.what === "invoice" && (
         <InvoiceForm firmId={firm.id} planType={firm.planType} buyer={buyer} seller={seller} nextStart={data.nextStart} today={today} onCancel={() => setOpen(null)}
@@ -96,6 +99,24 @@ export function SubscriptionCard({ firm, onChanged }: { firm: FirmInfo; onChange
         </div>
       )}
     </section>
+  );
+}
+
+/** A ready-written message. The Super Admin sends it themselves, by email or WhatsApp. */
+function ReminderBox({ reminder }: { reminder: Reminder }) {
+  const [copied, setCopied] = useState<"" | "yes" | "failed">("");
+  const copy = () => navigator.clipboard.writeText(reminder.body).then(() => setCopied("yes"), () => setCopied("failed"));
+  return (
+    <details className="border border-border rounded-lg p-4 my-4 bg-canvas" data-testid="reminder">
+      <summary className="cursor-pointer font-medium">Payment reminder, ready to send</summary>
+      <p className="text-muted mt-3">To {reminder.to}. Subject: {reminder.subject}</p>
+      <p className="whitespace-pre-line my-3">{reminder.body}</p>
+      <div className="flex items-center gap-2 m-wrap">
+        <a href={mailtoLink(reminder)} className={primaryButton}>Open in email</a>
+        <button type="button" onClick={copy} className={plainButton}>Copy for WhatsApp</button>
+        {copied && <span role="status" className="text-muted">{copied === "yes" ? "Copied." : "Could not copy. Select the text above instead."}</span>}
+      </div>
+    </details>
   );
 }
 

@@ -8,6 +8,7 @@ import {
 } from "@/lib/billing";
 import { dayText, nextPeriodStart, periodEnd, STATE_LABELS, subscriptionStatus, todayInIndia, type SubscriptionFacts } from "@/lib/subscription";
 import { dayOf, factsOf, toDate } from "./subscription.service";
+import { reminderFor } from "@/lib/reminders";
 import { buyerOf, companyOf, companyReady, COMPANY_SELECT } from "@/lib/company-details";
 import { recordPlatformAudit, type PlatformActor } from "./platform-audit.service";
 
@@ -37,7 +38,7 @@ const factsText = (f: SubscriptionFacts | null) =>
 const lockBilling = (tx: Tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('archos_billing'))`;
 
 async function firmOf(tx: Tx, id: string) {
-  const firm = await tx.firm.findUnique({ where: { id }, select: { id: true, name: true, address: true, status: true, planType: true, subscription: true, ...COMPANY_SELECT } });
+  const firm = await tx.firm.findUnique({ where: { id }, select: { id: true, name: true, address: true, email: true, status: true, planType: true, subscription: true, ...COMPANY_SELECT } });
   if (!firm) throw inputError("Firm not found", 404);
   return firm;
 }
@@ -101,6 +102,7 @@ export const BillingService = {
       this.getSettings(),
     ]);
     const status = subscriptionStatus(factsOf(firm.subscription), firm.status, today);
+    const unpaid = invoices.filter((i) => i.status === "unpaid").at(-1);
     const s = firm.subscription;
     const company = companyOf(firm);
     // The firm's own company details; until it has entered them: the last invoice, else what is known about the firm.
@@ -110,6 +112,9 @@ export const BillingService = {
     return {
       today, status, nextStart: nextPeriodStart(status, last, today), invoices: invoices.map(present),
       buyer, company: companyReady(company) ? company : null,
+      reminder: reminderFor({
+        firmName: firm.name, to: company.billingEmail || firm.email, status, unpaid: unpaid ? { number: unpaid.number, total: Number(unpaid.total) } : null, seller: settings, today,
+      }),
       seller: { ready: !!settings.legalName, gstin: settings.gstin, stateCode: settings.stateCode, gstRate: settings.gstRate },
     };
   },
