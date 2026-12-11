@@ -1,0 +1,110 @@
+# Firm business plan: leads, clients, milestone payments, invoices, accounts
+
+Asked for by the owner on 2026-12-11: "for a firm they need accounts related things also crm also like new lead conversion, also payments also
+milestone based payments, and much more". Status: PLAN ONLY, nothing built. Decisions marked **OPEN** need the owner.
+
+This is the firm's own business with its clients. It is separate from Super Admin billing (ARCH OS invoicing the firms, docs/SAAS_PLAN.md).
+
+## The whole flow
+
+Lead -> Proposal -> Won: client + project -> Payment schedule (milestones) -> Stage finished: ready to bill -> Invoice -> Payment received -> Profit
+
+Each arrow carries the details forward, so nobody types the same thing twice.
+
+## What exists today (checked in the code 2026-12-11)
+
+| Part | Today |
+|---|---|
+| CRM page (leads board, notes, follow-up date, lost reason) | Screen only. Saved in one browser, not in the database. "Convert to project" makes no real project |
+| Finance page (expenses, invoices, salary), project Finance tab, Variation Orders | Screens only, same problem |
+| Clients | Real table (name, company, phone, email, address, GSTIN), but there is no Clients page and only a name and email can be entered |
+| Project value, agreed fee, fee type | Real. Only the Admin can see or change them; the Accounts role cannot |
+| Template stage "payment milestone" and percentage | Real and editable in Settings, but NOT copied to a project: nothing uses it |
+| Firm's registered name, address, state, GSTIN, PAN | Real since 2026-12-11 (Settings > Company Details). This becomes the seller on the firm's invoices |
+| GST calculation, GSTIN check, financial-year numbering, amounts, print layout | Real, built for Super Admin billing. Reused |
+| Accounts role | Exists, but has almost nothing to do yet |
+| File uploads | Do not exist. No receipts or signed proposals can be attached yet |
+
+CRM and Finance stay hidden from firms (marked "not ready" in src/lib/modules.ts) until each one uses real data.
+
+## Steps
+
+Each step works on its own and can go to staging alone.
+
+### Step 1. Clients and leads (CRM)
+- **Clients page:** list, search, add and edit: name, company, phone, email, address, state, GSTIN. Shows the client's projects. Warns about a likely
+  duplicate (same phone, email or GSTIN).
+- **Leads:** board and list. New, Contacted, Proposal sent, Negotiation, Won, Lost. Name, phone, project type, location, expected fee, source,
+  person responsible.
+- **Follow-ups:** next date and note, full history of calls and notes, "Follow up today / overdue" list, an Alert Centre rule.
+- **Lost** needs a reason; a lost lead can be reopened.
+- **Convert:** opens the normal New Project form, filled in. Uses an existing client or makes one. The lead, client and project stay linked.
+  A lead converts once. The live-project limit of the firm's plan applies as usual; if it is reached, the lead stays Won and can be converted later.
+- **Figures:** open leads, expected value, won and lost this month, share won per source.
+
+### Step 2. Payment schedule (milestones) on a project
+- The agreed fee is split into milestones: name, percentage or fixed amount, linked stage (optional), expected date.
+  Example: Advance 10%, Concept 20%, Working drawings 40%, Completion 30%.
+- Filled in from the template's payment stages, then editable per project. The total must equal the agreed fee before it is confirmed.
+- Status is worked out, never typed: Upcoming, Ready to bill (linked stage completed), Billed, Part paid, Paid.
+- When a stage is completed, Admin and Accounts get an alert "Ready to bill". No invoice is made by itself.
+- Changing the fee later needs a reason and is kept in a history. Milestones already billed cannot be changed.
+
+### Step 3. Invoices and payments
+- Invoice from one or more milestones, or a free line (site visit charge, printing). Draft, then Issued.
+- The firm's own number series and prefix, starting again each April, for example CDA/26-27/0001. No gaps and no repeats.
+- GST: same state CGST + SGST, other state IGST, firm without GSTIN: no tax and the heading is "Invoice".
+- An issued invoice cannot be edited or deleted. It is cancelled, or corrected with a credit note.
+- **Receipts:** part payments, several payments for one invoice, advances before any invoice, method and reference.
+- **TDS:** business clients often keep back income tax from architects' fees and pay the rest. "Received" and "TDS deducted" are entered
+  together and both settle the invoice. Without this, such invoices would look unpaid forever. A yearly TDS list per client is included.
+- Print / save as PDF from the browser, ready-written reminder text for email or WhatsApp, an overdue alert.
+- **Who owes what:** outstanding per client and project, by age (0-30, 31-60, 61-90, over 90 days). Client statement.
+- **Finance dashboard:** billed, received, outstanding, ready to bill, expected in the next 30 days.
+
+### Step 4. Proposals
+- Scope, what is included and not included, fee, payment schedule, validity date, terms. Printable, numbered, with versions (R0, R1).
+- Accepted: the fee and schedule go straight into the project (steps 1 and 2). Firms can keep standard texts.
+
+### Step 5. Expenses and project profit
+- Staff enter expenses (travel, printing, site visit), the Admin or Accounts approves, then marks it paid back. Optional "charge to the client".
+- Fixed costs of the firm (rent, software) and payments to consultants per project.
+- **Project profit:** fee received and billed, minus expenses, minus staff time (hours already recorded x cost rate). Admin only.
+
+### Step 6. Extra work (variation orders)
+- Extra scope with fee and days. Client's approval is recorded by the firm. Approved: adds to the agreed fee and makes a new milestone.
+
+### Later, when needed
+Accountant export (CSV first, then Tally format), online payment links, client portal showing invoices, automatic emails, salaries, e-invoicing
+for large firms, recurring (monthly retainer) invoices, receipt photos (needs file storage first).
+
+## Rules that apply to every step
+
+1. **Money is private.** Amounts are never sent to Staff or Team Leads, not even hidden in the data. Milestones live in their own table,
+   because stage rows are sent to everybody on the project. Activity log lines that Staff can read carry no amounts.
+2. **Who does what** (OPEN, question 1): Admin everything; Accounts clients, schedule, invoices, payments, expenses; Team Lead sees only
+   "ready to bill / billed" without amounts; Staff only their own expenses.
+3. **A completed project is read-only for work, not for money.** The last payment usually comes after completion, so invoices and payments stay
+   open. Cancelled projects can still be billed for work done.
+4. Amounts are stored exactly (Decimal), in rupees. Totals are calculated on the server.
+5. Invoice, receipt and credit note records are protected in the database like Super Admin invoices (issued = locked). Deleting a project or a
+   client that has an issued invoice is refused.
+6. Every new table: tenant isolation (RLS), an entry in src/services/firm-data.ts (delete and data download), and tests that one firm cannot see
+   another's money and that Staff and Team Leads get no amounts.
+7. Two modules the Super Admin can sell: **CRM** (steps 1 and 4) and **FINANCE** (steps 2, 3, 5, 6). The Clients page comes with either.
+8. Numbers, tax and wording need an accountant before the first real invoice: SAC code, GST on advances, TDS, credit notes, invoice layout.
+
+## Sample screens
+The existing CRM and Finance screens give the starting layout. Their sample data in the browser is not imported. The Salary tab is removed
+unless the owner wants salaries now (question 3).
+
+## Decisions
+
+| # | Question | Suggestion | Status |
+|---|---|---|---|
+| 1 | Who may see money? Today only the Admin | Admin + Accounts. Team Leads see status without amounts | **OPEN** |
+| 2 | Who works on leads? | Admin sees all; anybody else sees only leads given to them | **OPEN** |
+| 3 | Salaries now? | Later. Payslips, PF, ESI and tax are a product of their own | **OPEN** |
+| 4 | Order | Steps 1 to 6 as written. Clients first, because invoices need the client's name, state and GSTIN | **OPEN** |
+| 5 | Invoice when a stage is finished | Alert "Ready to bill"; a person checks and makes the invoice | Suggested, used unless the owner objects |
+| 6 | Which plans include CRM and Finance | Decide when step 3 is done; until then switched on per firm | Later |

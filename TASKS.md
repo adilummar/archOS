@@ -13,7 +13,7 @@
 - [ ] P0 Automated database backups and retention for prod and staging
 - [ ] P1 Database persistence for placeholder modules (finance, CRM, RFI, meetings, site reports, change requests, VOs, files, chat, punch list)
 - [ ] P2 Real backend auth for client and contractor portals; remove them from public middleware paths
-- [ ] P3 CRM integration and client directory
+- [ ] P3 CRM integration and client directory (with firm finance: plan in docs/FIRM_BUSINESS_PLAN.md, 2026-12-11, waiting for owner decisions 1-4)
 - [ ] P4 Unified automated test runner and CI
 - [ ] P5 Drawing PDF viewer and markup
 
