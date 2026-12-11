@@ -1,6 +1,6 @@
 /**
  * The payment schedule of a project: rules and sums. Pure, so every rule is unit-tested (test_payments.ts). Plan: docs/FIRM_BUSINESS_PLAN.md step 2.
- * The status is worked out, never typed. "Billed" and "Paid" come with the invoices (step 3).
+ * The status is worked out, never typed. Whether a payment is billed comes from the invoices (step 3a, invoice.service.ts); "Paid" comes with step 3b.
  */
 import { inputError, parseText } from "./platform-firm-input";
 import { parseAmount, parseDay } from "./billing";

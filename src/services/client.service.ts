@@ -112,10 +112,11 @@ export async function updateClient(ctx: AuthContext, id: string, body: unknown):
 export async function deleteClient(ctx: AuthContext, id: string) {
   if (ctx.role !== "admin") throw httpError("Forbidden: only an Admin can delete a client", 403);
   return withAuthTx(ctx, async (tx) => {
-    const c = await tx.client.findFirst({ where: { id, firmId: ctx.firmId }, select: { name: true, _count: { select: { projects: true, leads: true } } } });
+    const c = await tx.client.findFirst({ where: { id, firmId: ctx.firmId }, select: { name: true, _count: { select: { projects: true, leads: true, invoices: true } } } });
     if (!c) throw httpError("Client not found", 404);
     if (c._count.projects) throw httpError("This client has projects, so it cannot be deleted", 409);
     if (c._count.leads) throw httpError("This client came from a lead, so it cannot be deleted", 409);
+    if (c._count.invoices) throw httpError("This client has invoices, so it cannot be deleted", 409);
     await tx.client.delete({ where: { id } });
     await log(tx, ctx, id, "deleted", `Client deleted: ${c.name}`);
   });

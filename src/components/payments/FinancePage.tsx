@@ -2,6 +2,7 @@
 /** Finance: what can be billed now, what comes soon, and which projects still need a payment schedule. Admin and Accounts only. */
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Receipt } from "lucide-react";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { C } from "@/components/events/EventDialogs";
@@ -11,6 +12,11 @@ import { isLiveStatus } from "@/lib/project-usage";
 import { sumAmounts } from "@/lib/payments";
 import { usePaymentsOverview, type OverviewPayment, type PaymentsOverview } from "@/hooks/usePayments";
 import { Figure, figures } from "./payments-ui";
+import { btn } from "@/components/events/EventDialogs";
+import { toast } from "@/lib/store/toast.store";
+import { useCreateInvoice } from "@/hooks/useInvoices";
+import { InvoiceList } from "@/components/invoices/InvoiceList";
+import { InvoiceSettingsDialog } from "@/components/invoices/InvoiceSettingsDialog";
 
 const STATUS: Record<string, string> = { active: "Active", on_hold: "On hold", completed: "Completed", cancelled: "Cancelled" };
 const total = (rows: OverviewPayment[]) => sumAmounts(rows.map((r) => r.amount));
@@ -24,12 +30,12 @@ function Head({ names }: { names: string[] }) {
   return <thead><tr>{names.map((n) => <th key={n} style={n === "Amount" || n === "Agreed fee" || n === "Ready to bill" ? { ...th, textAlign: "right" } : th}>{n}</th>)}</tr></thead>;
 }
 
-function PaymentList({ rows, href, when, empty }: { rows: OverviewPayment[]; href: (projectId: string) => string; when: (r: OverviewPayment) => ReactNode; empty: string }) {
+function PaymentList({ rows, href, when, empty, bill }: { rows: OverviewPayment[]; href: (projectId: string) => string; when: (r: OverviewPayment) => ReactNode; empty: string; bill?: (r: OverviewPayment) => void }) {
   return (
     <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse" }}>
-      <Head names={["Payment", "Project", "Client", "When", "Amount"]} />
+      <Head names={["Payment", "Project", "Client", "When", "Amount", ...(bill ? [""] : [])]} />
       <tbody>
-        {!rows.length && <tr><td colSpan={5} style={{ ...td, textAlign: "center", color: C.muted }}>{empty}</td></tr>}
+        {!rows.length && <tr><td colSpan={bill ? 6 : 5} style={{ ...td, textAlign: "center", color: C.muted }}>{empty}</td></tr>}
         {rows.map((r) => (
           <tr key={r.id}>
             <td style={td}><Link href={href(r.projectId)} style={link}>{r.name}</Link></td>
@@ -37,6 +43,7 @@ function PaymentList({ rows, href, when, empty }: { rows: OverviewPayment[]; hre
             <td style={td} data-label="Client">{r.clientName ?? "–"}</td>
             <td style={{ ...td, color: C.muted }} data-label="When">{when(r)}</td>
             <td style={right} data-label="Amount">{inr(r.amount)}</td>
+            {bill && <td style={{ ...td, textAlign: "right" }}>{r.inDraft ? <span style={{ color: C.muted, fontSize: 12 }}>In a draft invoice</span> : <button type="button" style={{ ...btn(false), minHeight: 30, padding: "0 10px", fontSize: 12 }} onClick={() => bill(r)}>Make invoice</button>}</td>}
           </tr>
         ))}
       </tbody>
@@ -54,6 +61,16 @@ export function FinancePage({ firmSlug }: { firmSlug: string }) {
   const firmId = useAuthStore((s) => s.firm?.id) ?? "";
   const q = usePaymentsOverview(firmId);
   const [all, setAll] = useState(false);
+  const [settings, setSettings] = useState(false);
+  const router = useRouter();
+  const create = useCreateInvoice();
+  const bill = async (r: OverviewPayment) => {
+    if (create.isPending) return;
+    try {
+      const inv = await create.mutateAsync({ projectId: r.projectId, milestoneIds: [r.id] });
+      router.push(`/${firmSlug}/finance/invoices/${inv.id}`);
+    } catch (err) { toast(messageOf(err), "error"); }
+  };
   const href = (id: string) => `/${firmSlug}/projects/${id}?tab=payments`;
   const d = q.data;
   const projects = d?.projects.filter((p) => all || isLiveStatus(p.status) || p.ready > 0) ?? [];
@@ -61,10 +78,14 @@ export function FinancePage({ firmSlug }: { firmSlug: string }) {
   const hidden = (d?.projects.length ?? 0) - projects.length;
   return (
     <div style={page}>
-      <header>
-        <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600, color: C.text }}>Finance</h1>
-        <p style={{ margin: "4px 0 0", fontSize: 13, color: C.muted }}>The payments agreed with your clients. Invoices and receipts are not part of ARCH OS yet.</p>
+      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
+        <div>
+          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600, color: C.text }}>Finance</h1>
+          <p style={{ margin: "4px 0 0", fontSize: 13, color: C.muted }}>The payments agreed with your clients and your invoices. Payments received come next.</p>
+        </div>
+        <button type="button" style={btn(false)} onClick={() => setSettings(true)}>Invoice settings</button>
       </header>
+      {settings && <InvoiceSettingsDialog firmSlug={firmSlug} onClose={() => setSettings(false)} />}
       {q.isError && !d && <div role="alert" style={errorBox}>{messageOf(q.error)}</div>}
       {!d && !q.isError && <div aria-busy="true" style={{ color: C.muted, fontSize: 13 }}>Loading…</div>}
       {d && !d.projects.length && <div style={card}><EmptyState icon={Receipt} title="No projects yet" description="Payments are planned on a project. Make a project first, then open its Payments tab." /></div>}
@@ -76,7 +97,10 @@ export function FinancePage({ firmSlug }: { firmSlug: string }) {
             <Figure label="Without a schedule" value={missing} note="live projects" color={missing ? C.amber : C.text} />
           </div>
           <Section title="Ready to bill">
-            <PaymentList rows={d.ready} href={href} empty="Nothing to bill right now." when={(r) => (r.projectCompleted ? "Project completed" : r.stageName ? `"${r.stageName}" is finished` : `Planned for ${day(r.expectedDate!)}`)} />
+            <PaymentList rows={d.ready} href={href} bill={bill} empty="Nothing to bill right now." when={(r) => (r.projectCompleted ? "Project completed" : r.stageName ? `"${r.stageName}" is finished` : `Planned for ${day(r.expectedDate!)}`)} />
+          </Section>
+          <Section title="Invoices">
+            <InvoiceList firmSlug={firmSlug} />
           </Section>
           <Section title="Expected in the next 30 days">
             <PaymentList rows={d.soon} href={href} empty="No payment has an expected date in the next 30 days." when={(r) => (r.late ? <span style={{ color: C.amber }}>Late: was expected {day(r.expectedDate!)}</span> : day(r.expectedDate!))} />

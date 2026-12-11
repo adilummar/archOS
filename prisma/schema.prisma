@@ -208,6 +208,9 @@ model User {
   leadNotes LeadNote[] @relation("LeadNoteAuthor")
   paymentMilestones PaymentMilestone[]
   feeChanges ProjectFeeChange[]
+  invoicesCreated   Invoice[] @relation("InvoiceCreatedBy")
+  invoicesIssued    Invoice[] @relation("InvoiceIssuedBy")
+  invoicesCancelled Invoice[] @relation("InvoiceCancelledBy")
   alertStates                   AlertState[]
 
   @@index([firmId])
@@ -254,6 +257,7 @@ model Client {
 
   projects Project[]
   leads    Lead[]
+  invoices Invoice[]
 
   @@unique([id, firmId])
   @@index([firmId])
@@ -362,6 +366,7 @@ model Project {
   lead        Lead?
   paymentMilestones PaymentMilestone[]
   feeChanges        ProjectFeeChange[]
+  invoices          Invoice[]
 
   @@unique([firmId, code])
   @@index([firmId])
@@ -389,6 +394,8 @@ model PaymentMilestone {
   @@unique([id, firmId])
   @@index([projectId, order])
   @@index([firmId])
+  invoiceLines InvoiceLine[]
+
   @@index([stageId])
 }
 
@@ -406,6 +413,82 @@ model ProjectFeeChange {
   createdAt   DateTime @default(now())
 
   @@index([projectId, createdAt])
+  @@index([firmId])
+}
+
+/// How a firm's invoices look (migration 20261223). The seller's name, address, state and GSTIN are the Company Details on Firm.
+model InvoiceSettings {
+  firmId      String   @id
+  prefix      String   @default("") // "" = not chosen yet: the first invoice asks for it
+  sacCode     String   @default("")
+  gstRate     Decimal  @default(18) @db.Decimal(5, 2)
+  dueDays     Int      @default(15)
+  paymentNote String   @default("") // bank details, UPI
+  terms       String   @default("")
+  updatedAt   DateTime @default(now()) @updatedAt
+}
+
+/// The firm's invoice to its client (step 3a). Draft, then issued (numbered, locked by a trigger) and maybe cancelled. Never deleted once issued.
+model Invoice {
+  id            String        @id @default(uuid())
+  firmId        String
+  projectId     String
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  clientId      String?
+  client        Client?       @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  status        String        @default("draft") // draft, issued, cancelled
+  number        String? // PREFIX/26-27/0001, given when issued
+  financialYear Int?
+  sequence      Int?
+  invoiceDate   String // YYYY-MM-DD
+  dueDate       String
+  seller        Json? // Company Details and invoice settings as they were when issued
+  buyerName     String
+  buyerAddress  String        @default("")
+  buyerGstin    String        @default("")
+  buyerState    String        @default("") // place of supply
+  taxable       Decimal       @default(0) @db.Decimal(12, 2)
+  gstRate       Decimal       @default(0) @db.Decimal(5, 2)
+  cgst          Decimal       @default(0) @db.Decimal(12, 2)
+  sgst          Decimal       @default(0) @db.Decimal(12, 2)
+  igst          Decimal       @default(0) @db.Decimal(12, 2)
+  total         Decimal       @default(0) @db.Decimal(12, 2)
+  notes         String        @default("")
+  createdById   String
+  createdBy     User          @relation("InvoiceCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  issuedById    String?
+  issuedBy      User?         @relation("InvoiceIssuedBy", fields: [issuedById], references: [id], onDelete: Restrict)
+  issuedAt      DateTime?
+  cancelledById String?
+  cancelledBy   User?         @relation("InvoiceCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  cancelledAt   DateTime?
+  cancelReason  String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @default(now()) @updatedAt
+  lines         InvoiceLine[]
+
+  @@unique([id, firmId])
+  @@unique([firmId, financialYear, sequence])
+  @@unique([firmId, number])
+  @@index([firmId, status])
+  @@index([projectId])
+  @@index([clientId])
+}
+
+/// One line of an invoice: a whole payment of the schedule, or a free line (site visit, printing).
+model InvoiceLine {
+  id          String            @id @default(uuid())
+  firmId      String
+  invoiceId   String
+  invoice     Invoice           @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  milestoneId String?
+  milestone   PaymentMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  order       Int
+  description String
+  amount      Decimal           @db.Decimal(12, 2)
+
+  @@index([invoiceId, order])
+  @@index([milestoneId])
   @@index([firmId])
 }
 

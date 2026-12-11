@@ -18,7 +18,7 @@ export const MODULES: ModuleInfo[] = [
   { key: "LEAVE", label: "Leave page", ready: true },
   { key: "TIME", label: "Time (retired)", ready: false },
   { key: "CRM", label: "CRM (leads and clients)", ready: true },
-  { key: "FINANCE", label: "Finance (payment schedules)", ready: true },
+  { key: "FINANCE", label: "Finance (payment schedules and invoices)", ready: true },
   { key: "DOCUMENTS", label: "Documents", ready: false },
   { key: "RFI", label: "RFI", ready: false },
   { key: "VARIATION_ORDERS", label: "Variation orders", ready: false },

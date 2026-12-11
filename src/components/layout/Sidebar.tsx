@@ -74,7 +74,8 @@ export function Sidebar({
 
   const isFeatureAllowed = (feature?: string) => {
     if (!feature) return true;
-    return enabledFeatures.includes(feature);
+    // "CRM|FINANCE": either module shows it.
+    return feature.split("|").some((f) => enabledFeatures.includes(f));
   };
 
   const isRoleAllowed = (allowedRoles?: Role[]) => {
@@ -130,7 +131,7 @@ export function Sidebar({
       label: "Clients",
       href: `/${firmSlug}/clients`,
       icon: <Briefcase size={18} strokeWidth={1.8} />,
-      requiredFeature: "CRM",
+      requiredFeature: "CRM|FINANCE",
       allowedRoles: ["admin", "accounts"],
     },
     {

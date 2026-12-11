@@ -4,8 +4,8 @@ import { C } from "@/components/events/EventDialogs";
 import { card, day } from "@/components/crm/crm-ui";
 import type { MilestoneState } from "@/lib/payments";
 
-export function StatusTag({ p }: { p: MilestoneState }) {
-  const [text, color] = p.status === "ready" ? ["Ready to bill", C.green] : p.needsPlan ? ["Needs a stage or date", C.red] : p.late ? ["Late", C.amber] : ["Upcoming", C.muted];
+export function StatusTag({ p }: { p: MilestoneState & { billing?: "billed" | "draft" | null } }) {
+  const [text, color] = p.billing === "billed" ? ["Billed", C.blue] : p.billing === "draft" ? ["In a draft invoice", C.amber] : p.status === "ready" ? ["Ready to bill", C.green] : p.needsPlan ? ["Needs a stage or date", C.red] : p.late ? ["Late", C.amber] : ["Upcoming", C.muted];
   return <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color, whiteSpace: "nowrap" }}><span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 99, background: color }} />{text}</span>;
 }
 

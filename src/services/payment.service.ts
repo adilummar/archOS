@@ -13,8 +13,11 @@ import { canChangeFee, canSeeMoney, canSeeSchedule, milestoneState, parseSchedul
 
 export interface PaymentRow extends MilestoneState {
   id: string; name: string; stageId: string | null; stageName: string | null; expectedDate: string | null;
+  /** On an issued invoice ("billed"), on a draft, or on none (cancelled invoices do not count). */
+  billing: "billed" | "draft" | null;
   /** Absent for people who may not see money. */
   amount?: number;
+  invoice?: { id: string; number: string | null };
 }
 export interface ProjectPayments {
   today: string; canEdit: boolean; canChangeFee: boolean; payments: PaymentRow[];
@@ -29,7 +32,7 @@ export interface ProjectPayments {
     history: Array<{ id: string; at: string; by: string; from: number | null; to: number; reason: string }>;
   };
 }
-export interface OverviewPayment { id: string; name: string; amount: number; expectedDate: string | null; stageName: string | null; late: boolean; projectCompleted: boolean; projectId: string; projectName: string; clientName: string | null }
+export interface OverviewPayment { id: string; name: string; amount: number; inDraft: boolean; expectedDate: string | null; stageName: string | null; late: boolean; projectCompleted: boolean; projectId: string; projectName: string; clientName: string | null }
 export interface PaymentsOverview {
   today: string; ready: OverviewPayment[];
   /** Not ready yet, expected within 30 days or already late. */
@@ -40,7 +43,13 @@ export interface PaymentsOverview {
 const scheduleSelect = {
   id: true, name: true, status: true,
   stages: { orderBy: { order: "asc" }, select: { id: true, name: true, order: true, status: true, isArchived: true, actualEndDate: true, _count: { select: { tasks: { where: { isArchived: false } } } } } },
-  paymentMilestones: { orderBy: [{ order: "asc" }, { id: "asc" }], select: { id: true, name: true, amount: true, stageId: true, expectedDate: true, updatedAt: true } },
+  paymentMilestones: {
+    orderBy: [{ order: "asc" }, { id: "asc" }],
+    select: {
+      id: true, name: true, amount: true, stageId: true, expectedDate: true, updatedAt: true,
+      invoiceLines: { where: { invoice: { status: { not: "cancelled" } } }, select: { invoice: { select: { id: true, number: true, status: true } } }, take: 1 },
+    },
+  },
 } satisfies Prisma.ProjectSelect;
 type ScheduleProject = Prisma.ProjectGetPayload<{ select: typeof scheduleSelect }>;
 
@@ -48,7 +57,11 @@ function rowsOf(p: ScheduleProject, today: string) {
   const project = { status: p.status, stages: p.stages.map((s) => ({ ...s, tasks: s._count.tasks })) };
   return p.paymentMilestones.map((m) => {
     const stage = p.stages.find((s) => s.id === m.stageId);
-    return { id: m.id, name: m.name, stageId: m.stageId, stageName: stage?.name ?? null, expectedDate: m.expectedDate, amount: Number(m.amount), ...milestoneState(m, project, today), stageEnd: stage?.actualEndDate ?? null };
+    const inv = m.invoiceLines[0]?.invoice ?? null;
+    return {
+      id: m.id, name: m.name, stageId: m.stageId, stageName: stage?.name ?? null, expectedDate: m.expectedDate, amount: Number(m.amount), ...milestoneState(m, project, today),
+      stageEnd: stage?.actualEndDate ?? null, billing: inv ? (inv.status === "draft" ? "draft" as const : "billed" as const) : null, invoice: inv ? { id: inv.id, number: inv.number } : null,
+    };
   });
 }
 
@@ -71,7 +84,7 @@ async function load(tx: AuthTx, ctx: AuthContext, projectId: string): Promise<Pr
   const p = await tx.project.findFirst({ where: projectWhere(ctx, projectId), select: { ...scheduleSelect, feeAgreed: true, templateId: true } });
   if (!p) throw httpError("Project not found", 404);
   const money = canSeeMoney(ctx.role);
-  const payments = rowsOf(p, today).map(({ amount, stageEnd: _s, ...m }): PaymentRow => { void _s; return money ? { ...m, amount } : m; });
+  const payments = rowsOf(p, today).map(({ amount, invoice, stageEnd: _s, ...m }): PaymentRow => { void _s; return money ? { ...m, amount, ...(invoice ? { invoice } : {}) } : m; });
   const base = { today, canEdit: money, canChangeFee: canChangeFee(ctx.role), payments };
   if (!money) return base;
 
@@ -126,6 +139,15 @@ export async function saveProjectPayments(ctx: AuthContext, projectId: string, b
     const old = new Map(p.paymentMilestones.map((m) => [m.id, m]));
     const keep = input.milestones.flatMap((m) => m.id ?? []);
     if (keep.some((id) => !old.has(id))) throw httpError("Payment not found", 404);
+    // A payment on an invoice (draft or issued) keeps its amount and cannot be removed: change or delete the invoice first.
+    for (const m of p.paymentMilestones) {
+      const inv = m.invoiceLines[0]?.invoice;
+      if (!inv) continue;
+      const next = input.milestones.find((x) => x.id === m.id);
+      const where = inv.number ? `invoice ${inv.number}` : "a draft invoice";
+      if (!next) throw httpError(`"${m.name}" is on ${where}, so it cannot be removed`, 409);
+      if (Math.round(next.amount * 100) !== Math.round(Number(m.amount) * 100)) throw httpError(`"${m.name}" is on ${where}, so its amount cannot change`, 409);
+    }
     for (const m of input.milestones) {
       const stage = m.stageId ? p.stages.find((s) => s.id === m.stageId) : null;
       // A payment may stay on a stage that was archived later, but a new one cannot be put there.
@@ -157,14 +179,15 @@ export async function getPaymentsOverview(ctx: AuthContext): Promise<PaymentsOve
       const clientName = p.client?.name ?? p.clientName ?? null;
       const rows = rowsOf(p, today);
       for (const m of rows) {
-        const item: OverviewPayment = { id: m.id, name: m.name, amount: m.amount, expectedDate: m.expectedDate, stageName: m.stageName, late: m.late, projectCompleted: p.status === "completed", projectId: p.id, projectName: p.name, clientName };
+        if (m.billing === "billed") continue;
+        const item: OverviewPayment = { id: m.id, name: m.name, amount: m.amount, inDraft: m.billing === "draft", expectedDate: m.expectedDate, stageName: m.stageName, late: m.late, projectCompleted: p.status === "completed", projectId: p.id, projectName: p.name, clientName };
         if (m.status === "ready") out.ready.push(item);
         else if (p.status !== "cancelled" && m.expectedDate && m.expectedDate <= until) out.soon.push(item);
       }
       if (p.status === "cancelled" && !rows.length) continue;
       out.projects.push({
         id: p.id, name: p.name, code: p.code, clientName, status: p.status, fee: rupee(p.feeAgreed) || null, payments: rows.length,
-        ready: sumAmounts(rows.filter((m) => m.status === "ready").map((m) => m.amount)), needsPlan: rows.filter((m) => m.needsPlan).length,
+        ready: sumAmounts(rows.filter((m) => m.status === "ready" && m.billing !== "billed").map((m) => m.amount)), needsPlan: rows.filter((m) => m.needsPlan && !m.billing).length,
       });
     }
     out.soon.sort((a, b) => (a.expectedDate! < b.expectedDate! ? -1 : 1));
@@ -178,7 +201,7 @@ export async function readyPaymentsTx(tx: AuthTx, ctx: AuthContext, today: strin
   const projects = await tx.project.findMany({
     where: { firmId: ctx.firmId, paymentMilestones: { some: {} }, ...(canSeeMoney(ctx.role) ? {} : { teamLeadId: ctx.userId }) }, select: scheduleSelect,
   });
-  return projects.flatMap((p) => rowsOf(p, today).filter((m) => m.status === "ready").map((m) => ({
+  return projects.flatMap((p) => rowsOf(p, today).filter((m) => m.status === "ready" && m.billing !== "billed").map((m) => ({
     id: m.id, name: m.name, projectId: p.id, projectName: p.name, stageName: m.stageName,
     // Since when: the day the stage was finished, or the planned date.
     readyDay: m.stageEnd ? getDateInTimezone(m.stageEnd, tz) : !m.stageId && m.expectedDate && m.expectedDate <= today ? m.expectedDate : null,

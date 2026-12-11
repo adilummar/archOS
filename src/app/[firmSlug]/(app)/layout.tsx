@@ -89,7 +89,7 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
       rfi: "RFI",
       "site-reports": "SITE_REPORTS",
       crm: "CRM",
-      clients: "CRM",
+      clients: "CRM|FINANCE",
       finance: "FINANCE",
       "change-requests": "CHANGE_REQUESTS",
       "variation-orders": "VARIATION_ORDERS"
@@ -97,7 +97,7 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
 
     const segment = pathname.split("/").pop() ?? "";
     const requiredFeature = featureMap[segment];
-    if (requiredFeature && !firm.enabledFeatures.includes(requiredFeature)) {
+    if (requiredFeature && !requiredFeature.split("|").some((f) => firm.enabledFeatures.includes(f))) {
       router.replace(`/${params.firmSlug}/dashboard`);
     }
   }, [firm, pathname, params.firmSlug, router]);

@@ -32,7 +32,8 @@ class FirmNotFound extends Error {}
 export async function requireFeature(ctx: AuthContext, feature: string) {
   const enabled = await getEnabledFeatures(ctx);
 
-  if (!enabled || !enabled.includes(feature)) {
+  // "CRM|FINANCE": either module opens it (the Clients page comes with both).
+  if (!enabled || !feature.split("|").some((f) => enabled.includes(f))) {
     throw new Error(`FEATURE_DISABLED:${feature}`);
   }
 }
