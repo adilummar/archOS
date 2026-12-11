@@ -31,6 +31,7 @@ model Firm {
   priorityPeriodDays      Int      @default(7)
   minimumTaskLeadTimeDays Int      @default(3)
   status                  String   @default("ACTIVE") // ACTIVE, SUSPENDED
+  archivedAt              DateTime? // closed by the Super Admin; always SUSPENDED (database check). Deletable after ARCHIVE_DAYS (src/lib/firm-archive.ts)
   onboardingState         String   @default("NOT_STARTED") // NOT_STARTED, IN_PROGRESS, COMPLETED
   enabledFeatures         String[] @default(["DASHBOARD", "PROJECTS", "TASKS", "STAFF", "ATTENDANCE"])
   createdAt               DateTime @default(now())
@@ -55,6 +56,7 @@ model Firm {
   alertRules       AlertRule[]
   alertStates      AlertState[]
   subscription     Subscription?
+  notes            FirmNote[]
 
   @@index([planType])
 }
@@ -88,6 +90,18 @@ model Subscription {
   billState   String    @default("")
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @default(now()) @updatedAt
+}
+
+/// The Super Admin's own notes about a firm. Platform role only; never shown to the firm.
+model FirmNote {
+  id        String   @id @default(uuid())
+  firmId    String
+  firm      Firm     @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  text      String
+  createdBy String // the Super Admin's email
+  createdAt DateTime @default(now())
+
+  @@index([firmId, createdAt])
 }
 
 /// The seller's details printed on invoices. One row (id 1).
