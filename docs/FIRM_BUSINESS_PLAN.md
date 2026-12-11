@@ -3,7 +3,7 @@
 Asked for by the owner on 2026-12-11: "for a firm they need accounts related things also crm also like new lead conversion, also payments also
 milestone based payments, and much more". Status: owner accepted every suggestion on 2026-12-11. Step 1 is built
 locally (b7d4f16, migration 20261221_clients_leads) and step 2 too (01a8540, migration 20261222_payment_schedule), both on staging since 2026-12-11 (01a8540). The modules CRM and FINANCE are on for archdemo only.
-Steps 3 to 6 are not built.
+Step 3a (invoices) is built locally (migration 20261223_invoices), not on staging. Steps 3b to 6 are not built.
 
 This is the firm's own business with its clients. It is separate from Super Admin billing (ARCH OS invoicing the firms, docs/SAAS_PLAN.md).
 
@@ -53,6 +53,14 @@ Each step works on its own and can go to staging alone.
 - Changing the fee later needs a reason and is kept in a history. Milestones already billed cannot be changed.
 
 ### Step 3. Invoices and payments
+**3a DONE locally 2026-12-12**: invoice settings (prefix, SAC, GST rate, due days, how to pay, terms; Admin edits, Accounts reads), drafts from
+the Payments tab or Finance (whole scheduled payments + free lines), number on issue (PREFIX/26-27/0001, one series per firm and financial
+year, under a lock), seller details frozen, GST CGST+SGST / IGST / none, issued = locked by trigger, cancel with reason keeps the number and
+frees the payments, print / save as PDF, "Billed" on the schedule, billed payments locked and out of ready-to-bill and its alert, a project or
+client with an issued invoice cannot be deleted, Clients page opens with FINANCE too. Not in 3a: payments received, TDS, advances, credit notes.
+Owner 2026-12-12: build in three parts, each released alone: **3a** invoices (draft, number, issue, print, cancel), **3b** payments received with TDS,
+advances and credit notes, **3c** who owes what, statements, reminders, overdue alert. Numbers: prefix chosen by the firm, restarting every April.
+Advances are kept against the client and project and used up on the next invoice. Corrections: cancel in 3a, credit notes in 3b.
 - Invoice from one or more milestones, or a free line (site visit charge, printing). Draft, then Issued.
 - The firm's own number series and prefix, starting again each April, for example CDA/26-27/0001. No gaps and no repeats.
 - GST: same state CGST + SGST, other state IGST, firm without GSTIN: no tax and the heading is "Invoice".
@@ -122,3 +130,7 @@ in step 3 (salaries come later, question 3).
 | 4 | Order | Steps 1 to 6 as written. Clients first, because invoices need the client's name, state and GSTIN | Decided 2026-12-11: as suggested |
 | 5 | Invoice when a stage is finished | Alert "Ready to bill"; a person checks and makes the invoice | Suggested, used unless the owner objects |
 | 6 | Which plans include CRM and Finance | Decide when step 3 is done; until then switched on per firm | Later |
+| 7 | Step 3 in parts? | 3a invoices, 3b payments received, 3c who owes what | Decided 2026-12-12: as suggested |
+| 8 | Invoice numbers | Firm's own prefix, restart each April (CDA/26-27/0001) | Decided 2026-12-12: as suggested |
+| 9 | Money received before an invoice | Kept as an advance, used on the next invoice | Decided 2026-12-12: as suggested |
+| 10 | Correcting an issued invoice | Cancel in 3a, credit notes in 3b | Decided 2026-12-12: as suggested |

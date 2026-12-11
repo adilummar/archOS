@@ -51,7 +51,8 @@ See docs/handoff/DECISIONS_LOG.md.
 | Meetings, site visits, site reports | Database (since the 2026-11-25 staging release; flag-gated MEETINGS / SITE_REPORTS) |
 | Dashboard statistics (all roles) | Database: GET /api/v1/dashboard/summary (role-scoped, shared formulas in src/lib/dashboard-stats.ts + task-overview.ts) |
 | Clients and leads (module CRM) | Database since 2026-12-11 (local): Admin sees all leads, others only their own; client list Admin + Accounts |
-| Payment schedules and the Finance page (module FINANCE) | Database since 2026-12-11 (local): amounts Admin + Accounts only (src/lib/payments.ts); no invoices yet |
+| Payment schedules and the Finance page (module FINANCE) | Database since 2026-12-11: amounts Admin + Accounts only (src/lib/payments.ts) |
+| Invoices to clients (module FINANCE) | Database since 2026-12-12 (local, step 3a): invoice.service.ts, locked once issued (trigger); payments received not yet |
 | RFI, change requests, VOs, files, chat, punch list | Zustand mock (placeholder; flag-gated, permanent 'Sample data' banner) |
 | Alert Centre (was Notifications) | Database: computed on read from live data (src/lib/alerts.ts + alert.service.ts); rules (AlertRule) and per-person read/snooze (AlertState) stored; flag-gated ALERTS (bell count and page; "coming soon" page without it). No email/push yet. The old Time Tracker is retired |
 | Client portal, contractor portal | Zustand mock, simulated auth |
