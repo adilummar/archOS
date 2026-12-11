@@ -1,11 +1,11 @@
-# Staging rollout plan, 2026-12-11: SaaS Super Admin, steps 1-4. Prepared locally; Gates A-D NOT started
+# Staging rollout plan, 2026-12-11: SaaS Super Admin, steps 1-4. Gate A DONE (2026-12-11), Gates B-D not started
 
 Each gate needs the owner's go in the session. Production is not part of it.
 
 ## 1. What ships
 
-- From: staging `RELEASE_COMMIT` **dab0e35** (confirm in Gate A). To: last code commit **02588af** (later commits are docs only).
-- TASKS.md rows **149 to 172**, plan docs/SAAS_PLAN.md: Super Admin security and audit log, plans and project limit, subscriptions and
+- From: staging `RELEASE_COMMIT` **dab0e35** (confirm in Gate A). To: last code commit **e0cee00** (later commits are docs only).
+- TASKS.md rows **149 to 173**, plan docs/SAAS_PLAN.md: Super Admin security and audit log, plans and project limit, subscriptions and
   billing, firm Company Details, dashboard, archive and delete, data download, reminders.
 - src + prisma: 69 files added, 88 changed, 1 deleted (`src/app/api/v1/onboarding/password/route.ts`, replaced by the change-password
   page). **No package, lockfile or next.config change** (no `npm ci`). Schema changed (`prisma generate`). No new environment variable.
@@ -34,7 +34,7 @@ projects stay refused. A database restore from the Gate A dump discards everythi
 
 ## 3. Local checks (2026-12-11)
 
-- Clean export of 02588af: `next build` exit 0, `tsc` exit 0.
+- Clean export of e0cee00: `next build` exit 0, `tsc` exit 0.
 - All 99 local suites: the same 9 older suites fail as before, none new (test_client_revisions failed once because the database was
   unreachable during a parallel build; 84/84 on two reruns).
 - Rehearsal on a restored copy of the database from before 20261216 (826 firms, 4,556 users):
@@ -59,7 +59,7 @@ projects stay refused. A database restore from the Gate A dump discards everythi
 platform role reads and writes the new tables, tenant role does not), ROLLBACK, then check that nothing remains.
 
 **Gate C: deploy**
-1. `git archive 02588af` of src, prisma/schema.prisma and the 5 migration folders; sha256 on both sides; `rsync -a --delete` src.
+1. `git archive e0cee00` of src, prisma/schema.prisma and the 5 migration folders; sha256 on both sides; `rsync -a --delete` src.
 2. `prisma migrate deploy` (expect exactly 5), `prisma generate`, `npm run build`, `pm2 restart archos-staging` only, write RELEASE_COMMIT.
 3. Health 200 three times, error log before and after, archos-prod untouched.
 
@@ -68,3 +68,20 @@ platform role reads and writes the new tables, tenant role does not), ROLLBACK, 
 2. A firm's Admin, Team Lead and Staff: dashboard, tasks, attendance; Settings > Company Details as Admin; a completed project is read-only.
 3. On `dummy-1` only, if the owner agrees: archive, sign-in refused, restore, activate.
 4. Not on staging: real invoices. Numbers cannot be reused, so test invoices would stay in the list.
+
+## 5. Gate A record (server time 2026-12-11 09:51 UTC; owner said "Option 1" = look at staging and back it up)
+
+- RELEASE_COMMIT dab0e35, BUILD_ID P5-xk2QFJbS5q8iUnh0-W, health 200. archos-prod untouched (restarts 0). 80 GB free.
+- 28 migrations, none unfinished, last 20261215_meeting_follow_up; none of the new tables. Database 22 MB, 51 tables, all owned by archos_staging_dba.
+- PLATFORM_DATABASE_URL user is archos_staging_platform: BYPASSRLS, and already SELECT + DELETE on every table, INSERT + UPDATE on Firm and User.
+  Tenant user archos_staging_runtime is a member of archos_staging_app_role and archos_app_role (both in the migrations' revoke lists).
+- Firms (5, all ACTIVE, setup COMPLETED): archdemo, demo, staging-firm professional; dummy-1 enterprise; z-plus-studio starter. None on trial, so no
+  firm gets a project limit. All have ATTENDANCE, TASKS, PROJECTS and STAFF on, so nobody loses a module. No Admin has to change a password.
+- Completed projects: 1 (archdemo), with no open tasks, client revisions or issues. No reserved slugs.
+- nginx does not serve port 8092, so X-Real-IP is not set by us: a caller can invent it. The per-address sign-in limit can be avoided on staging;
+  the per-account limit works. To solve with the domain + HTTPS work, before real customers.
+- Found: demo and staging-firm carry the retired module LEAVE_MANAGEMENT, which made the new module switches refuse to save. Fixed in e0cee00 (row 173).
+- Backups in /var/backups/archos_staging, timestamp 20261211_095154, checksums OK: archos_staging_pre_saas dump (1,597,325 B, 51 tables, read in full),
+  release_prev_dab0e35 (955,518 B, 788 entries), next_prev_dab0e35 (63 MB, same BUILD_ID), rowcounts_before (Firm 5, User 31, Project 30, Task 490,
+  Meeting 3, SiteVisit 4, AttendanceSession 5317). The dump was not restored anywhere.
+- After: RELEASE_COMMIT dab0e35, health 200.
