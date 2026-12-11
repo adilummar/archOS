@@ -86,7 +86,7 @@ Before this goes to staging (after 20261216):
   Firm.planType got a Plan row, and that the platform role can write Plan.
 - Existing completed projects become read-only at once. Count those with open client revisions first: they need reopening.
 - Check each firm's module list before deploying: a firm using Attendance or Tasks with the module off loses it.
-- Set limits and prices only after the deploy. Until then no existing firm is limited.
+- Set limits and prices only after the deploy. Until then no existing firm is limited, except one on the `trial` plan (3 live projects).
 
 ### Step 3. Subscription life cycle and manual billing. DONE locally 2026-12-11
 Trial / paid / payment due / read-only / suspended, worked out from dates on each request so no scheduler is needed. Read-only

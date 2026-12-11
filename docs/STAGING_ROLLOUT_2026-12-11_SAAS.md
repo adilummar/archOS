@@ -1,0 +1,70 @@
+# Staging rollout plan, 2026-12-11: SaaS Super Admin, steps 1-4. Prepared locally; Gates A-D NOT started
+
+Each gate needs the owner's go in the session. Production is not part of it.
+
+## 1. What ships
+
+- From: staging `RELEASE_COMMIT` **dab0e35** (confirm in Gate A). To: last code commit **02588af** (later commits are docs only).
+- TASKS.md rows **149 to 172**, plan docs/SAAS_PLAN.md: Super Admin security and audit log, plans and project limit, subscriptions and
+  billing, firm Company Details, dashboard, archive and delete, data download, reminders.
+- src + prisma: 69 files added, 88 changed, 1 deleted (`src/app/api/v1/onboarding/password/route.ts`, replaced by the change-password
+  page). **No package, lockfile or next.config change** (no `npm ci`). Schema changed (`prisma generate`). No new environment variable.
+
+What people will notice on staging right after the deploy:
+- Super Admins are signed out once. A session then lasts 12 hours.
+- Admins of firms that never started setup must choose their own password first.
+- **Completed projects become read-only** (reopen to edit).
+- Attendance and Tasks answer only when the firm has the module switched on.
+- Nobody is locked out by date: every existing firm gets "No end date". Plans have no limit, **except `trial` (3 live projects)**.
+
+## 2. Migrations (5, by `prisma migrate deploy`, in order)
+
+| Migration | Existing tables | New tables | Changes existing rows |
+|---|---|---|---|
+| `20261216_platform_security` | User, PlatformAdmin: columns; tenant role loses PlatformAdmin | PlatformAuditLog (append-only) | mustChangePassword = true for Admins of firms still NOT_STARTED |
+| `20261217_plans_project_limit` | Firm: projectLimitOverride, planType becomes a foreign key; guard trigger on 15 tables | Plan (4 rows + one per unknown planType) | none |
+| `20261218_subscriptions_billing` | none | Subscription, BillingSettings, BillingInvoice | one `open` subscription per firm |
+| `20261219_company_details` | Firm: 5 text columns | none | none |
+| `20261220_firm_archive_notes` | Firm: archivedAt + check; SELECT, DELETE on the firm's tables for the platform role | FirmNote | none |
+
+Run by the table owner (archos_staging_dba). New tables have RLS on; only Plan is readable by firms.
+
+Rollback: code only (release_prev archive + .next copy). The old code runs on the new database, with one difference: edits inside completed
+projects stay refused. A database restore from the Gate A dump discards everything written after it.
+
+## 3. Local checks (2026-12-11)
+
+- Clean export of 02588af: `next build` exit 0, `tsc` exit 0.
+- All 99 local suites: the same 9 older suites fail as before, none new (test_client_revisions failed once because the database was
+  unreachable during a parallel build; 84/84 on two reruns).
+- Rehearsal on a restored copy of the database from before 20261216 (826 firms, 4,556 users):
+  - all 5 files twice in one transaction with staging's role names created for it, 0.5 s, rolled back, nothing left;
+  - `prisma migrate deploy` applied exactly these 5; a second run had nothing to do; row counts of Firm, User, Project, Task and
+    AttendanceSession unchanged; every firm has a subscription;
+  - five deletes of data-rich firms as `archos_staging_platform`, with only the grants of 20261220: clean, rolled back.
+- The local copy cannot show what staging's roles really hold: Gate A reads that.
+
+## 4. Gates
+
+**Gate A: look and back up** (changes nothing in the app or its data)
+1. RELEASE_COMMIT, health, PM2 state, disk, last applied migration (expect 20261215_meeting_follow_up, 28 in total), none of the new tables.
+2. Roles: the user in PLATFORM_DATABASE_URL (name only) is or inherits `archos_staging_platform` and **has BYPASSRLS**. Without it the new
+   screens would show nothing. archos_staging_dba owns the tables.
+3. What the release does to the 5 firms: planType, live projects (a `trial` firm above 3 could not start another), setup state, enabled
+   modules against real use of Attendance and Tasks, completed projects with open client revisions, slugs that are reserved now.
+4. nginx sends X-Real-IP (otherwise only the per-account sign-in limit works).
+5. Backups in /var/backups/archos_staging: `pg_dump -Fc` + sha256 + listing, release_prev archive, copy of .next, row counts.
+
+**Gate B: rehearse** on archos_staging, one session as the migrate role: BEGIN, the 5 files twice, checks (subscriptions = firms, plans,
+platform role reads and writes the new tables, tenant role does not), ROLLBACK, then check that nothing remains.
+
+**Gate C: deploy**
+1. `git archive 02588af` of src, prisma/schema.prisma and the 5 migration folders; sha256 on both sides; `rsync -a --delete` src.
+2. `prisma migrate deploy` (expect exactly 5), `prisma generate`, `npm run build`, `pm2 restart archos-staging` only, write RELEASE_COMMIT.
+3. Health 200 three times, error log before and after, archos-prod untouched.
+
+**Gate D: checks with the owner signed in**
+1. Super Admin: dashboard, a firm's page, history, a note, a data download; two-step login if the owner wants it on.
+2. A firm's Admin, Team Lead and Staff: dashboard, tasks, attendance; Settings > Company Details as Admin; a completed project is read-only.
+3. On `dummy-1` only, if the owner agrees: archive, sign-in refused, restore, activate.
+4. Not on staging: real invoices. Numbers cannot be reused, so test invoices would stay in the list.
