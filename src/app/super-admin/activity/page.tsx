@@ -63,7 +63,7 @@ export default function ActivityPage() {
       {state === "ready" && rows.length === 0 && <p className="text-muted">Nothing recorded yet.</p>}
 
       {rows.length > 0 && (
-        <div className="bg-surface border border-border rounded-lg overflow-hidden">
+        <div className="bg-surface border border-border rounded-lg overflow-x-auto">
           <table className="m-cards w-full text-left">
             <thead className="bg-canvas border-b border-border text-muted">
               <tr>
