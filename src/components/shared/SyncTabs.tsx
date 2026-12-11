@@ -3,7 +3,6 @@
 import { useEffect } from "react";
 import { useActivityStore } from "@/lib/store/activity.store";
 import { useChatStore } from "@/lib/store/chat.store";
-import { useCrmStore } from "@/lib/store/crm.store";
 import { useFileStore } from "@/lib/store/file.store";
 import { useFinanceStore } from "@/lib/store/finance.store";
 import { useFirmStore } from "@/lib/store/firm.store";
@@ -27,7 +26,6 @@ export function SyncTabs() {
       switch (e.key) {
         case "archos-activity": useActivityStore.persist.rehydrate(); break;
         case "archos-chat": useChatStore.persist.rehydrate(); break;
-        case "archos-crm": useCrmStore.persist.rehydrate(); break;
         case "archos-file": useFileStore.persist.rehydrate(); break;
         case "archos-finance": useFinanceStore.persist.rehydrate(); break;
         case "archos-firm": useFirmStore.persist.rehydrate(); break;

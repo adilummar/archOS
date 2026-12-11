@@ -5,6 +5,7 @@ import { cancelScheduledEventsForProjectTx, projectHasEventRecordsTx } from "./e
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { PROJECT_COMPLETED_MESSAGE } from "@/lib/project-usage";
 import { assertProjectSlotTx, getProjectUsageTx } from "./project-limit.service";
+import { claimLeadTx } from "./lead.service";
 import { assertNoStaleOrAmbiguousSessionsTx, closeSpecificWorkSessionTx, closeOpenSessionsTx, assertNoOpenSessionsBlockingRemovalTx } from "@/lib/work-session-coordinator";
 import { randomUUID } from "crypto";
 import { createManyChunked, createdAtSequence } from "@/lib/batch-writes";
@@ -1373,6 +1374,8 @@ export async function instantiateProjectFromTemplate(ctx: AuthContext, data: {
   expectedResumeDate?: string;
   statusNote?: string;
   contractors?: { name: string; discipline: string }[];
+  /** The won lead this project comes from (lead.service claimLeadTx). */
+  leadId?: string;
 }) {
   if (ctx.role !== "admin" && ctx.role !== "team_lead") {
     throw Object.assign(new Error("Forbidden: Only Admin and Team Lead can create projects"), { statusCode: 403 });
@@ -1458,6 +1461,7 @@ export async function instantiateProjectFromTemplate(ctx: AuthContext, data: {
     const staffIds = data.staffIds ?? [];
     if (staffIds.length > 0) { await validateStaffIds(tx, ctx.firmId, staffIds); }
 
+    const linkLead = data.leadId ? await claimLeadTx(tx, ctx, String(data.leadId), data.clientId) : null;
     await assertProjectSlotTx(tx, ctx.firmId); // every new project is live (active or on hold)
     const code = await allocateProjectCodeTx(tx, ctx.firmId);
 
@@ -1502,6 +1506,8 @@ export async function instantiateProjectFromTemplate(ctx: AuthContext, data: {
         },
       },
     });
+
+    await linkLead?.(project);
 
     // Perf audit C6.1: build every row up front and insert stages -> tasks -> subtasks with createMany (3 statements
     // for the whole template) instead of one INSERT per row (96 tasks + 384 subtasks = ~510 round trips).
@@ -1973,22 +1979,6 @@ export async function listClientsForPicker(ctx: AuthContext) {
       orderBy: { name: "asc" },
     })
   );
-}
-
-export async function createClient(ctx: AuthContext, data: {
-  name: string;
-  email: string;
-}) {
-  if (ctx.role !== "admin") throw new Error("Unauthorized: Only Admin can create clients");
-  return withAuthTx(ctx, async tx => {
-    return tx.client.create({
-      data: {
-        firmId: ctx.firmId,
-        name: data.name,
-        email: data.email
-      }
-    });
-  });
 }
 
 export async function deleteProject(ctx: AuthContext, projectId: string) {

@@ -18,7 +18,7 @@ import {
 // ── Rules ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type AlertSeverity = "update" | "warning" | "critical" | "done";
-export type AlertArea = "projects" | "tasks" | "staff" | "events";
+export type AlertArea = "projects" | "tasks" | "staff" | "events" | "leads";
 export type AlertRecipient = "assignee" | "team_lead" | "admin" | "creator";
 export const ALERT_SEVERITIES: readonly AlertSeverity[] = ["update", "warning", "critical", "done"];
 export const ALERT_RECIPIENTS: readonly AlertRecipient[] = ["assignee", "team_lead", "admin", "creator"];
@@ -28,6 +28,7 @@ export const ALERT_RULE_KEYS = [
   "task_submitted", "task_returned", "task_approved",
   "leave_clash", "staff_load", "late_checkins",
   "visit_report_missing", "minutes_missing", "meeting_reminder",
+  "lead_follow_up",
   "escalation",
 ] as const;
 export type AlertRuleKey = (typeof ALERT_RULE_KEYS)[number];
@@ -52,7 +53,7 @@ export interface AlertRuleMeta {
   thresholdLabel?: string;
   thresholdRange?: [number, number];
   /** Firm feature the rule depends on (the rule is skipped when the feature is off). */
-  feature?: "MEETINGS" | "SITE_REPORTS" | "ATTENDANCE";
+  feature?: "MEETINGS" | "SITE_REPORTS" | "ATTENDANCE" | "CRM";
 }
 
 export const ALERT_RULE_META: Record<AlertRuleKey, AlertRuleMeta> = {
@@ -71,6 +72,8 @@ export const ALERT_RULE_META: Record<AlertRuleKey, AlertRuleMeta> = {
   minutes_missing: { label: "Meeting minutes missing", area: "events", kind: "watch", daysLabel: "days after the meeting", daysRange: [1, 30], feature: "MEETINGS" },
   // Meetings step 5: in-app reminder before a scheduled meeting (no email / push). "Assignee" = everyone invited.
   meeting_reminder: { label: "Meeting reminder", area: "events", kind: "watch", daysLabel: "days before the meeting (0 = on the day)", daysRange: [0, 14], feature: "MEETINGS" },
+  // CRM: "assignee" = the person who has the lead. Nobody else but an Admin ever receives it (alert.service scopes it too).
+  lead_follow_up: { label: "Lead follow-up due", area: "leads", kind: "watch", daysLabel: "days after the follow-up date (0 = on the day)", daysRange: [0, 14], feature: "CRM" },
   escalation: { label: "Unresolved alerts move up one level", area: null, kind: "setting", daysLabel: "days open before a warning becomes critical", daysRange: [1, 60] },
 };
 
@@ -93,6 +96,7 @@ export const ALERT_RULE_DEFAULTS: Record<AlertRuleKey, AlertRuleSetting> = {
   visit_report_missing: rule("visit_report_missing", 1, null, "warning", ["assignee"]),
   minutes_missing: rule("minutes_missing", 1, null, "warning", ["creator"]),
   meeting_reminder: rule("meeting_reminder", 1, null, "update", ["assignee", "creator"]),
+  lead_follow_up: rule("lead_follow_up", 0, null, "warning", ["assignee"]),
   // 7 days (owner 2026-12-10; the mockups said 3, which turned almost every alert critical on real data).
   escalation: rule("escalation", 7, null, "critical", []),
 };
@@ -153,6 +157,11 @@ export interface AlertEvent {
   time?: string; organiserId?: string | null; started?: boolean;
 }
 export interface AlertLeave { id: string; userId: string; startDate: string; endDate: string; status: string; createdAt: Date }
+export interface AlertLead {
+  id: string; name: string; followUpDate: string; followUpNote: string;
+  /** null = the person left the firm: the Admins get it. */
+  ownerId: string | null; createdById: string;
+}
 export interface AlertProjectStatusChange { id: string; projectId: string; userId: string | null; at: Date; description: string }
 
 export interface AlertInput {
@@ -173,12 +182,14 @@ export interface AlertInput {
   /** Late check-ins this firm month, per person. */
   lateCounts: Array<{ userId: string; count: number }>;
   projectStatusChanges: AlertProjectStatusChange[];
+  /** Open leads with a follow-up date (absent = the firm has no CRM). */
+  leads?: AlertLead[];
 }
 
 // ── Output ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** projectTasks = a project's task list (for alerts about several tasks of one project); id is the project id. */
-export interface AlertLink { kind: "task" | "projectTasks" | "project" | "meeting" | "siteVisit" | "staff"; id: string; projectId?: string | null }
+export interface AlertLink { kind: "task" | "projectTasks" | "project" | "meeting" | "siteVisit" | "staff" | "lead"; id: string; projectId?: string | null }
 export interface Alert {
   /** Stable while the same problem lasts; a new occurrence of the same problem gets a new key (and is unread again). */
   key: string;
@@ -565,6 +576,21 @@ export function computeAlerts(input: AlertInput): AlertOutput {
   }
 
   // Report / minutes missing: N days after the event ended, no notes, inside the lookback.
+  // Lead follow-up due: an open lead whose date has come. A new date makes a new alert.
+  if (on("lead_follow_up")) {
+    for (const l of input.leads ?? []) {
+      const fired = addDays(l.followUpDate, rules.lead_follow_up.days ?? 0);
+      if (fired > today) continue;
+      push({
+        key: `lead_follow_up:${l.id}:${l.followUpDate}`, rule: "lead_follow_up", firedDay: fired, firedAt: `${fired}T00:00:00.000Z`,
+        title: `Follow up with ${l.name}`, detail: l.followUpNote || `The follow-up was planned for ${dayLabel(l.followUpDate)}.`,
+        badge: null, projectId: null, projectName: null, subjectUserId: l.ownerId,
+        recipientIds: l.ownerId ? resolve(rules.lead_follow_up.sentTo, { projectId: null, assigneeId: l.ownerId, creatorId: l.createdById }) : adminIds,
+        link: { kind: "lead", id: l.id }, dueDay: l.followUpDate,
+      });
+    }
+  }
+
   const lookback = addDays(today, -EVENT_LOOKBACK_DAYS);
   for (const e of liveEvents) {
     const k: AlertRuleKey = e.kind === "meeting" ? "minutes_missing" : "visit_report_missing";

@@ -17,7 +17,7 @@ export const MODULES: ModuleInfo[] = [
   { key: "ALERTS", label: "Alert Centre", ready: true },
   { key: "LEAVE", label: "Leave page", ready: true },
   { key: "TIME", label: "Time (retired)", ready: false },
-  { key: "CRM", label: "CRM", ready: false },
+  { key: "CRM", label: "CRM (leads and clients)", ready: true },
   { key: "FINANCE", label: "Finance", ready: false },
   { key: "DOCUMENTS", label: "Documents", ready: false },
   { key: "RFI", label: "RFI", ready: false },

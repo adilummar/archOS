@@ -42,6 +42,8 @@ import {
 interface Props {
   open: boolean;
   onClose: () => void;
+  /** A won lead that becomes this project: the form starts filled in, its client is fixed, and the saved draft is left alone. */
+  lead?: { id: string; clientId: string; name: string; location: string };
 }
 
 interface StaffOption {
@@ -182,7 +184,7 @@ function useIsWideViewport() {
   return useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE_QUERY).matches, () => true);
 }
 
-export function NewProjectDrawer({ open, onClose }: Props) {
+export function NewProjectDrawer({ open, onClose, lead }: Props) {
   const router = useRouter();
   const params = useParams<{ firmSlug: string }>();
   const firmSlug = params?.firmSlug ?? "demo";
@@ -223,7 +225,7 @@ export function NewProjectDrawer({ open, onClose }: Props) {
   const expanded = expandedPref && wideViewport;
 
   // ── form ──────────────────────────────────────────────────────────────────
-  const [rawForm, setForm] = useState<FormState>(EMPTY_FORM);
+  const [rawForm, setForm] = useState<FormState>(() => (lead ? { ...EMPTY_FORM, name: lead.name, clientId: lead.clientId, location: lead.location } : EMPTY_FORM));
   const [dirty, setDirty] = useState(false);
   const set = useCallback(<K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -240,7 +242,7 @@ export function NewProjectDrawer({ open, onClose }: Props) {
   const [error, setError] = useState("");
   const [showMissing, setShowMissing] = useState(false);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
-  const [draftChecked, setDraftChecked] = useState(false);
+  const [draftChecked, setDraftChecked] = useState(!!lead);
   const sectionRefs = useRef<Partial<Record<SectionId, HTMLDivElement | null>>>({});
 
   // Clients from the database, plus any added in this session that the list has not refetched yet.
@@ -415,7 +417,7 @@ export function NewProjectDrawer({ open, onClose }: Props) {
       if (form.isNewClient) {
         const newClientRecord = await createClientMut.mutateAsync({
           name: form.newClientName.trim(),
-          email: form.newClientEmail.trim() || "no-email@example.com",
+          email: form.newClientEmail.trim(),
         });
         useFirmStore.getState().addClient({
           id: newClientRecord.id,
@@ -450,6 +452,7 @@ export function NewProjectDrawer({ open, onClose }: Props) {
         startDate: form.startDate ? new Date(form.startDate).toISOString() : undefined,
         expectedEndDate: form.expectedEndDate ? new Date(form.expectedEndDate).toISOString() : undefined,
         contractors: form.contractors,
+        leadId: lead?.id,
         status: form.status,
         statusReason: onHold ? form.statusReason : undefined,
         statusEffectiveDate: onHold && form.statusEffectiveDate ? form.statusEffectiveDate : undefined,
@@ -457,7 +460,7 @@ export function NewProjectDrawer({ open, onClose }: Props) {
         statusNote: onHold ? form.statusNote.trim() || undefined : undefined,
       });
 
-      if (setupCtx?.draft) deleteDraftMut.mutate();
+      if (setupCtx?.draft && !lead) deleteDraftMut.mutate();
       toast(`Project ${project.code ? `${project.code} ` : ""}"${form.name.trim()}" created`, "success");
       resetForm();
       onClose();
@@ -601,6 +604,7 @@ export function NewProjectDrawer({ open, onClose }: Props) {
             ) : (
               <select
                 value={form.clientId}
+                disabled={!!lead}
                 onChange={(e) => set("clientId", e.target.value)}
                 style={inputStyle(isMissing("Client"))}
               >
@@ -622,7 +626,7 @@ export function NewProjectDrawer({ open, onClose }: Props) {
               style={inputStyle(false)}
             />
           )}
-          {canAddClient && (
+          {canAddClient && !lead && (
             <button type="button" onClick={() => set("isNewClient", !form.isNewClient)} style={linkBtnStyle}>
               {form.isNewClient ? "Select existing client" : "+ Add new client"}
             </button>
@@ -976,9 +980,11 @@ export function NewProjectDrawer({ open, onClose }: Props) {
         {missing.length > 0 && <span style={{ color: "var(--color-text-muted)", textAlign: "right" }}>{missing.join(" · ")}</span>}
       </div>
       <div style={{ display: "flex", gap: 8 }}>
-        <button type="button" onClick={handleSaveDraft} disabled={saveDraftMut.isPending || busy} style={footerGhostStyle}>
-          {saveDraftMut.isPending ? "Saving…" : "Save as draft"}
-        </button>
+        {!lead && (
+          <button type="button" onClick={handleSaveDraft} disabled={saveDraftMut.isPending || busy} style={footerGhostStyle}>
+            {saveDraftMut.isPending ? "Saving…" : "Save as draft"}
+          </button>
+        )}
         <button type="button" onClick={onClose} style={footerGhostStyle}>
           Cancel
         </button>

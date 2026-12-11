@@ -146,7 +146,7 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
       if (isNewClient) {
         const newClientRecord = await createClientMut.mutateAsync({
           name: newClientName.trim(),
-          email: newClientEmail.trim() || "no-email@example.com",
+          email: newClientEmail.trim(),
         });
 
         useFirmStore.getState().addClient({

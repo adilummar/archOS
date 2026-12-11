@@ -204,6 +204,8 @@ model User {
   organisedMeetings             Meeting[]                     @relation("MeetingOrganiser")
   profile                       UserProfile?                  @relation("ProfileOwner")
   projectDrafts                 ProjectDraft[]                @relation("ProjectDraftOwner")
+  leads Lead[] @relation("LeadOwner")
+  leadNotes LeadNote[] @relation("LeadNoteAuthor")
   alertStates                   AlertState[]
 
   @@index([firmId])
@@ -239,15 +241,69 @@ model Client {
   name          String
   company       String?
   phone         String?
-  email         String
+  email         String // "" = not known
   address       String?
+  stateCode     String   @default("") // GST state code
   gstin         String?
   portalEnabled Boolean  @default(false)
   notes         String?
   createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
 
   projects Project[]
+  leads    Lead[]
 
+  @@unique([id, firmId])
+  @@index([firmId])
+}
+
+/// Somebody who may become a client (migration 20261221). Admin sees every lead, others only the ones given to them.
+model Lead {
+  id           String     @id @default(uuid())
+  firmId       String
+  name         String
+  company      String     @default("")
+  phone        String     @default("")
+  email        String     @default("")
+  projectType  String     @default("")
+  location     String     @default("")
+  expectedFee  Decimal?   @db.Decimal(12, 2) // INR; Admin and Accounts only
+  source       String     @default("other") // src/lib/crm.ts LEAD_SOURCES
+  stage        String     @default("new") // new | contacted | proposal_sent | negotiation | won | lost
+  ownerId      String
+  owner        User       @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  followUpDate String? // YYYY-MM-DD, open leads only
+  followUpNote String     @default("")
+  lostReason   String     @default("")
+  closedAt     DateTime?
+  clientId     String?
+  client       Client?    @relation(fields: [clientId, firmId], references: [id, firmId], onDelete: Restrict)
+  projectId    String?    @unique
+  project      Project?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  createdById  String
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @default(now()) @updatedAt
+  notes        LeadNote[]
+
+  @@unique([id, firmId])
+  @@index([firmId, stage])
+  @@index([ownerId])
+  @@index([clientId])
+}
+
+/// Calls, notes and stage changes of a lead (append-only).
+model LeadNote {
+  id          String   @id @default(uuid())
+  firmId      String
+  leadId      String
+  lead        Lead     @relation(fields: [leadId, firmId], references: [id, firmId], onDelete: Cascade)
+  kind        String   @default("note") // note | call | meeting | message | change
+  text        String
+  createdById String
+  createdBy   User     @relation("LeadNoteAuthor", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime @default(now())
+
+  @@index([leadId, createdAt])
   @@index([firmId])
 }
 
@@ -301,6 +357,7 @@ model Project {
   siteVisits  SiteVisit[]
   siteReports SiteReport[]
   contractors ProjectContractor[]
+  lead        Lead?
 
   @@unique([firmId, code])
   @@index([firmId])

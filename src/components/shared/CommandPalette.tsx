@@ -8,14 +8,13 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useRouter, useParams } from "next/navigation";
-import { Search, Folder, CheckSquare, FileText, Users, TrendingUp, MessageSquare, X } from "lucide-react";
+import { Search, Folder, CheckSquare, FileText, Users, MessageSquare, X } from "lucide-react";
 import { useProjectStore } from "../../lib/store/project.store";
 import { useTasks } from "@/hooks/useTasks";
 import { useStaff } from "@/hooks/useStaff";
 import { useTaskStore } from "../../lib/store/task.store";
 import { useFileStore } from "../../lib/store/file.store";
 import { useFirmStore } from "../../lib/store/firm.store";
-import { useCrmStore } from "../../lib/store/crm.store";
 import { useRfiStore } from "../../lib/store/rfi.store";
 import { useAuthStore } from "../../lib/store/auth.store";
 
@@ -28,7 +27,7 @@ interface ResultItem {
   href: string;
 }
 
-const GROUP_ORDER = ["Projects", "Tasks", "Files", "Team", "Leads", "RFIs"];
+const GROUP_ORDER = ["Projects", "Tasks", "Files", "Team", "RFIs"];
 
 function highlight(text: string, query: string) {
   if (!query) return <>{text}</>;
@@ -63,7 +62,6 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const users = useFirmStore((s) => s.users);
   const clients = useFirmStore((s) => s.clients);
   const contractors = useFirmStore((s) => s.contractors);
-  const leads = useCrmStore((s) => s.leads);
   const rfis = useRfiStore((s) => s.rfis);
 
   const [query, setQuery] = useState("");
@@ -161,21 +159,6 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
           group: "Team",
           icon: <Users size={14} strokeWidth={1.5} />,
           href: `/${firmSlug}/settings`,
-        });
-      });
-
-    // Leads / CRM
-    leads
-      .filter((l) => l.firmId === firm?.id && (l.name.toLowerCase().includes(q) || l.projectType.toLowerCase().includes(q)))
-      .slice(0, 3)
-      .forEach((l) => {
-        results.push({
-          id: `lead-${l.id}`,
-          label: l.name,
-          sublabel: `${l.projectType} · ${l.stage}`,
-          group: "Leads",
-          icon: <TrendingUp size={14} strokeWidth={1.5} />,
-          href: `/${firmSlug}/crm`,
         });
       });
 

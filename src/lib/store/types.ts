@@ -11,8 +11,6 @@ export type FileCategory =
   | 'architectural' | 'structural' | 'electrical' | 'interior'
   | 'landscape' | 'document' | 'photo' | 'report' | 'contract' | 'other'
 export type MeetingMode = 'in_person' | 'phone' | 'google_meet' | 'teams' | 'site_visit'
-export type LeadStage = 'new' | 'contacted' | 'proposal_sent' | 'negotiation' | 'won' | 'lost'
-export type LeadSource = 'referral' | 'walk_in' | 'social_media' | 'website' | 'cold_call' | 'other'
 export type ExpenseCategory = 'site_visit' | 'client_meeting' | 'materials' | 'travel' | 'printing' | 'other'
 export type InvoiceStatus = 'draft' | 'sent' | 'partially_paid' | 'paid' | 'overdue'
 export type RFIStatus = 'open' | 'responded' | 'closed'
@@ -335,19 +333,6 @@ export interface SalaryRecord {
   id: string; firmId: string; userId: string; month: string
   amount: number; status: 'pending' | 'paid'; paidDate?: string; paidById?: string
   createdAt?: string
-}
-
-export interface LeadNote {
-  id: string; content: string; createdById: string; createdAt: string
-}
-
-export interface Lead {
-  id: string; firmId: string; name: string; company?: string
-  phone: string; email: string; projectType: string; estimatedValue?: number
-  location?: string; source: LeadSource; stage: LeadStage
-  assignedToId?: string; notes: LeadNote[]; followUpDate?: string
-  convertedProjectId?: string; lostReason?: string
-  createdAt: string; updatedAt: string
 }
 
 export interface ChatMessage {

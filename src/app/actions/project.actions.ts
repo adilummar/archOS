@@ -132,12 +132,3 @@ export async function getTemplatesByFirm(firmId: string) {
   return result;
 }
 
-/** @deprecated Migrated to TanStack Query API: /api/v1/projects */
-export async function createClient(data: { firmId: string; name: string; email: string; }) {
-  const ctx = await getCtx();
-  const result = await Service.createClient(ctx, data);
-  revalidatePath("/[firmSlug]/projects/[projectId]", "page");
-  revalidatePath("/[firmSlug]/tasks", "page");
-  return result;
-}
-

@@ -47,7 +47,8 @@ function getPageTitle(pathname: string): string {
   if (primary === "meetings") return "Meetings";
   if (primary === "rfi") return "RFIs";
   if (primary === "site-reports") return "Site Reports";
-  if (primary === "crm") return "CRM";
+  if (primary === "crm") return "Leads";
+  if (primary === "clients") return "Clients";
   if (primary === "finance") return "Finance";
   if (primary === "change-requests") return "Change Requests";
   if (primary === "variation-orders") return "Variation Orders";
@@ -88,6 +89,7 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
       rfi: "RFI",
       "site-reports": "SITE_REPORTS",
       crm: "CRM",
+      clients: "CRM",
       finance: "FINANCE",
       "change-requests": "CHANGE_REQUESTS",
       "variation-orders": "VARIATION_ORDERS"

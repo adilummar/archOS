@@ -21,7 +21,6 @@ import { usePunchlistStore } from "../store/punchlist.store";
 import { useSitereportStore } from "../store/sitereport.store";
 import { useMeetingStore } from "../store/meeting.store";
 import { useFinanceStore } from "../store/finance.store";
-import { useCrmStore } from "../store/crm.store";
 import { useChatStore } from "../store/chat.store";
 
 import type {
@@ -48,8 +47,6 @@ import type {
   Invoice,
   InvoiceLineItem,
   SalaryRecord,
-  Lead,
-  LeadNote,
   ChatMessage,
 } from "../store/types";
 
@@ -967,81 +964,6 @@ export const CDA_SALARIES: SalaryRecord[] = [
   { id: "sal-rahul-3", firmId: CDA, userId: "u-rahul", month: "2025-07", amount: 95000, status: "pending" },
 ];
 
-// ─── CDA CRM ───────────────────────────────────────────────────────────────────
-
-const mkNote = (content: string, createdById: string, daysAgo: number): LeadNote => ({
-  id: `ln-${createdById}-${daysAgo}`,
-  content,
-  createdById,
-  createdAt: iso(-daysAgo),
-});
-
-export const CDA_LEADS: Lead[] = [
-  {
-    id: "lead-001", firmId: CDA, name: "Hameed Ibrahim", company: "Ibrahim Exports",
-    phone: "+91 98470 80001", email: "hameed@ibrahimexports.in",
-    projectType: "Commercial Warehouse", estimatedValue: 18000000,
-    location: "Feroke, Kozhikode", source: "referral", stage: "proposal_sent",
-    assignedToId: "u-arjun",
-    notes: [
-      mkNote("Called — interested in a 5000 sqft warehouse. Budget ₹1.8Cr.", "u-arjun", 15),
-      mkNote("Site visit done. Sent preliminary scope document.", "u-arjun", 8),
-    ],
-    followUpDate: d(3), createdAt: iso(-15), updatedAt: iso(-8),
-  },
-  {
-    id: "lead-002", firmId: CDA, name: "Anjali Nambiar",
-    phone: "+91 94470 80002", email: "anjali.n@gmail.com",
-    projectType: "Residential Villa", estimatedValue: 7500000,
-    location: "Thondayad, Kozhikode", source: "website", stage: "contacted",
-    assignedToId: "u-divya",
-    notes: [mkNote("Enquiry via website. Called back — 3000 sqft family residence.", "u-divya", 5)],
-    followUpDate: d(1), createdAt: iso(-5), updatedAt: iso(-5),
-  },
-  {
-    id: "lead-003", firmId: CDA, name: "Church of South India, Kozhikode",
-    phone: "+91 97890 80003", email: "diocese.kzd@csi.in",
-    projectType: "Institutional — Community Hall", estimatedValue: 12000000,
-    location: "Palayam, Kozhikode", source: "referral", stage: "negotiation",
-    assignedToId: "u-arjun",
-    notes: [
-      mkNote("Met diocesan council. 800-seat community hall needed.", "u-arjun", 25),
-      mkNote("Submitted fee proposal. Negotiating 4% vs 3.5% of project value.", "u-arjun", 10),
-    ],
-    followUpDate: d(7), createdAt: iso(-25), updatedAt: iso(-10),
-  },
-  {
-    id: "lead-004", firmId: CDA, name: "Shine Thomas",
-    phone: "+91 98950 80004", email: "shine.thomas@gmail.com",
-    projectType: "Residential Extension", estimatedValue: 2000000,
-    location: "Puthiyara, Kozhikode", source: "walk_in", stage: "won",
-    assignedToId: "u-rahul",
-    convertedProjectId: "p-fathima-cottage",
-    notes: [mkNote("Walk-in enquiry. Budget fit. Converted to project.", "u-rahul", 12)],
-    createdAt: iso(-20), updatedAt: iso(-12),
-  },
-  {
-    id: "lead-005", firmId: CDA, name: "Kerala Tourism Development Corporation",
-    phone: "+91 471 2321132", email: "projects@keralatourism.gov.in",
-    projectType: "Heritage Hotel Renovation", estimatedValue: 60000000,
-    location: "Beypore, Kozhikode", source: "cold_call", stage: "new",
-    assignedToId: "u-arjun", notes: [],
-    createdAt: iso(-2), updatedAt: iso(-2),
-  },
-  {
-    id: "lead-006", firmId: CDA, name: "Rajesh Mohan",
-    phone: "+91 96330 80006", email: "rajesh.m@gmail.com",
-    projectType: "Residential", estimatedValue: 4500000,
-    location: "Mavoor Road, Kozhikode", source: "social_media", stage: "lost",
-    lostReason: "Client went with a cheaper contractor directly",
-    notes: [
-      mkNote("Instagram DM — interested in interior design + build.", "u-divya", 30),
-      mkNote("Lost — client not ready for professional fees.", "u-divya", 20),
-    ],
-    createdAt: iso(-30), updatedAt: iso(-20),
-  },
-];
-
 // ─── CDA Chat ─────────────────────────────────────────────────────────────────
 
 export const CDA_CHAT: ChatMessage[] = [
@@ -1231,10 +1153,6 @@ export function seedAllStores(): void {
     expenses: [...s.expenses, ...CDA_EXPENSES],
     invoices: [...s.invoices, ...CDA_INVOICES],
     salaries: [...s.salaries, ...CDA_SALARIES],
-  }));
-
-  useCrmStore.setState((s) => ({
-    leads: [...s.leads, ...CDA_LEADS],
   }));
 
   useChatStore.setState((s) => ({
