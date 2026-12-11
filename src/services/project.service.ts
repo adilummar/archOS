@@ -413,7 +413,9 @@ export async function updateProject(ctx: AuthContext, projectId: string, input: 
     if (data.teamLeadId) { await validateTeamLead(tx, ctx.firmId, data.teamLeadId); }
     if (data.staffIds && Array.isArray(data.staffIds)) await validateStaffIds(tx, ctx.firmId, data.staffIds);
 
-    if (data.clientName && existing.clientId) {
+    // Edit Key Details sends only a name: that corrects the client's own record. A payload with a clientId picks a client (often another one),
+    // so it must not rename the client the project had before.
+    if (data.clientName && existing.clientId && data.clientId === undefined) {
       await tx.client.update({
         where: { id: existing.clientId },
         data: { name: data.clientName.trim() },
