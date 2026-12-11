@@ -20,7 +20,7 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
         <div className="mb-8 px-2 max-md:mb-0 max-md:flex-1">
           <h1 className="font-bold text-lg text-accent tracking-wider">ARCH OS <span className="text-xs text-muted">PLATFORM</span></h1>
         </div>
-        <nav className="flex flex-col gap-2 flex-1 max-md:flex-row max-md:order-last max-md:basis-full">
+        <nav className="flex flex-col gap-2 flex-1 max-md:flex-row max-md:order-last max-md:basis-full max-md:gap-0 max-md:justify-between max-md:overflow-x-auto max-md:[&>a]:px-2">
           <Link href="/super-admin" className="px-3 py-2 rounded hover:bg-accent-muted text-muted hover:text-accent transition-colors">Dashboard</Link>
           <Link href="/super-admin/firms" className="px-3 py-2 rounded hover:bg-accent-muted text-muted hover:text-accent transition-colors">Firms</Link>
           <Link href="/super-admin/plans" className="px-3 py-2 rounded hover:bg-accent-muted text-muted hover:text-accent transition-colors">Plans</Link>
