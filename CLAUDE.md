@@ -43,7 +43,7 @@ See docs/handoff/DECISIONS_LOG.md.
 | Module | Data source |
 |---|---|
 | Projects, stages, templates, categories, scope | Database |
-| Tasks, subtasks, review cycles | Database |
+| Tasks, subtasks, review cycles, task comments | Database |
 | Staff, users, onboarding | Database |
 | Attendance, breaks, leave, holidays | Database |
 | Activity log | Database |
