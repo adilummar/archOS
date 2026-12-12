@@ -38,9 +38,11 @@ function TaskListRowImpl({ task, project, firmTimezone, todayLocalStr, onOpen, o
   const [assignOpen, setAssignOpen] = useState(false);
   const firmSlug = useParams<{ firmSlug: string }>()?.firmSlug;
   const isDone = ["done", "completed", "approved"].includes(task.status);
+  // A task in review waits on the reviewer: it is labelled In Review, never Overdue / Due Today (owner 2026-12-13).
+  const inReview = task.status === "submitted_for_review" || task.status === "review";
   const taskDueDateStr = task.dueDate ? getDateInTimezone(task.dueDate, firmTimezone) : "";
-  const isOverdue = !isDone && Boolean(taskDueDateStr && taskDueDateStr < todayLocalStr);
-  const isDueToday = !isDone && Boolean(taskDueDateStr && taskDueDateStr === todayLocalStr);
+  const isOverdue = !isDone && !inReview && Boolean(taskDueDateStr && taskDueDateStr < todayLocalStr);
+  const isDueToday = !isDone && !inReview && Boolean(taskDueDateStr && taskDueDateStr === todayLocalStr);
 
   const projectName = project?.name || "General Project";
 

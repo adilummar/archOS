@@ -17,7 +17,7 @@ const FUTURE = "2026-12-20T00:00:00.000Z";
 const t = (status: string, dueDate?: string | null) => ({ status, dueDate: dueDate ?? null });
 
 console.log("=== All = working list, Done separate ===");
-const statuses = ["todo", "assigned", "active", "in_progress", "revision_requested", "submitted_for_review", "review", "blocked", "on_hold"];
+const statuses = ["todo", "assigned", "active", "in_progress", "revision_requested", "blocked", "on_hold"];
 for (const s of statuses) assert(matchesProfileTaskFilter(t(s), "all", NOW) && !matchesProfileTaskFilter(t(s), "done", NOW), `${s}: in All, not in Done`);
 for (const s of ["completed", "done", "approved"]) assert(!matchesProfileTaskFilter(t(s), "all", NOW) && matchesProfileTaskFilter(t(s), "done", NOW), `${s}: in Done, NOT in All`);
 
@@ -41,14 +41,22 @@ assert(isProfileTaskOverdue(t("completed", PAST), NOW) === false && isProfileTas
 assert(isProfileTaskOverdue(t("todo", "not-a-date"), NOW) === false, "invalid due date is not overdue");
 assert(isProfileTaskOverdue({ status: "todo", dueDate: new Date("2026-11-24T00:00:00Z") }, NOW) === true, "accepts Date objects");
 
+console.log("=== In review: its own pill, not in All (owner 2026-12-13) ===");
+for (const s of ["submitted_for_review", "review"]) {
+  assert(!matchesProfileTaskFilter(t(s), "all", NOW) && matchesProfileTaskFilter(t(s), "in_review", NOW) && !matchesProfileTaskFilter(t(s), "done", NOW), `${s}: In review only`);
+  assert(!matchesProfileTaskFilter(t(s, PAST), "overdue", NOW), `${s} past its due date: not overdue (waiting on the reviewer)`);
+}
+assert(matchesProfileTaskFilter(t("revision_requested"), "all", NOW) && !matchesProfileTaskFilter(t("revision_requested"), "in_review", NOW), "returned for changes: back in All");
+
 console.log("=== counts add up ===");
 const mixed = [t("todo"), t("in_progress", PAST), t("review"), t("blocked", FUTURE), t("completed"), t("done"), t("approved"), t("cancelled", PAST)];
 const c = profileTaskCounts(mixed, NOW);
-assert(c.all === 4, `All = 4 working tasks (got ${c.all})`);
+assert(c.all === 3, `All = 3 working tasks (got ${c.all})`);
+assert(c.in_review === 1, `In review = 1 (got ${c.in_review})`);
 assert(c.done === 3, `Done = 3 finished tasks (got ${c.done})`);
 assert(c.in_progress === 1, `In progress = 1 (got ${c.in_progress})`);
 assert(c.overdue === 1, `Overdue = 1 (got ${c.overdue})`);
-assert(c.all + c.done + 1 === mixed.length, "All + Done + the cancelled one = every task (no overlap, nothing lost)");
+assert(c.all + c.in_review + c.done + 1 === mixed.length, "All + In review + Done + the cancelled one = every task (no overlap, nothing lost)");
 const empty = profileTaskCounts([], NOW);
 assert(empty.all === 0 && empty.done === 0 && empty.in_progress === 0 && empty.overdue === 0, "no tasks: all counts are 0");
 

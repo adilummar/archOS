@@ -35,7 +35,7 @@ import { ClientRevisionQueuePanel } from "@/components/tasks/ClientRevisionQueue
 import { MyClientRevisions } from "@/components/tasks/MyClientRevisions";
 import { WorkSessionReviewPanel } from "@/components/workspace/WorkSessionReviewPanel";
 import { useClientRevisionOverlay } from "@/hooks/useClientRevisions";
-import { computeTasksOverview, computeStaffWorkload, isOverviewInProgress } from "@/lib/task-overview";
+import { computeTasksOverview, computeStaffWorkload, isOverviewInProgress, isInReviewStatus } from "@/lib/task-overview";
 import { isTaskCompleted } from "@/lib/task-utils";
 import { groupTasksByAssignee, groupTasksByProject, UNASSIGNED_GROUP_KEY, NO_PROJECT_GROUP_KEY } from "@/lib/task-grouping";
 import { StaffWorkloadSummary } from "@/components/tasks/StaffWorkloadSummary";
@@ -107,7 +107,7 @@ export default function TasksPage() {
 
   // View & Filter States
   const [view, setView] = useState<"list" | "kanban">("list");
-  const [taskFilter, setTaskFilter] = useState<"all" | "in_progress" | "overdue" | "done">("all");
+  const [taskFilter, setTaskFilter] = useState<"all" | "in_progress" | "in_review" | "overdue" | "done">("all");
   const [priorityFilter, setPriorityFilter] = useState<"all" | Priority>("all");
   const [projectFilter, setProjectFilter] = useState("all");
   const [showMyTasksOnly, setShowMyTasksOnly] = useState(false);
@@ -189,7 +189,7 @@ export default function TasksPage() {
   const [syncedFilterParam, setSyncedFilterParam] = useState<string | null>(null);
   if (filterParam !== syncedFilterParam) {
     setSyncedFilterParam(filterParam);
-    if (filterParam === "overdue" || filterParam === "in_progress" || filterParam === "done") setTaskFilter(filterParam);
+    if (filterParam === "overdue" || filterParam === "in_progress" || filterParam === "in_review" || filterParam === "done") setTaskFilter(filterParam);
   }
   const wantsNewTask = (newParam === "1" || newParam === "true") && canCreateTask;
   const [syncedWantsNewTask, setSyncedWantsNewTask] = useState(false);
@@ -235,6 +235,8 @@ export default function TasksPage() {
       if (t.firmId !== firm.id) return false;
       // Must have an actual, valid assignment
       if (!t.assigneeId) return false;
+      // Archived tasks are hidden everywhere (the overview strip and the dashboard already leave them out).
+      if (t.isArchived) return false;
       return true;
     });
 
@@ -282,13 +284,15 @@ export default function TasksPage() {
       (t) => effectiveStaff === "all" || t.assigneeId === effectiveStaff
     );
     return {
-      // "All" is the working list: finished tasks have their own "Done" pill.
-      all: scoped.filter((t) => !isTaskCompleted(t.status)).length,
+      // "All" is the working list: finished tasks have their own "Done" pill, tasks waiting for review their own "In review" pill
+      // (owner 2026-12-13). A task returned for changes is a working status again, so it is back in All.
+      all: scoped.filter((t) => !isTaskCompleted(t.status) && !isInReviewStatus(t.status)).length,
+      in_review: scoped.filter((t) => isInReviewStatus(t.status)).length,
       done: scoped.filter((t) => isTaskCompleted(t.status)).length,
       in_progress: scoped.filter((t) => isOverviewInProgress(t)).length,
       overdue: scoped.filter((t) => {
         const isDone = ["completed", "done", "approved"].includes(t.status);
-        if (isDone || !t.dueDate) return false;
+        if (isDone || t.status === "cancelled" || isInReviewStatus(t.status) || !t.dueDate) return false;
         const dueStr = getDateInTimezone(t.dueDate, firmTimezone);
         return dueStr ? dueStr < todayLocalStr : false;
       }).length,
@@ -349,7 +353,10 @@ export default function TasksPage() {
     }
 
     if (taskFilter === "all") {
-      result = result.filter((t) => !isTaskCompleted(t.status));
+      // The Kanban board keeps its review column: there "All" is every open task, review included.
+      result = result.filter((t) => !isTaskCompleted(t.status) && (view === "kanban" || !isInReviewStatus(t.status)));
+    } else if (taskFilter === "in_review") {
+      result = result.filter((t) => isInReviewStatus(t.status));
     } else if (taskFilter === "done") {
       result = result.filter((t) => isTaskCompleted(t.status));
     } else if (taskFilter === "in_progress") {
@@ -357,7 +364,7 @@ export default function TasksPage() {
     } else if (taskFilter === "overdue") {
       result = result.filter((t) => {
         const isDone = ["completed", "done", "approved"].includes(t.status);
-        if (isDone || !t.dueDate) return false;
+        if (isDone || t.status === "cancelled" || isInReviewStatus(t.status) || !t.dueDate) return false;
         const dueStr = getDateInTimezone(t.dueDate, firmTimezone);
         return dueStr ? dueStr < todayLocalStr : false;
       });
@@ -382,7 +389,7 @@ export default function TasksPage() {
     // Deterministic urgency order (overdue, due today, upcoming, no date, completed; then priority, then title).
     // Pure, pre-keyed sorter shared with its equivalence test (perf audit B2.1).
     return sortTasksByUrgency(result, firmTimezone, todayLocalStr);
-  }, [authorizedTasks, effectiveStaff, taskFilter, priorityFilter, projectFilter, deferredSearch, allProjectById, firmTimezone, todayLocalStr]);
+  }, [authorizedTasks, effectiveStaff, taskFilter, priorityFilter, projectFilter, deferredSearch, allProjectById, firmTimezone, todayLocalStr, view]);
 
   // Group By Assignee / Project: view-only partition of filteredTasks (list view). Each task appears once.
   const projectNameOf = useCallback(
@@ -757,6 +764,24 @@ export default function TasksPage() {
               }}
             >
               In progress {counts.in_progress}
+            </button>
+
+            <button
+              type="button"
+              className="staff-pill"
+              data-testid="pill-in-review"
+              onClick={() => setTaskFilter("in_review")}
+              title="Submitted and waiting for review. Approved tasks move to Done; tasks returned for changes come back to All."
+              style={{
+                color: taskFilter === "in_review" ? "#C4B5FD" : "#8C877D",
+                borderColor: taskFilter === "in_review" ? "#C4B5FD" : "#2B2B2B",
+                background: taskFilter === "in_review" ? "rgba(196, 181, 253, 0.15)" : "transparent",
+                cursor: "pointer",
+                minHeight: 38,
+                padding: "6px 16px",
+              }}
+            >
+              In review {counts.in_review}
             </button>
 
             <button

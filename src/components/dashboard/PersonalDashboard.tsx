@@ -129,7 +129,7 @@ function OpenTasksCard({ summary, slug, role }: { summary: DashboardSummary | un
         <div className="flex flex-col items-end gap-2">
           <div className="flex gap-2 flex-wrap justify-end">
             <button type="button" style={chip} onClick={go(`/${slug}/tasks?filter=due_today`)}>Due today {T ? T.dueToday : "—"}</button>
-            <button type="button" style={chip} onClick={go(`/${slug}/tasks${role === "staff" ? "" : "?section=approvals"}`)}>In review {T ? T.inReview : "—"}</button>
+            <button type="button" style={chip} onClick={go(`/${slug}/tasks${role === "staff" ? "?filter=in_review" : "?section=approvals"}`)}>In review {T ? T.inReview : "—"}</button>
           </div>
           <div className="flex gap-3" style={{ fontSize: 11, color: MUTED }}>
             <span className="inline-flex items-center gap-1"><span style={{ width: 12, height: 2, background: GREEN, display: "inline-block" }} /> Done</span>

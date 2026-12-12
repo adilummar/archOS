@@ -103,7 +103,7 @@ export default function StaffDetailPage() {
   const isAdmin = currentUser?.role === "admin";
 
   // Tab 2 (Tasks) Filter
-  const [taskFilter, setTaskFilter] = useState<"all" | "in_progress" | "overdue" | "done">("all");
+  const [taskFilter, setTaskFilter] = useState<"all" | "in_progress" | "in_review" | "overdue" | "done">("all");
 
   // Tab 3 (Projects) Filter
   const [projectFilter, setProjectFilter] = useState<"all" | "active" | "on_hold">("all");
@@ -1158,6 +1158,21 @@ export default function StaffDetailPage() {
                 }}
               >
                 In progress {taskCounts.in_progress}
+              </button>
+
+              <button
+                type="button"
+                className="staff-pill"
+                onClick={() => setTaskFilter("in_review")}
+                title="Submitted and waiting for review"
+                style={{
+                  color: taskFilter === "in_review" ? "#C4B5FD" : "#8C877D",
+                  borderColor: taskFilter === "in_review" ? "#C4B5FD" : "#2B2B2B",
+                  background: taskFilter === "in_review" ? "rgba(196, 181, 253, 0.15)" : "transparent",
+                  cursor: "pointer",
+                }}
+              >
+                In review {taskCounts.in_review}
               </button>
 
               <button
