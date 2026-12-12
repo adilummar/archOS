@@ -14,6 +14,7 @@ import { StaffHeroTimers } from "@/components/dashboard/StaffHeroTimers";
 import { StaleSessionBanner } from "@/components/dashboard/StaffMyDay";
 import { MyTasksPanel } from "@/components/dashboard/MyTasksPanel";
 import { StaffCalendar } from "@/components/dashboard/StaffCalendar";
+import { PersonalDashboardGrid, agendaLines } from "@/components/dashboard/PersonalDashboard";
 
 /**
  * Ticking leaf components (perf audit F-06): the 1 Hz clock used to live in DashboardPage state,
@@ -80,6 +81,7 @@ export default function DashboardPage() {
         .concat(myEvents.meetings || myEvents.siteVisits ? " Scheduled" : "")
     : "";
   const team = summary?.team ?? null;
+  const personalDash = user?.role === "staff" || user?.role === "team_lead";
   const showStaffTile = user?.role !== "staff" && (!summary || summary.team !== null);
   const maxOpen = Math.max(1, ...(team?.rows ?? []).map((r) => r.open));
   const STATE_COLOR: Record<string, string> = { present: "#9FE8B5", late: "#FFC38A", leave: "#8FC0FF", absent: "#FF9A8F", off: "#8C877D" };
@@ -164,7 +166,7 @@ export default function DashboardPage() {
             >
               <LiveGreeting />,
               <br />
-              {firm.name || user.name.split(" ")[0]}
+              {personalDash ? user.name.split(" ")[0] : firm.name || user.name.split(" ")[0]}
             </div>
 
             {/* 2px Solid White Divider */}
@@ -185,7 +187,15 @@ export default function DashboardPage() {
                 fontWeight: 400,
               }}
             >
-              {(summary
+              {personalDash && summary?.personal ? (
+                agendaLines(summary).map((l, i, arr) => (
+                  <span key={i} data-testid="dash-agenda-line">
+                    <b style={{ fontWeight: 500, color: "#F3F1EE" }}>{l.head}</b>
+                    <span style={{ fontSize: 12, color: "#CFCAC4" }}> · {l.rest}</span>
+                    {i < arr.length - 1 ? <br /> : null}
+                  </span>
+                ))
+              ) : (summary
                 ? [
                     `${summary.tasks.dueToday} Deadline${summary.tasks.dueToday === 1 ? "" : "s"} Today`,
                     ...(summary.approvals
@@ -219,13 +229,25 @@ export default function DashboardPage() {
         {/* Flexible Vertical Spacer */}
         <div className="m-dash-gap" style={{ flex: 1, minHeight: 24 }} />
 
+        {personalDash && (
+          <PersonalDashboardGrid
+            summary={summary}
+            firmId={firmId}
+            slug={params.firmSlug}
+            role={user.role}
+            alertsOn={!!firm.enabledFeatures?.includes("ALERTS")}
+          />
+        )}
+
         {/* Dashboard Grid — Responsive across Desktop, Tablet, and Mobile with flexible row sizing */}
         <section
           className="m-dash-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-3.5"
           style={{
             gridAutoRows: "minmax(236px, auto)",
+            marginTop: personalDash ? 14 : undefined,
           }}
         >
+          {!personalDash && (<>
           {/* =========================================================================
               ROW 1, COLS 1-2: OPEN TASKS CHART TILE (Refined & Unclipped)
              ========================================================================= */}
@@ -638,12 +660,19 @@ export default function DashboardPage() {
           </article>
           )}
 
+          </>)}
+
+          {/* Team Lead (personal dashboard): Quick Actions next to the Team tile */}
+          {personalDash && user.role === "team_lead" && (
+            <AttendanceTimerTile firmSlug={params.firmSlug} firmId={firmId} userId={user?.id || ""} role={user?.role} />
+          )}
+
 {/* =========================================================================
               ROW 2, COLS 3-4: TEAM TILE (open tasks and today's real check-in; Admin / Team Lead / Accounts only)
              ========================================================================= */}
           {showStaffTile && (
           <article
-            className={`m-dash-team t cursor-pointer col-span-1 md:col-span-2 ${user.role === "team_lead" ? "lg:col-span-4" : "lg:col-span-2"} flex flex-col justify-between`}
+            className={`m-dash-team t cursor-pointer col-span-1 md:col-span-2 ${user.role === "team_lead" ? "lg:col-span-3" : "lg:col-span-2"} flex flex-col justify-between`}
             onClick={() => router.push(`/${params.firmSlug}/staff`)}
             style={{ padding: "16px 18px", gap: 8, minHeight: 236 }}
           >

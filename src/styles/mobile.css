@@ -484,6 +484,10 @@
   .m-dash-staff .m-dash-grid > [data-testid="staff-calendar"] {
     order: 5;
   }
+  /* personal dashboard (rows 190+): the workday timer stays the first card on a phone */
+  .m-dash-staff [data-testid="personal-dashboard"] > [data-testid="pd-timer"] {
+    order: -1;
+  }
   /* kept empty on purpose on desktop; on a phone it would only be a blank box to scroll past */
   .m-dash-staff .m-dash-grid > [data-testid="staff-overview-empty"] {
     display: none;
