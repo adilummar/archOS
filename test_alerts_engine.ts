@@ -307,5 +307,21 @@ console.log("\n[rules merge]");
   check(ALERT_RULE_DEFAULTS.escalation.days === 7, "escalation default is 7 days (owner 2026-12-10)");
 }
 
+console.log("\n[task mention]");
+{
+  const i = base();
+  const m = { commentId: "c1", taskId: "t9", taskTitle: "Working drawings", projectId: "P1", projectName: "Farm House", authorId: L, at: ist("2026-12-10T11:00"), excerpt: "Please check @Afsal", recipientIds: [S1] };
+  i.mentions = [m, { ...m, commentId: "c2", recipientIds: [] }];
+  const al = of(run(i).alerts, "task_mention");
+  check(al.length === 1, "one alert per comment that still has a recipient");
+  check(al[0]?.key === "task_mention:c1" && same(al[0].recipientIds, [S1]), "keyed by the comment, sent only to the mentioned person");
+  check(al[0]?.title === 'Lena mentioned you on "Working drawings"' && al[0].detail === "Please check @Afsal", "title names the author and task; detail is the comment");
+  check(al[0]?.kind === "update" && al[0].severity === "update" && al[0].link?.kind === "task" && al[0].link.id === "t9", "an update alert that opens the task");
+  i.rules = mergeRules([{ ruleKey: "task_mention", enabled: false }]);
+  check(of(run(i).alerts, "task_mention").length === 0, "turning the rule off stops it");
+  const r = mergeRules([{ ruleKey: "task_mention", sentTo: ["admin"] }]);
+  check(r.task_mention.sentTo.length === 0, "a stored recipient list is ignored for the mention rule");
+}
+
 console.log(`\n=== alerts engine: ${pass} passed, ${fail} failed ===`);
 if (fail) process.exit(1);

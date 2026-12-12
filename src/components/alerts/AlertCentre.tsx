@@ -28,7 +28,7 @@ const isArea = (t: string): t is AlertArea => Object.hasOwn(AREA_LABEL, t);
 
 export const RULE_TAG: Record<AlertRuleKey, string> = {
   task_untouched: "Untouched", task_unassigned: "Unassigned", task_overdue: "Overdue", project_inactive: "Inactive", milestone_at_risk: "Milestone",
-  task_submitted: "Submitted", task_returned: "Returned", task_approved: "Approved", leave_clash: "Leave clash", staff_load: "Over load",
+  task_submitted: "Submitted", task_returned: "Returned", task_approved: "Approved", task_mention: "Mention", leave_clash: "Leave clash", staff_load: "Over load",
   late_checkins: "Attendance", visit_report_missing: "Report missing", minutes_missing: "Minutes", meeting_reminder: "Reminder", lead_follow_up: "Follow up", payment_ready: "Ready to bill", escalation: "Escalation",
 };
 const SEV_COLOR = { critical: C.red, warning: C.amber, update: C.blue, done: C.green } as const;
@@ -58,9 +58,11 @@ function groupOf(a: AlertView): "today" | "week" | "earlier" {
 const GROUP_LABEL = { today: "Needs action today", week: "This week", earlier: "Earlier" } as const;
 const important = (a: AlertView) => a.severity !== "done";
 
-function linkFor(slug: string, a: { link: AlertView["link"] }): string | null {
+function linkFor(slug: string, a: { link: AlertView["link"]; rule?: AlertView["rule"] }): string | null {
   const l = a.link;
   if (!l) return null;
+  // A mention opens the task panel itself (the comment is in its Timeline), not the project task list.
+  if (a.rule === "task_mention" && l.kind === "task") return `/${slug}/tasks?task=${l.id}`;
   if (l.kind === "staff") return `/${slug}/staff/${l.id}`;
   if (l.kind === "lead") return `/${slug}/crm?lead=${l.id}`;
   const p = l.projectId ?? (l.kind === "project" ? l.id : null);

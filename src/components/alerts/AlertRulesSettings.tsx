@@ -71,7 +71,7 @@ function ReadOnlyRules({ rules }: { rules: AlertRuleView[] }) {
         <tr key={r.key} style={{ opacity: r.enabled ? 1 : 0.5 }}>
           <td style={cell}>{r.label}</td>
           <td data-label="Fires after" style={{ ...cell, color: C.muted }}>{firesAfter(r)}</td>
-          <td data-label="Sent to" style={cell}>{r.sentTo.map((s) => recipientLabel(r.key, s)).join(", ")}</td>
+          <td data-label="Sent to" style={cell}>{r.fixedRecipients ?? r.sentTo.map((s) => recipientLabel(r.key, s)).join(", ")}</td>
           <td data-label="Severity" style={cell}><span style={{ color: SEV_COLOR[r.severity], fontWeight: 600, fontSize: 12 }}>{SEV_LABEL[r.severity]}</span></td>
           <td style={{ ...cell, color: C.muted, fontSize: 12 }}>{r.enabled ? "" : "Off"}</td>
         </tr>
@@ -90,7 +90,7 @@ function RuleEditor({ rules }: { rules: AlertRuleView[] }) {
   for (const r of rules) {
     const d = draft[r.key];
     if (!d) continue;
-    const e = (r.daysRange && rangeError(d.days, r.daysRange)) || (r.thresholdRange && rangeError(d.threshold, r.thresholdRange)) || (r.kind !== "setting" && d.sentTo.length === 0 ? "Send it to someone" : null);
+    const e = (r.daysRange && rangeError(d.days, r.daysRange)) || (r.thresholdRange && rangeError(d.threshold, r.thresholdRange)) || (r.kind !== "setting" && !r.fixedRecipients && d.sentTo.length === 0 ? "Send it to someone" : null);
     if (e) errors[r.key] = e;
   }
   const changed: AlertRulePatch[] = rules.flatMap((r) => {
@@ -101,7 +101,7 @@ function RuleEditor({ rules }: { rules: AlertRuleView[] }) {
     if (r.daysRange && d.days !== o.days) p.days = Number(d.days);
     if (r.thresholdRange && d.threshold !== o.threshold) p.threshold = Number(d.threshold);
     if (r.kind !== "setting" && d.severity !== o.severity) p.severity = d.severity;
-    if (r.kind !== "setting" && [...d.sentTo].sort().join() !== [...o.sentTo].sort().join()) p.sentTo = d.sentTo;
+    if (r.kind !== "setting" && !r.fixedRecipients && [...d.sentTo].sort().join() !== [...o.sentTo].sort().join()) p.sentTo = d.sentTo;
     return Object.keys(p).length > 1 ? [p] : [];
   });
   const invalid = Object.keys(errors).length > 0;
@@ -160,6 +160,7 @@ function RuleEditor({ rules }: { rules: AlertRuleView[] }) {
                   )}
                 </td>
                 <td data-label="Sent to" style={{ ...cell, opacity: d.enabled ? 1 : 0.5 }}>
+                  {r.fixedRecipients ? <span style={{ color: C.muted, fontSize: 12 }}>{r.fixedRecipients}</span> : (
                   <div role="group" aria-label={`${r.label}: sent to`} style={{ display: "flex", flexWrap: "wrap", gap: 4, maxWidth: 220 }}>
                     {ALERT_RECIPIENTS.map((p) => {
                       const on = d.sentTo.includes(p);
@@ -167,6 +168,7 @@ function RuleEditor({ rules }: { rules: AlertRuleView[] }) {
                         onClick={() => set(r.key, { sentTo: on ? d.sentTo.filter((x) => x !== p) : [...d.sentTo, p] })}>{recipientLabel(r.key, p)}</button>;
                     })}
                   </div>
+                  )}
                 </td>
                 <td data-label="Severity" style={{ ...cell, opacity: d.enabled ? 1 : 0.5 }}>
                   <select value={d.severity} onChange={(e) => set(r.key, { severity: e.target.value })} aria-label={`${r.label}: severity`}

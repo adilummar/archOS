@@ -15,7 +15,7 @@ import type { AuthContext } from "./auth.service";
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { httpError } from "./event.service";
 import { readyPaymentsTx } from "./payment.service";
-import { leadProjectScope } from "@/lib/lead-scope";
+import { leadProjectScope, isLeadOfProject } from "@/lib/lead-scope";
 import { getTodayInTimezone } from "@/lib/timezone";
 import { addDays } from "@/lib/staff-calendar";
 import {
@@ -137,6 +137,22 @@ async function loadSnapshot(tx: AuthTx, ctx: AuthContext, now: Date) {
     features.includes("FINANCE") ? readyPaymentsTx(tx, ctx, today, tz) : none,
   ]);
 
+  // Comments that mention the viewer (only their own mentions are loaded: a mention is personal, even for Admins).
+  // Kept only while the viewer can still open the task (same rule as the comments themselves).
+  const mentionRows = await tx.taskComment.findMany({
+    where: { firmId: ctx.firmId, mentionedUserIds: { has: ctx.userId }, deletedAt: null, authorId: { not: ctx.userId }, createdAt: { gte: windowStartAt } },
+    select: { id: true, taskId: true, authorId: true, body: true, createdAt: true,
+      task: { select: { title: true, projectId: true, assigneeId: true, isArchived: true, status: true,
+        project: { select: { name: true, teamLeadId: true, staffMembers: { select: { userId: true, status: true } } } } } } },
+    orderBy: { createdAt: "desc" }, take: 100,
+  });
+  const canOpenTask = (t: (typeof mentionRows)[number]["task"]) =>
+    isAdmin(ctx) || accountsOnly || (ctx.role === "team_lead" && isLeadOfProject(t.project, ctx.userId)) || (ctx.role === "staff" && t.assigneeId === ctx.userId);
+  const mentions = mentionRows.filter((m) => !m.task.isArchived && m.task.status !== "cancelled" && canOpenTask(m.task)).map((m) => ({
+    commentId: m.id, taskId: m.taskId, taskTitle: m.task.title, projectId: m.task.projectId, projectName: m.task.project.name, authorId: m.authorId, at: m.createdAt,
+    excerpt: m.body.length > 160 ? `${m.body.slice(0, 157).trimEnd()}…` : m.body, recipientIds: [ctx.userId],
+  }));
+
   const maxDate = (...ds: Array<Date | null | undefined>) => ds.reduce<Date | null>((m, d) => (d && (!m || d > m) ? d : m), null);
   const sessionBy = new Map(sessions.map((s) => [s.taskId, maxDate(s._max.startedAt, s._max.endedAt)]));
   const cycleBy = new Map(lastCycles.map((c) => [c.taskId, c._max.createdAt]));
@@ -178,6 +194,7 @@ async function loadSnapshot(tx: AuthTx, ctx: AuthContext, now: Date) {
     lateCounts: late.map((l) => ({ userId: l.userId, count: l._count._all })),
     leads: leads.map((l) => ({ ...l, followUpDate: l.followUpDate!, ownerId: people.some((p) => p.id === l.ownerId) ? l.ownerId : null })),
     payments,
+    mentions,
     projectStatusChanges: statusLogs.filter((s) => s.projectId).map((s) => ({ id: s.id, projectId: s.projectId as string, userId: s.userId, at: s.createdAt, description: s.description })),
   };
   const upcoming: UpcomingItem[] = [
@@ -197,7 +214,7 @@ function scopeForViewer(ctx: AuthContext, snap: Awaited<ReturnType<typeof loadSn
   if (isAdmin(ctx)) return { alerts: out.alerts, load: out.load, activity: out.activity, upcoming: snap.upcoming };
 
   if (ctx.role === "accounts") {
-    const alerts = out.alerts.filter((a) => ACCOUNTS_RULES.includes(a.rule) || (a.rule === "lead_follow_up" && a.recipientIds.includes(ctx.userId))).map((a) => a.rule === "leave_clash"
+    const alerts = out.alerts.filter((a) => ACCOUNTS_RULES.includes(a.rule) || ((a.rule === "lead_follow_up" || a.rule === "task_mention") && a.recipientIds.includes(ctx.userId))).map((a) => a.rule === "leave_clash"
       ? { ...a, projectId: null, projectName: null, link: null, detail: a.detail.replace(/ The (meeting|site visit) ".*" is on /, " The $1 is on ") }
       : a);
     return { alerts, load: [] as PersonLoad[], activity: [] as ActivityItem[], upcoming: [] as UpcomingItem[] };
@@ -313,6 +330,8 @@ export interface AlertRuleView extends AlertRuleSetting {
   label: string; area: AlertArea | null; kind: "watch" | "update" | "setting";
   daysLabel: string | null; daysRange: [number, number] | null; thresholdLabel: string | null; thresholdRange: [number, number] | null;
   feature: string | null; isDefault: boolean;
+  /** Set when the rule decides who gets it (e.g. "The person mentioned"); the recipient choices are hidden. */
+  fixedRecipients: string | null;
 }
 
 /** Everyone in the firm may read the rules (the Settings tab); only Admin may change them. */
@@ -334,7 +353,7 @@ export async function getAlertRules(ctx: AuthContext): Promise<AlertRulesResult>
       rules: ALERT_RULE_KEYS.map((k) => {
         const m = ALERT_RULE_META[k];
         return { ...merged[k], label: m.label, area: m.area, kind: m.kind, daysLabel: m.daysLabel ?? null, daysRange: m.daysRange ?? null,
-          thresholdLabel: m.thresholdLabel ?? null, thresholdRange: m.thresholdRange ?? null, feature: m.feature ?? null, isDefault: !storedKeys.has(k) };
+          thresholdLabel: m.thresholdLabel ?? null, thresholdRange: m.thresholdRange ?? null, feature: m.feature ?? null, isDefault: !storedKeys.has(k), fixedRecipients: m.fixedRecipients ?? null };
       }),
     };
   });
@@ -372,6 +391,7 @@ export async function updateAlertRules(ctx: AuthContext, body: unknown): Promise
     }
     if (r.sentTo !== undefined) {
       if (meta.kind === "setting") throw httpError(`${meta.label} is not sent to anyone`, 422);
+      if (meta.fixedRecipients) throw httpError(`${meta.label} always goes to ${meta.fixedRecipients.toLowerCase()}`, 422);
       if (!Array.isArray(r.sentTo) || r.sentTo.length === 0 || !r.sentTo.every((s) => (ALERT_RECIPIENTS as readonly unknown[]).includes(s))) throw httpError(`${meta.label}: send it to at least one of assignee, team lead, admin, creator`, 422);
       patch.sentTo = [...new Set(r.sentTo as AlertRuleSetting["sentTo"])];
     }

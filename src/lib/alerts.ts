@@ -25,7 +25,7 @@ export const ALERT_RECIPIENTS: readonly AlertRecipient[] = ["assignee", "team_le
 
 export const ALERT_RULE_KEYS = [
   "task_untouched", "task_unassigned", "task_overdue", "project_inactive", "milestone_at_risk",
-  "task_submitted", "task_returned", "task_approved",
+  "task_submitted", "task_returned", "task_approved", "task_mention",
   "leave_clash", "staff_load", "late_checkins",
   "visit_report_missing", "minutes_missing", "meeting_reminder",
   "lead_follow_up", "payment_ready",
@@ -54,6 +54,8 @@ export interface AlertRuleMeta {
   thresholdRange?: [number, number];
   /** Firm feature the rule depends on (the rule is skipped when the feature is off). */
   feature?: "MEETINGS" | "SITE_REPORTS" | "ATTENDANCE" | "CRM" | "FINANCE";
+  /** Who gets it is fixed by the rule (shown instead of the recipient choices; sentTo stays empty). */
+  fixedRecipients?: string;
 }
 
 export const ALERT_RULE_META: Record<AlertRuleKey, AlertRuleMeta> = {
@@ -65,6 +67,7 @@ export const ALERT_RULE_META: Record<AlertRuleKey, AlertRuleMeta> = {
   task_submitted: { label: "Task submitted or resubmitted", area: "tasks", kind: "update" },
   task_returned: { label: "Returned for changes", area: "tasks", kind: "update" },
   task_approved: { label: "Task approved", area: "tasks", kind: "update" },
+  task_mention: { label: "Mentioned in a task comment", area: "tasks", kind: "update", fixedRecipients: "The person mentioned" },
   leave_clash: { label: "Leave clashes with a meeting or site visit", area: "staff", kind: "watch" },
   staff_load: { label: "Staff load", area: "staff", kind: "watch", thresholdLabel: "open tasks per working day", thresholdRange: [1, 50] },
   late_checkins: { label: "Late check-ins", area: "staff", kind: "watch", thresholdLabel: "late check-ins this month", thresholdRange: [1, 31], feature: "ATTENDANCE" },
@@ -92,6 +95,7 @@ export const ALERT_RULE_DEFAULTS: Record<AlertRuleKey, AlertRuleSetting> = {
   task_submitted: rule("task_submitted", null, null, "update", ["team_lead"]),
   task_returned: rule("task_returned", null, null, "update", ["assignee"]),
   task_approved: rule("task_approved", null, null, "done", ["assignee"]),
+  task_mention: rule("task_mention", null, null, "update", []),
   leave_clash: rule("leave_clash", null, null, "warning", ["admin", "team_lead"]),
   staff_load: rule("staff_load", null, 3, "warning", ["team_lead"]),
   late_checkins: rule("late_checkins", null, 3, "warning", ["admin"]),
@@ -126,7 +130,7 @@ export function mergeRules(stored: ReadonlyArray<StoredAlertRule>): Record<Alert
       days: d.days === null ? null : (r.days ?? d.days),
       threshold: d.threshold === null ? null : (r.threshold ?? d.threshold),
       severity: (ALERT_SEVERITIES as readonly string[]).includes(r.severity as string) ? (r.severity as AlertSeverity) : d.severity,
-      sentTo: Array.isArray(r.sentTo) ? (r.sentTo.filter((s) => (ALERT_RECIPIENTS as readonly string[]).includes(s)) as AlertRecipient[]) : d.sentTo,
+      sentTo: ALERT_RULE_META[key].fixedRecipients ? [] : Array.isArray(r.sentTo) ? (r.sentTo.filter((s) => (ALERT_RECIPIENTS as readonly string[]).includes(s)) as AlertRecipient[]) : d.sentTo,
     };
   }
   return out;
@@ -169,6 +173,8 @@ export interface AlertLead {
 export interface AlertPayment { id: string; name: string; projectId: string; projectName: string; stageName: string | null;
   /** null = not known (the project was completed before its stage or date). */
   readyDay: string | null }
+/** A comment that mentions people; recipientIds = the mentioned people who can still open the task (the loader checks). */
+export interface AlertMention { commentId: string; taskId: string; taskTitle: string; projectId: string; projectName: string | null; authorId: string; at: Date; excerpt: string; recipientIds: string[] }
 export interface AlertProjectStatusChange { id: string; projectId: string; userId: string | null; at: Date; description: string }
 
 export interface AlertInput {
@@ -193,6 +199,8 @@ export interface AlertInput {
   leads?: AlertLead[];
   /** Payments that can be billed now (absent = the firm has no Finance). */
   payments?: AlertPayment[];
+  /** Task comments inside the update window that mention someone (absent = none loaded). */
+  mentions?: AlertMention[];
 }
 
 // ── Output ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -493,6 +501,21 @@ export function computeAlerts(input: AlertInput): AlertOutput {
         projectId: t.projectId, projectName: proj(t.projectId), subjectUserId: t.assigneeId,
         recipientIds: resolve(rules.task_approved.sentTo, { projectId: t.projectId, assigneeId: t.assigneeId }),
         link: { kind: "task", id: t.id, projectId: t.projectId }, dueDay: null,
+      });
+    }
+  }
+
+  // Mentioned in a task comment: one alert per comment, only to the people it mentions.
+  if (on("task_mention")) {
+    for (const m of input.mentions ?? []) {
+      if (m.recipientIds.length === 0) continue;
+      push({
+        key: `task_mention:${m.commentId}`, rule: "task_mention", firedDay: day(m.at), firedAt: m.at.toISOString(),
+        title: `${nameOf(m.authorId)} mentioned you on "${m.taskTitle}"`,
+        detail: m.excerpt, badge: null,
+        projectId: m.projectId, projectName: m.projectName, subjectUserId: m.authorId,
+        recipientIds: m.recipientIds,
+        link: { kind: "task", id: m.taskId, projectId: m.projectId }, dueDay: null,
       });
     }
   }
