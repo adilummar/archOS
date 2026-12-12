@@ -10,10 +10,10 @@
  */
 
 import { isAtLimit, limitMessage } from "@/lib/project-usage";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { format } from "date-fns";
-import { Check, ChevronDown, ChevronRight, Maximize2, Minimize2, X } from "lucide-react";
+import { Maximize2, Minimize2 } from "lucide-react";
 import { Drawer } from "../shared/Drawer";
 import { toast } from "../../lib/store/toast.store";
 import { useAuthStore } from "../../lib/store/auth.store";
@@ -30,14 +30,36 @@ import {
 import { useCategories } from "@/hooks/useCategories";
 import { useTemplates } from "@/hooks/useTemplates";
 import {
-  CONTRACTOR_DISCIPLINES,
-  HOLD_REASONS,
-  MAX_CONTRACTORS,
-  disciplineLabel,
-  durationMonths,
-  workloadBand,
-  type WorkloadBand,
-} from "@/lib/project-setup";
+  ClientPicker,
+  ContractorsEditor,
+  Field,
+  LeadSelect,
+  RequiredStatus,
+  SectionCard,
+  StateIcon,
+  StateTag,
+  StatusEditor,
+  SummaryRow,
+  TeamAllocation,
+  TimelineSiteFields,
+  STATE_COLOR,
+  STATE_LABEL,
+  cardStyle,
+  cardTitleStyle,
+  fmtDay,
+  footerGhostStyle,
+  ghostBtnStyle,
+  inputStyle,
+  linkBtnStyle,
+  noticeStyle,
+  primaryBtnStyle,
+  segmentBtnStyle,
+  segmentWrapStyle,
+  timelineState,
+  useIsWideViewport,
+  type SectionState,
+  type StaffOption,
+} from "./project-form-parts";
 
 interface Props {
   open: boolean;
@@ -46,20 +68,11 @@ interface Props {
   lead?: { id: string; clientId: string; name: string; location: string };
 }
 
-interface StaffOption {
-  id: string;
-  name: string;
-  role?: string;
-  status?: string;
-  designation?: string;
-}
-
 const errMsg = (err: unknown, fallback: string) =>
   err instanceof Error && err.message ? err.message : fallback;
 
 type Mode = "quick" | "complete";
 type SectionId = "timeline" | "team" | "contractors" | "status";
-type SectionState = "not_started" | "in_progress" | "completed";
 
 interface FormState {
   name: string;
@@ -130,30 +143,11 @@ const SECTIONS: { id: SectionId; title: string; progressLabel: string }[] = [
   { id: "status", title: "Project status", progressLabel: "Project status" },
 ];
 
-const STATE_LABEL: Record<SectionState, string> = {
-  not_started: "Not started",
-  in_progress: "In progress",
-  completed: "Completed",
-};
-
-const STATE_COLOR: Record<SectionState, string> = {
-  not_started: "var(--color-text-muted)",
-  in_progress: "var(--color-warning)",
-  completed: "var(--color-success)",
-};
-
-const BAND_COLOR: Record<WorkloadBand, string> = {
-  light: "var(--color-success)",
-  moderate: "var(--color-warning)",
-  heavy: "var(--color-destructive)",
-};
-
-const BAND_LABEL: Record<WorkloadBand, string> = { light: "Light", moderate: "Moderate", heavy: "Heavy" };
-
-const fmtDay = (d: string) => {
-  const date = new Date(d);
-  return Number.isNaN(date.getTime()) ? d : format(date, "d MMM yyyy");
-};
+const CREATE_STATUS_OPTIONS = [
+  { value: "active", label: "Active" },
+  { value: "on_hold", label: "On hold" },
+  { value: "cancelled", label: "Cancelled", disabled: true, title: "A project is cancelled later, from its project page" },
+];
 
 /** Restore a saved draft onto the empty form, keeping only known keys with the right types. */
 function formFromDraft(data: Record<string, unknown> | null | undefined): FormState {
@@ -171,17 +165,6 @@ function formFromDraft(data: Record<string, unknown> | null | undefined): FormSt
   );
   if (out.status !== "on_hold") out.status = "active";
   return out;
-}
-
-const WIDE_QUERY = "(min-width: 960px)";
-function subscribeWide(onChange: () => void) {
-  const mq = window.matchMedia(WIDE_QUERY);
-  mq.addEventListener("change", onChange);
-  return () => mq.removeEventListener("change", onChange);
-}
-/** True when the viewport has room for the expanded (two-column) layout. */
-function useIsWideViewport() {
-  return useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE_QUERY).matches, () => true);
 }
 
 export function NewProjectDrawer({ open, onClose, lead }: Props) {
@@ -252,6 +235,7 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
     for (const c of clients) if (c.firmId === firmId && !byId.has(c.id)) byId.set(c.id, { id: c.id, name: c.name });
     return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [clientOptions, clients, firmId]);
+  const clientPickerOptions = useMemo(() => firmClients.map((c) => ({ id: c.id, label: c.name })), [firmClients]);
   const canAddClient = user?.role === "admin"; // the API lets only Admin create clients
   const activeTemplates = useMemo(() => templates.filter((t) => !t.isArchived), [templates]);
   const activeStaff = useMemo(
@@ -313,21 +297,7 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
 
   // ── section states ────────────────────────────────────────────────────────
   const sectionState = useMemo<Record<SectionId, SectionState>>(() => {
-    const timelineFields = [
-      form.startDate,
-      form.expectedEndDate,
-      form.location,
-      form.mapsLink,
-      form.plotArea,
-      form.builtUpArea,
-      form.floors,
-    ];
-    const timeline: SectionState =
-      form.startDate && form.expectedEndDate && form.location.trim()
-        ? "completed"
-        : timelineFields.some((v) => v.trim())
-        ? "in_progress"
-        : "not_started";
+    const timeline = timelineState(form);
     const team: SectionState = form.teamLeadId
       ? "completed"
       : form.staffIds.length > 0
@@ -344,8 +314,6 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
     mode === "complete"
       ? ((requiredTotal - missing.length + sectionsDone) / (requiredTotal + SECTIONS.length)) * 100
       : ((requiredTotal - missing.length) / requiredTotal) * 100;
-
-  const months = durationMonths(form.startDate, form.expectedEndDate);
 
   // ── actions ───────────────────────────────────────────────────────────────
   const toggleSection = (id: SectionId) => setOpenSection((cur) => (cur === id ? null : id));
@@ -591,46 +559,21 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
           </Field>
         </div>
 
-        <div style={{ gridColumn: expanded ? "auto" : "1 / -1", display: "flex", flexDirection: "column", gap: 8 }}>
-          <Field label="Client" required>
-            {form.isNewClient ? (
-              <input
-                type="text"
-                value={form.newClientName}
-                onChange={(e) => set("newClientName", e.target.value)}
-                placeholder="New client name"
-                style={inputStyle(isMissing("Client"))}
-              />
-            ) : (
-              <select
-                value={form.clientId}
-                disabled={!!lead}
-                onChange={(e) => set("clientId", e.target.value)}
-                style={inputStyle(isMissing("Client"))}
-              >
-                <option value="">Select client…</option>
-                {firmClients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-          {form.isNewClient && (
-            <input
-              type="email"
-              value={form.newClientEmail}
-              onChange={(e) => set("newClientEmail", e.target.value)}
-              placeholder="Client email (optional)"
-              style={inputStyle(false)}
-            />
-          )}
-          {canAddClient && !lead && (
-            <button type="button" onClick={() => set("isNewClient", !form.isNewClient)} style={linkBtnStyle}>
-              {form.isNewClient ? "Select existing client" : "+ Add new client"}
-            </button>
-          )}
+        <div style={{ gridColumn: expanded ? "auto" : "1 / -1" }}>
+          <ClientPicker
+            clientId={form.clientId}
+            isNewClient={form.isNewClient}
+            newClientName={form.newClientName}
+            newClientEmail={form.newClientEmail}
+            options={clientPickerOptions}
+            locked={!!lead}
+            canAddClient={canAddClient}
+            invalid={isMissing("Client")}
+            onClientId={(v) => set("clientId", v)}
+            onNewClientName={(v) => set("newClientName", v)}
+            onNewClientEmail={(v) => set("newClientEmail", v)}
+            onToggleNew={() => set("isNewClient", !form.isNewClient)}
+          />
         </div>
 
         <Field label="Category" required>
@@ -723,140 +666,61 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
   };
 
   const sectionBody: Record<SectionId, React.ReactNode> = {
-    timeline: (
-      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-        <Field label="Start date">
-          <input type="date" value={form.startDate} onChange={(e) => set("startDate", e.target.value)} style={inputStyle(false)} />
-        </Field>
-        <Field label="Expected completion">
-          <input
-            type="date"
-            value={form.expectedEndDate}
-            min={form.startDate || undefined}
-            onChange={(e) => set("expectedEndDate", e.target.value)}
-            style={inputStyle(false)}
-          />
-        </Field>
-        <Field label="Duration (auto)">
-          <div
-            aria-live="polite"
-            style={{
-              ...inputStyle(false),
-              fontFamily: "var(--font-mono)",
-              fontSize: "var(--text-xs)",
-              color: months === null ? "var(--color-text-muted)" : "var(--color-text-primary)",
-              display: "flex",
-              alignItems: "center",
-            }}
-          >
-            {months === null ? "— months" : `${months} ${months === 1 ? "month" : "months"}`}
-          </div>
-        </Field>
-        <Field label="Site location">
-          <input
-            type="text"
-            value={form.location}
-            onChange={(e) => set("location", e.target.value)}
-            placeholder="e.g., Kunnamangalam, Kozhikode"
-            style={inputStyle(false)}
-          />
-        </Field>
-        <Field label="Google Maps link">
-          <input
-            type="url"
-            value={form.mapsLink}
-            onChange={(e) => set("mapsLink", e.target.value)}
-            placeholder="Paste a pin link"
-            style={inputStyle(false)}
-          />
-        </Field>
-        <Field label="Plot area">
-          <input type="text" value={form.plotArea} onChange={(e) => set("plotArea", e.target.value)} placeholder="e.g., 10 cents" style={inputStyle(false)} />
-        </Field>
-        <Field label="Built-up area">
-          <input type="text" value={form.builtUpArea} onChange={(e) => set("builtUpArea", e.target.value)} placeholder="e.g., 2400 sq.ft" style={inputStyle(false)} />
-        </Field>
-        <Field label="Floors">
-          <input type="text" value={form.floors} onChange={(e) => set("floors", e.target.value)} placeholder="e.g., 2" maxLength={20} style={inputStyle(false)} />
-        </Field>
-      </div>
-    ),
+    timeline: <TimelineSiteFields values={form} onChange={(k, v) => set(k, v)} />,
     team: (
       <TeamAllocation
-        form={form}
-        set={set}
-        toggleStaff={toggleStaff}
+        teamLeadId={form.teamLeadId}
+        staffIds={form.staffIds}
+        onTeamLead={(v) => {
+          set("teamLeadId", v);
+          if (form.staffIds.includes(v)) set("staffIds", form.staffIds.filter((x) => x !== v));
+        }}
+        onToggleStaff={toggleStaff}
         leadOptions={leadOptions}
         memberOptions={memberOptions}
         workload={workload}
-        isLeadCreator={isLeadCreator}
+        leadLocked={isLeadCreator}
         isLoading={isLoadingStaff}
         isError={isErrorStaff}
         leadMissing={isMissing("Team lead")}
       />
     ),
     contractors: <ContractorsEditor contractors={form.contractors} onChange={(c) => set("contractors", c)} />,
-    status: <StatusEditor form={form} set={set} />,
+    status: (
+      <StatusEditor
+        status={form.status}
+        options={CREATE_STATUS_OPTIONS}
+        onStatus={(v) => set("status", v as FormState["status"])}
+        hold={form}
+        onHoldChange={(k, v) => set(k, v)}
+        help={
+          <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--color-text-muted)", lineHeight: 1.5 }}>
+            On hold creates the project already paused, with the reason on record. Cancelling is done later from the
+            project page by an admin.
+          </p>
+        }
+      />
+    ),
   };
 
   const sectionsList = (
     <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
-      {SECTIONS.map((s) => {
-        const isOpen = openSection === s.id;
-        const st = sectionState[s.id];
-        return (
-          <div
-            key={s.id}
-            ref={(el) => {
-              sectionRefs.current[s.id] = el;
-            }}
-            style={{
-              border: `1px solid ${isOpen ? "color-mix(in srgb, var(--color-accent) 55%, transparent)" : "var(--color-border)"}`,
-              borderRadius: 14,
-              background: "var(--color-bg-card)",
-              overflow: "hidden",
-              transition: "border-color var(--duration-fast)",
-            }}
-          >
-            <button
-              type="button"
-              aria-expanded={isOpen}
-              onClick={() => toggleSection(s.id)}
-              style={{
-                width: "100%",
-                display: "flex",
-                alignItems: "center",
-                gap: 12,
-                padding: "13px 16px",
-                background: "transparent",
-                border: "none",
-                borderBottom: isOpen ? "1px solid var(--color-border)" : "none",
-                cursor: "pointer",
-                textAlign: "left",
-              }}
-            >
-              <StateIcon state={st} />
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: "block", fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-primary)" }}>
-                  {s.title}
-                </span>
-                <span style={{ display: "block", fontSize: "var(--text-xs)", color: "var(--color-text-muted)", marginTop: 2 }}>
-                  {sectionSubtitle[s.id]}
-                </span>
-              </span>
-              <span style={{ fontSize: 11, fontWeight: st === "not_started" ? 400 : 600, color: STATE_COLOR[st] }}>
-                {STATE_LABEL[st]}
-              </span>
-              {isOpen ? (
-                <ChevronDown size={16} color="var(--color-text-muted)" />
-              ) : (
-                <ChevronRight size={16} color="var(--color-text-muted)" />
-              )}
-            </button>
-            {isOpen && <div style={{ padding: 16 }}>{sectionBody[s.id]}</div>}
-          </div>
-        );
-      })}
+      {SECTIONS.map((s) => (
+        <SectionCard
+          key={s.id}
+          title={s.title}
+          subtitle={sectionSubtitle[s.id]}
+          state={sectionState[s.id]}
+          tag={<StateTag state={sectionState[s.id]} />}
+          open={openSection === s.id}
+          onToggle={() => toggleSection(s.id)}
+          sectionRef={(el) => {
+            sectionRefs.current[s.id] = el;
+          }}
+        >
+          {sectionBody[s.id]}
+        </SectionCard>
+      ))}
     </div>
   );
 
@@ -949,36 +813,7 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
   // ── footer ────────────────────────────────────────────────────────────────
   const footer = (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div
-        role="status"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          padding: "8px 12px",
-          borderRadius: 8,
-          border: `1px solid ${missing.length ? "var(--color-warning)" : "var(--color-success)"}`,
-          fontFamily: "var(--font-mono)",
-          fontSize: 11,
-          color: "var(--color-text-secondary)",
-        }}
-      >
-        <span>
-          {missing.length ? (
-            <>
-              <span style={{ color: "var(--color-warning)", marginRight: 8 }}>!</span>
-              {missing.length} required {missing.length === 1 ? "field" : "fields"} left
-            </>
-          ) : (
-            <>
-              <span style={{ color: "var(--color-success)", marginRight: 8 }}>✓</span>
-              All required fields set
-            </>
-          )}
-        </span>
-        {missing.length > 0 && <span style={{ color: "var(--color-text-muted)", textAlign: "right" }}>{missing.join(" · ")}</span>}
-      </div>
+      <RequiredStatus missing={missing} />
       <div style={{ display: "flex", gap: 8 }}>
         {!lead && (
           <button type="button" onClick={handleSaveDraft} disabled={saveDraftMut.isPending || busy} style={footerGhostStyle}>
@@ -1072,509 +907,5 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
         )}
       </div>
     </Drawer>
-  );
-}
-
-// ─── Sub-components ───────────────────────────────────────────────────────────
-
-function StateIcon({ state, size = 28 }: { state: SectionState; size?: number }) {
-  const color = STATE_COLOR[state];
-  return (
-    <span
-      aria-hidden
-      style={{
-        width: size,
-        height: size,
-        flexShrink: 0,
-        borderRadius: "50%",
-        border: `1.5px solid ${state === "not_started" ? "var(--color-text-muted)" : color}`,
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      {state === "completed" ? (
-        <Check size={size * 0.5} color={color} strokeWidth={2.5} />
-      ) : state === "in_progress" ? (
-        <span
-          style={{
-            width: size * 0.36,
-            height: size * 0.36,
-            borderRadius: "50%",
-            border: `1.5px solid ${color}`,
-            background: `linear-gradient(90deg, ${color} 50%, transparent 50%)`,
-          }}
-        />
-      ) : (
-        <span
-          style={{ width: size * 0.32, height: size * 0.32, borderRadius: "50%", border: "1.5px solid var(--color-text-muted)" }}
-        />
-      )}
-    </span>
-  );
-}
-
-function SummaryRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: "var(--text-xs)" }}>
-      <span style={{ color: "var(--color-text-muted)" }}>{label}</span>
-      <span style={{ color: "var(--color-text-primary)", fontWeight: 600, textAlign: "right", overflowWrap: "anywhere" }}>{value}</span>
-    </div>
-  );
-}
-
-function LeadSelect({
-  value,
-  onChange,
-  options,
-  disabled,
-  isLoading,
-  isError,
-  invalid,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  options: StaffOption[];
-  disabled: boolean;
-  isLoading: boolean;
-  isError: boolean;
-  invalid: boolean;
-}) {
-  return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} style={inputStyle(invalid)}>
-      <option value="">{isLoading ? "Loading team…" : isError ? "Failed to load team" : "Select lead…"}</option>
-      {options.map((u) => (
-        <option key={u.id} value={u.id}>
-          {u.name}
-          {u.designation ? ` (${u.designation})` : ""}
-        </option>
-      ))}
-    </select>
-  );
-}
-
-function TeamAllocation({
-  form,
-  set,
-  toggleStaff,
-  leadOptions,
-  memberOptions,
-  workload,
-  isLeadCreator,
-  isLoading,
-  isError,
-  leadMissing,
-}: {
-  form: FormState;
-  set: <K extends keyof FormState>(key: K, value: FormState[K]) => void;
-  toggleStaff: (id: string) => void;
-  leadOptions: StaffOption[];
-  memberOptions: StaffOption[];
-  workload: Record<string, number>;
-  isLeadCreator: boolean;
-  isLoading: boolean;
-  isError: boolean;
-  leadMissing: boolean;
-}) {
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <Field label="Team lead" required>
-        <LeadSelect
-          value={form.teamLeadId}
-          onChange={(v) => {
-            set("teamLeadId", v);
-            if (form.staffIds.includes(v)) set("staffIds", form.staffIds.filter((x) => x !== v));
-          }}
-          options={leadOptions}
-          disabled={isLeadCreator || isLoading || isError}
-          isLoading={isLoading}
-          isError={isError}
-          invalid={leadMissing}
-        />
-      </Field>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-          <span style={labelStyle}>Team members</span>
-          <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>{form.staffIds.length} selected</span>
-        </div>
-        {isLoading ? (
-          <div style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>Loading team…</div>
-        ) : isError ? (
-          <div style={{ fontSize: "var(--text-xs)", color: "var(--color-destructive)" }}>Failed to load team</div>
-        ) : memberOptions.length === 0 ? (
-          <div style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>No active staff to add.</div>
-        ) : (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            {memberOptions.map((u) => {
-              const active = form.staffIds.includes(u.id);
-              const count = workload[u.id] ?? 0;
-              const band = workloadBand(count);
-              return (
-                <button
-                  key={u.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => toggleStaff(u.id)}
-                  title={`${u.name}: ${count} live ${count === 1 ? "project" : "projects"}`}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    padding: "9px 14px",
-                    borderRadius: 999,
-                    border: `1px solid ${active ? "var(--color-accent)" : "var(--color-border)"}`,
-                    background: active ? "var(--color-accent-muted)" : "var(--color-bg-card)",
-                    cursor: "pointer",
-                    transition: "all var(--duration-fast)",
-                  }}
-                >
-                  <span style={{ width: 7, height: 7, borderRadius: "50%", background: BAND_COLOR[band], flexShrink: 0 }} />
-                  <span style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-primary)" }}>
-                    {u.name.split(" ")[0]}
-                  </span>
-                  <span style={{ fontSize: 11, color: "var(--color-text-muted)" }}>
-                    {count} active · {BAND_LABEL[band]}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-        <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
-          Workload counts live projects per person. Prefer lighter loads.
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function ContractorsEditor({
-  contractors,
-  onChange,
-}: {
-  contractors: FormState["contractors"];
-  onChange: (c: FormState["contractors"]) => void;
-}) {
-  const [name, setName] = useState("");
-  const [discipline, setDiscipline] = useState<string>(CONTRACTOR_DISCIPLINES[0].value);
-  const full = contractors.length >= MAX_CONTRACTORS;
-  const add = () => {
-    const n = name.trim();
-    if (!n || full) return;
-    onChange([...contractors, { name: n.slice(0, 200), discipline }]);
-    setName("");
-  };
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ display: "flex", gap: 10 }}>
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              add();
-            }
-          }}
-          placeholder="Name or firm"
-          aria-label="Contractor name or firm"
-          maxLength={200}
-          style={{ ...inputStyle(false), flex: 1 }}
-        />
-        <select
-          value={discipline}
-          onChange={(e) => setDiscipline(e.target.value)}
-          aria-label="Discipline"
-          style={{ ...inputStyle(false), width: 150, flexShrink: 0 }}
-        >
-          {CONTRACTOR_DISCIPLINES.map((d) => (
-            <option key={d.value} value={d.value}>
-              {d.label}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          onClick={add}
-          disabled={!name.trim() || full}
-          style={{
-            ...primaryBtnStyle,
-            padding: "0 18px",
-            fontWeight: 600,
-            ...(!name.trim() || full ? { opacity: 0.55, cursor: "not-allowed" } : {}),
-          }}
-        >
-          Add
-        </button>
-      </div>
-      {contractors.length > 0 && (
-        <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
-          {contractors.map((c, i) => (
-            <li
-              key={`${c.name}-${i}`}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 10,
-                padding: "8px 10px 8px 12px",
-                borderRadius: 8,
-                border: "1px solid var(--color-border)",
-                background: "var(--color-bg-input)",
-              }}
-            >
-              <span style={{ flex: 1, minWidth: 0, fontSize: "var(--text-sm)", color: "var(--color-text-primary)", overflowWrap: "anywhere" }}>
-                {c.name}
-              </span>
-              <span
-                style={{
-                  fontSize: 11,
-                  color: "var(--color-text-secondary)",
-                  border: "1px solid var(--color-border)",
-                  borderRadius: 999,
-                  padding: "2px 8px",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {disciplineLabel(c.discipline)}
-              </span>
-              <button
-                type="button"
-                aria-label={`Remove ${c.name}`}
-                onClick={() => onChange(contractors.filter((_, j) => j !== i))}
-                style={{ background: "transparent", border: "none", color: "var(--color-text-muted)", cursor: "pointer", display: "flex", padding: 2 }}
-              >
-                <X size={14} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {full && (
-        <span style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)" }}>
-          Maximum of {MAX_CONTRACTORS} contractors reached.
-        </span>
-      )}
-    </div>
-  );
-}
-
-function StatusEditor({
-  form,
-  set,
-}: {
-  form: FormState;
-  set: <K extends keyof FormState>(key: K, value: FormState[K]) => void;
-}) {
-  const onHold = form.status === "on_hold";
-  const options: { value: "active" | "on_hold" | "cancelled"; label: string }[] = [
-    { value: "active", label: "Active" },
-    { value: "on_hold", label: "On hold" },
-    { value: "cancelled", label: "Cancelled" },
-  ];
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <div role="radiogroup" aria-label="Project status" style={{ ...segmentWrapStyle, display: "grid", gridTemplateColumns: "repeat(3, 1fr)" }}>
-        {options.map((o) => {
-          const disabled = o.value === "cancelled";
-          const selected = form.status === o.value;
-          return (
-            <button
-              key={o.value}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              disabled={disabled}
-              title={disabled ? "A project is cancelled later, from its project page" : undefined}
-              onClick={() => !disabled && set("status", o.value as FormState["status"])}
-              style={{
-                ...segmentBtnStyle(selected),
-                padding: "10px 8px",
-                ...(disabled ? { opacity: 0.45, cursor: "not-allowed" } : {}),
-              }}
-            >
-              {o.label}
-            </button>
-          );
-        })}
-      </div>
-      <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--color-text-muted)", lineHeight: 1.5 }}>
-        On hold creates the project already paused, with the reason on record. Cancelling is done later from the
-        project page by an admin.
-      </p>
-      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, opacity: onHold ? 1 : 0.6 }}>
-        <Field label="Reason" required={onHold}>
-          <select
-            value={form.statusReason}
-            onChange={(e) => set("statusReason", e.target.value)}
-            disabled={!onHold}
-            style={inputStyle(false)}
-          >
-            <option value="">Select a reason…</option>
-            {HOLD_REASONS.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Effective date">
-          <input
-            type="date"
-            value={form.statusEffectiveDate}
-            onChange={(e) => set("statusEffectiveDate", e.target.value)}
-            disabled={!onHold}
-            style={inputStyle(false)}
-          />
-        </Field>
-        <Field label="Expected resume">
-          <input
-            type="date"
-            value={form.expectedResumeDate}
-            min={form.statusEffectiveDate || undefined}
-            onChange={(e) => set("expectedResumeDate", e.target.value)}
-            disabled={!onHold}
-            style={inputStyle(false)}
-          />
-        </Field>
-        <Field label="Note">
-          <input
-            type="text"
-            value={form.statusNote}
-            onChange={(e) => set("statusNote", e.target.value)}
-            disabled={!onHold}
-            maxLength={500}
-            placeholder="e.g., Waiting for client approval"
-            style={inputStyle(false)}
-          />
-        </Field>
-      </div>
-    </div>
-  );
-}
-
-// ─── Shared styles ────────────────────────────────────────────────────────────
-
-const inputStyle = (invalid: boolean): React.CSSProperties => ({
-  width: "100%",
-  minHeight: 42,
-  background: "var(--color-bg-input)",
-  border: `1px solid ${invalid ? "var(--color-destructive)" : "var(--color-border)"}`,
-  borderRadius: 8,
-  padding: "9px 12px",
-  fontSize: "var(--text-sm)",
-  color: "var(--color-text-primary)",
-  outline: "none",
-  boxSizing: "border-box",
-  transition: "border-color var(--duration-fast)",
-});
-
-const labelStyle: React.CSSProperties = {
-  fontSize: 10,
-  fontWeight: 600,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: "var(--color-text-muted)",
-};
-
-const primaryBtnStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 6,
-  background: "var(--color-accent)",
-  color: "#fff",
-  border: "none",
-  borderRadius: 8,
-  padding: "8px 18px",
-  fontSize: "var(--text-sm)",
-  fontWeight: 500,
-  cursor: "pointer",
-  transition: "background var(--duration-fast)",
-};
-
-const ghostBtnStyle: React.CSSProperties = {
-  background: "transparent",
-  border: "1px solid var(--color-border)",
-  color: "var(--color-text-secondary)",
-  borderRadius: 8,
-  padding: "8px 18px",
-  fontSize: "var(--text-sm)",
-  cursor: "pointer",
-  transition: "all var(--duration-fast)",
-};
-
-const footerGhostStyle: React.CSSProperties = {
-  ...ghostBtnStyle,
-  padding: "12px 16px",
-  fontWeight: 600,
-  color: "var(--color-text-primary)",
-  whiteSpace: "nowrap",
-};
-
-const linkBtnStyle: React.CSSProperties = {
-  alignSelf: "flex-start",
-  background: "none",
-  border: "none",
-  color: "var(--color-accent)",
-  fontSize: "var(--text-xs)",
-  cursor: "pointer",
-  padding: 0,
-};
-
-const segmentWrapStyle: React.CSSProperties = {
-  display: "inline-flex",
-  gap: 4,
-  padding: 4,
-  borderRadius: 10,
-  border: "1px solid var(--color-border)",
-  background: "var(--color-bg-input)",
-};
-
-const segmentBtnStyle = (active: boolean): React.CSSProperties => ({
-  background: active ? "var(--color-accent-muted)" : "transparent",
-  border: "none",
-  borderRadius: 7,
-  padding: "8px 12px",
-  fontSize: "var(--text-sm)",
-  fontWeight: active ? 600 : 400,
-  color: active ? "var(--color-text-primary)" : "var(--color-text-secondary)",
-  cursor: "pointer",
-  transition: "all var(--duration-fast)",
-  whiteSpace: "nowrap",
-});
-
-const cardStyle: React.CSSProperties = {
-  border: "1px solid var(--color-border)",
-  borderRadius: 14,
-  background: "var(--color-bg-card)",
-  padding: 16,
-};
-
-const cardTitleStyle: React.CSSProperties = {
-  fontSize: "var(--text-sm)",
-  fontWeight: 600,
-  color: "var(--color-text-primary)",
-};
-
-const noticeStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: 12,
-  fontSize: "var(--text-sm)",
-  padding: "10px 12px",
-  borderRadius: 8,
-  border: "1px solid",
-};
-
-function Field({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
-  return (
-    <label style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-      <span style={labelStyle}>
-        {label}
-        {required && <span style={{ color: "var(--color-destructive)" }}> *</span>}
-      </span>
-      {children}
-    </label>
   );
 }
