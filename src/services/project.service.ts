@@ -480,10 +480,16 @@ export async function updateProject(ctx: AuthContext, projectId: string, input: 
           rest.description !== undefined
         ) {
           const baseDesc = rest.description !== undefined ? rest.description : existing.description;
+          // A description from a form is plain text: the stored metadata (areas, constraints, the cancellation record) lives
+          // only in the existing row, so carry it over for every key this call does not set.
+          const prior = extractProjectMeta(existing.description);
           updateData.description = embedProjectMeta(baseDesc, {
-            plotArea: plotAreaVal,
-            projectArea: projectAreaVal,
-            keyConstraints: keyConstraintsVal,
+            plotArea: plotAreaVal !== undefined ? plotAreaVal : prior.plotArea,
+            projectArea: projectAreaVal !== undefined ? projectAreaVal : prior.projectArea,
+            keyConstraints: keyConstraintsVal !== undefined ? keyConstraintsVal : prior.keyConstraints,
+            cancellationReason: prior.cancellationReason,
+            cancelledAt: prior.cancelledAt,
+            cancelledById: prior.cancelledById,
           });
         }
 
