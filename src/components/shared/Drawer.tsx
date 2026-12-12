@@ -5,7 +5,8 @@
  * Reduced motion: duration collapses to 0ms via CSS @media.
  */
 
-import { useEffect, useCallback, useRef } from "react";
+import { useEffect, useCallback, useRef, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { X } from "lucide-react";
 
@@ -31,6 +32,7 @@ const FOCUSABLE =
 export function Drawer({ open, onClose, title, titleAdornment, ariaLabel, header, width = 440, children, footer }: DrawerProps) {
   const shouldReduceMotion = useReducedMotion();
   const panelRef = useRef<HTMLElement | null>(null);
+  const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false);
 
   // ESC to close. A handler deeper in the tree (e.g. an inline input cancelling its own edit, or a nested
   // confirm dialog) calls preventDefault() on the event to claim the key; the drawer then stays open.
@@ -108,7 +110,11 @@ export function Drawer({ open, onClose, title, titleAdornment, ariaLabel, header
     }
   }, [open]);
 
-  return (
+  // Rendered at the end of <body> so no page stacking context (e.g. the main area under the sticky top bar)
+  // can put the panel beneath other layers.
+  if (!mounted) return null;
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <>
@@ -265,6 +271,11 @@ export function Drawer({ open, onClose, title, titleAdornment, ariaLabel, header
           </motion.aside>
         </>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
+}
+
+function subscribeNoop(): () => void {
+  return () => {};
 }
