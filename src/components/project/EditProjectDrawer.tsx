@@ -13,7 +13,7 @@ import { useAuthStore } from "../../lib/store/auth.store";
 import { canViewProjectFinance } from "../../lib/project-finance";
 import { useFirmStore } from "../../lib/store/firm.store";
 import { useProjectStore } from "../../lib/store/project.store";
-import { useUpdateProject, useCreateClient } from "../../hooks/useProjects";
+import { useUpdateProject, useCreateClient, useClientOptions } from "../../hooks/useProjects";
 import { useStaff } from "../../hooks/useStaff";
 import { useCategories } from "@/hooks/useCategories";
 import { Avatar } from "../shared/Avatar";
@@ -51,6 +51,7 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
   const { data: staffUsers = [], isLoading: isLoadingStaff, isError: isErrorStaff } = useStaff(firm?.id || "");
   const updateProjectMutation = useUpdateProject(firm?.id || "");
   const createClientMut = useCreateClient(firm?.id || "");
+  const { data: clientOptions = [] } = useClientOptions(firm?.id || "", open);
   const { data: allCategories = [], isLoading: isLoadingCategories } = useCategories(firm?.id || "", { includeInactive: true });
 
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
@@ -59,10 +60,17 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
   const canCancel = (user?.role === "admin" || (user?.role === "team_lead" && project?.teamLeadId === user?.id)) && project !== null;
   const canDelete = user?.role === "admin" && project !== null;
 
-  const firmClients = useMemo(
-    () => clients.filter((c) => c.firmId === firm?.id),
-    [clients, firm]
-  );
+  // Clients from the database, plus any added in this session that the list has not refetched yet,
+  // plus the project's own client so the picker never shows it as unselected while the list loads.
+  const firmClients = useMemo(() => {
+    const byId = new Map<string, { id: string; name: string; label: string }>();
+    for (const c of clientOptions) byId.set(c.id, { id: c.id, name: c.name, label: c.company ? `${c.name} (${c.company})` : c.name });
+    for (const c of clients) if (c.firmId === firm?.id && !byId.has(c.id)) byId.set(c.id, { id: c.id, name: c.name, label: c.name });
+    if (project?.clientId && !byId.has(project.clientId)) {
+      byId.set(project.clientId, { id: project.clientId, name: project.clientName, label: project.clientName });
+    }
+    return [...byId.values()].sort((a, b) => a.label.localeCompare(b.label));
+  }, [clientOptions, clients, firm, project]);
   const activeStaff = useMemo(
     () => staffUsers.filter((u) => u.status === "active"),
     [staffUsers]
@@ -349,7 +357,7 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
               <option value="">Select client…</option>
               {firmClients.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name}
+                  {c.label}
                 </option>
               ))}
             </select>
