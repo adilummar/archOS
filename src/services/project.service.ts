@@ -244,6 +244,10 @@ export async function getProject(ctx: AuthContext, projectId: string) {
             description: true,
           },
         },
+        contractors: {
+          select: { id: true, name: true, discipline: true },
+          orderBy: { createdAt: "asc" },
+        },
       },
     });
     return redactProjectFinance(ctx.role, found);
@@ -382,6 +386,9 @@ export async function updateProject(ctx: AuthContext, projectId: string, input: 
   const data: Partial<any> = stripProjectFinanceInput(ctx.role, input);
   // Plain values only: an object here would be a Prisma nested write into other tables (payments, tasks, the client).
   for (const k of Object.keys(data)) if (data[k] && typeof data[k] === "object" && !Array.isArray(data[k]) && !(data[k] instanceof Date)) delete data[k];
+  // Contractors: a list replaces the project's contractors; leaving the key out keeps them. Checked before any write.
+  const contractorList = Array.isArray(input.contractors) ? normalizeContractors(input.contractors) : undefined;
+  const holdSent = ["statusReason", "statusEffectiveDate", "expectedResumeDate", "statusNote"].some((k) => input[k] !== undefined);
   return withAuthTx(ctx, async (tx) => {
     const existing = await tx.project.findFirst({
       where: {
@@ -409,6 +416,18 @@ export async function updateProject(ctx: AuthContext, projectId: string, input: 
     }
 
     await assertStatusChangeTx(tx, ctx, existing, data.status);
+
+    // On-hold details are saved only while the project is (or is being put) on hold, checked like the create form.
+    const hold =
+      holdSent && (data.status ?? existing.status) === "on_hold"
+        ? normalizeSetupInput({
+            status: "on_hold",
+            statusReason: input.statusReason,
+            statusEffectiveDate: input.statusEffectiveDate,
+            expectedResumeDate: input.expectedResumeDate,
+            statusNote: input.statusNote,
+          })
+        : null;
 
     const newFee = data.feeAgreed === undefined ? undefined : Math.round(Number(data.feeAgreed ?? 0) * 100) / 100;
     if (newFee !== undefined && newFee !== Math.round((existing.feeAgreed ?? 0) * 100) / 100) {
@@ -453,7 +472,7 @@ export async function updateProject(ctx: AuthContext, projectId: string, input: 
           plotArea: _plotArea,
           projectArea: _projectArea,
           keyConstraints: _keyConstraints,
-          // Set only on create (code is the permanent project number; on-hold details come from the create form).
+          // Handled separately: code is set only on create; contractors and on-hold details are validated above.
           code: _code,
           contractors: _contractors,
           statusReason: _statusReason,
@@ -471,6 +490,12 @@ export async function updateProject(ctx: AuthContext, projectId: string, input: 
           updateData.statusEffectiveDate = null;
           updateData.expectedResumeDate = null;
           updateData.statusNote = null;
+        }
+        if (hold) {
+          updateData.statusReason = hold.statusReason ?? null;
+          updateData.statusEffectiveDate = hold.statusEffectiveDate ?? null;
+          updateData.expectedResumeDate = hold.expectedResumeDate ?? null;
+          updateData.statusNote = hold.statusNote ?? null;
         }
 
         if (
@@ -525,6 +550,15 @@ export async function updateProject(ctx: AuthContext, projectId: string, input: 
         },
       },
     });
+
+    if (contractorList) {
+      await tx.projectContractor.deleteMany({ where: { projectId, firmId: ctx.firmId } });
+      if (contractorList.length) {
+        await tx.projectContractor.createMany({
+          data: contractorList.map((c) => ({ firmId: ctx.firmId, projectId, name: c.name, discipline: c.discipline, createdById: ctx.userId })),
+        });
+      }
+    }
 
     if (Array.isArray(data.staffIds)) {
       const existingMembers = await tx.projectStaff.findMany({

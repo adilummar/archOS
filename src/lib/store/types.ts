@@ -154,6 +154,8 @@ export interface Project {
   statusEffectiveDate?: string | null
   expectedResumeDate?: string | null
   statusNote?: string | null
+  /** Contractors and consultants recorded on the project (GET /api/v1/projects/{id} only). */
+  contractors?: { id: string; name: string; discipline: string }[]
   tasks?: Task[]
   /** Server-computed progress (dashboard-stats.projectProgressFromCounts): done / total counted tasks, pct null when none. Present on GET /api/v1/projects. */
   taskStats?: { done: number; total: number; pct: number | null }
