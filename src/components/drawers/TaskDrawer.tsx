@@ -11,6 +11,7 @@ import { getSubtaskProgress, formatDurationSeconds, getTaskActionState, formatWa
 import { describeSequenceBlocker } from "@/lib/task-sequence";
 import { TaskActionIndicator, RevisionChip, ClientRevisionBadge } from "@/components/tasks/TaskActionIndicator";
 import { ClientRevisionPanel } from "@/components/tasks/ClientRevisionPanel";
+import { TaskComments } from "@/components/tasks/TaskComments";
 import { useTaskClientRevisions } from "@/hooks/useClientRevisions";
 import { useTasks, useTask, useUpdateTask, useDeleteTask, useAssignTaskSequence, useAssignTaskAssignee, useReleaseTask, useRelockTask, useTaskHistory, useSubmitTaskForReviewSequence, useApproveTaskSequence, useRequestTaskRevisionSequence, useStartTaskSequence, useReviewTask, useOverrideTask, useAddSubtask, useToggleSubtask } from "@/hooks/useTasks";
 import { useProjects } from "@/hooks/useProjects";
@@ -1262,6 +1263,7 @@ export function TaskDrawer({ taskId, onClose, readonly }: TaskDrawerProps) {
           })}
         </ol>
       )}
+      <TaskComments firmId={firmId} taskId={task.id} />
       {history && (
         <details style={{ borderTop: "1px solid var(--color-border)", paddingTop: 10 }}>
           <summary style={{ fontSize: 12, color: "var(--color-text-secondary)", cursor: "pointer" }}>

@@ -326,3 +326,46 @@ export function useRevisionMetrics(firmId: string, options?: { enabled?: boolean
     staleTime: 0,
   });
 }
+
+// ─── Task comments ────────────────────────────────────────────────────────────
+
+export interface TaskCommentItem {
+  id: string;
+  body: string;
+  createdAt: string;
+  author: { id: string; name: string; avatarColor: string | null; avatarInitials: string | null };
+  mentions: { id: string; name: string }[];
+  deleted: boolean;
+  canDelete: boolean;
+}
+
+export interface TaskCommentsResponse {
+  comments: TaskCommentItem[];
+  mentionable: { id: string; name: string; role: string; avatarColor: string | null; avatarInitials: string | null }[];
+}
+
+export function useTaskComments(firmId: string, taskId: string, options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: ['task-comments', firmId, taskId],
+    queryFn: () => api.get<TaskCommentsResponse>(`/api/v1/tasks/${taskId}/comments`),
+    enabled: (options?.enabled ?? true) && !!firmId && !!taskId,
+    staleTime: 0,
+  });
+}
+
+export function useAddTaskComment(firmId: string, taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: { body: string; mentionedUserIds: string[] }) =>
+      api.post<TaskCommentItem>(`/api/v1/tasks/${taskId}/comments`, data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['task-comments', firmId, taskId] }),
+  });
+}
+
+export function useDeleteTaskComment(firmId: string, taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (commentId: string) => api.delete<{ ok: true }>(`/api/v1/tasks/${taskId}/comments/${commentId}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['task-comments', firmId, taskId] }),
+  });
+}
