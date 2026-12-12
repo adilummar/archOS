@@ -198,7 +198,7 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
 
   // ── view (mode + size), remembered per browser ────────────────────────────
   const [mode, setMode] = useState<Mode>(() => (readViewPref().mode === "complete" ? "complete" : "quick"));
-  const [expandedPref, setExpandedPref] = useState<boolean>(() => readViewPref().expanded === true);
+  const [expandedPref, setExpandedPref] = useState<boolean>(() => readViewPref().expanded !== false);
   useEffect(() => {
     try {
       localStorage.setItem(VIEW_KEY, JSON.stringify({ mode, expanded: expandedPref }));
@@ -222,7 +222,7 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
     }));
     setDirty(true);
   }, []);
-  const [openSections, setOpenSections] = useState<Set<SectionId>>(() => new Set());
+  const [openSections, setOpenSections] = useState<Set<SectionId>>(() => new Set(SECTION_IDS));
   const [error, setError] = useState("");
   const [showMissing, setShowMissing] = useState(false);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
@@ -337,7 +337,7 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
   const resetForm = () => {
     setForm({ ...EMPTY_FORM, staffIds: [], contractors: [] });
     setDirty(false);
-    setOpenSections(new Set());
+    setOpenSections(new Set(SECTION_IDS));
     setError("");
     setShowMissing(false);
     setDraftNotice(null);
@@ -454,7 +454,7 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
   };
 
   const busy = instantiateProjectMut.isPending || createClientMut.isPending;
-  const width = expanded ? 1080 : 480;
+  const width = expanded ? 980 : 480;
 
   // No usable template exists: a project cannot be created. Show an explanation instead of the form.
   if (!isLoadingTemplates && !isErrorTemplates && activeTemplates.length === 0) {

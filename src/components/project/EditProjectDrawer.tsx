@@ -176,9 +176,9 @@ const VIEW_KEY = "archos.editProject.view";
 function readExpandedPref(): boolean {
   try {
     if (typeof window === "undefined") return false;
-    return JSON.parse(window.localStorage.getItem(VIEW_KEY) || "{}")?.expanded === true;
+    return JSON.parse(window.localStorage.getItem(VIEW_KEY) || "{}")?.expanded !== false;
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -221,7 +221,7 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
   const [form, setForm] = useState<EditForm | null>(null);
   const [initial, setInitial] = useState<EditForm | null>(null);
   const [contractorsFor, setContractorsFor] = useState<string | null>(null);
-  const [openSections, setOpenSections] = useState<Set<SectionId>>(() => new Set());
+  const [openSections, setOpenSections] = useState<Set<SectionId>>(() => new Set(Object.keys(SECTION_TITLE) as SectionId[]));
   const [error, setError] = useState("");
   const [showMissing, setShowMissing] = useState(false);
   const sectionRefs = useRef<Partial<Record<SectionId, HTMLDivElement | null>>>({});
@@ -233,7 +233,7 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
       setForm(f);
       setInitial(f);
       setContractorsFor(null);
-      setOpenSections(new Set());
+      setOpenSections(new Set(Object.keys(SECTION_TITLE) as SectionId[]));
       setError("");
       setShowMissing(false);
     }
@@ -847,7 +847,7 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
       }
       header={header}
       footer={footer}
-      width={expanded ? 1080 : 480}
+      width={expanded ? 980 : 480}
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 14, paddingBottom: 24 }}>
         {error && (
