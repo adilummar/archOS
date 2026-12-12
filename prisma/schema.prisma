@@ -631,6 +631,7 @@ model Task {
   reviewCycles    TaskReviewCycle[]
   workSessions    TaskWorkSession[]
   revisions       TaskRevision[]
+  comments        TaskComment[]
   clientRevisions TaskClientRevision[]
 
   @@index([firmId])
@@ -793,6 +794,25 @@ model AttendanceCorrectionRequest {
 
 // ─── TASK REVISIONS (rework requests) ───────────────────────────────────────
 // One row per explicit rework request by an authorized reviewer. Never overwritten; unique per (taskId, revisionNumber).
+
+// ─── TASK COMMENTS ──────────────────────────────────────────────────────────
+// Discussion on a task, shown in the task panel Timeline. Anyone who can open the task may read and post; @mentions
+// store the user ids (validated against the people who can see the task). Deleting keeps the row (soft delete) so the
+// thread stays readable; only the author or an Admin may delete. Body length CHECK lives in the migration.
+model TaskComment {
+  id               String    @id @default(uuid())
+  firmId           String
+  taskId           String
+  task             Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorId         String
+  body             String
+  mentionedUserIds String[]  @default([])
+  createdAt        DateTime  @default(now())
+  deletedAt        DateTime?
+  deletedById      String?
+
+  @@index([firmId, taskId, createdAt])
+}
 
 model TaskRevision {
   id             String    @id @default(uuid())
