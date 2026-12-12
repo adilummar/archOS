@@ -11,7 +11,7 @@
  * but ARE in project health (project-wide, like the project Overview).
  */
 import type { AuthContext } from "./auth.service";
-import { withAuthTx } from "@/lib/db-tx";
+import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { leadProjectScope } from "@/lib/lead-scope";
 import { computeTasksOverview, OVERVIEW_COMPLETED_STATUSES, weekEndSunday } from "@/lib/task-overview";
 import { getTodayInTimezone, getTimeInTimezone } from "@/lib/timezone";
@@ -51,6 +51,26 @@ export interface DashboardSummary {
    * Cancelled are never counted. A kind whose feature flag (MEETINGS / SITE_REPORTS) is off is null. Same definition as the staff profile.
    */
   myEvents: { meetings: { held: number; scheduled: number } | null; siteVisits: { held: number; scheduled: number } | null } | null;
+  /** Staff and Team Lead only (null for everyone else): the caller's OWN week, activity and agenda. */
+  personal: DashboardPersonal | null;
+}
+
+export interface DashboardActivity {
+  /** Tasks assigned to me and completed in the period. */
+  tasks: number;
+  /** Held meetings / site visits in the period where I was confirmed as attending (null = feature off). */
+  meetings: number | null;
+  siteVisits: number | null;
+  /** Team Lead: reviews I gave (approved or returned). Staff: my tasks submitted for review in the period. */
+  reviews: number;
+}
+export interface DashboardAgendaItem { kind: "meeting" | "siteVisit"; id: string; time: string; title: string; projectName: string }
+export interface DashboardPersonal {
+  /** My tasks due Mon-Sun this week, and how many of them are done; my tracked hours against a full office week. */
+  target: { tasksDone: number; tasksDue: number; minutesTracked: number | null; minutesExpected: number | null };
+  activity: { week: DashboardActivity; month: DashboardActivity; reviewsLabel: "given" | "submitted" };
+  /** Still-scheduled meetings and site visits I am invited to, organise or am assigned to. */
+  agenda: { today: DashboardAgendaItem[]; tomorrow: DashboardAgendaItem[] };
 }
 
 const COMPLETED = OVERVIEW_COMPLETED_STATUSES as readonly string[];
@@ -208,6 +228,8 @@ export async function getDashboardSummary(ctx: AuthContext): Promise<DashboardSu
       };
     }
 
+    const personal = isStaff || isLead ? await personalPart(tx, ctx, firm, tz, today, isLead) : null;
+
     return {
       timezone: tz, today, role, canApprove,
       tasks: { total: ov.total, active: ov.active, completed: ov.completed, inReview: ov.inReview, overdue: ov.overdue, dueToday: ov.dueToday, dueThisWeek: ov.dueThisWeek, priority: countOpenPriorityTasks(tasks) },
@@ -218,8 +240,105 @@ export async function getDashboardSummary(ctx: AuthContext): Promise<DashboardSu
       week,
       team,
       myEvents,
+      personal,
     };
   });
+}
+
+/** The caller's own target, activity and agenda (Staff and Team Lead dashboards). */
+async function personalPart(
+  tx: AuthTx, ctx: AuthContext,
+  firm: { officeStartTime: string; officeEndTime: string | null; workweekDays: number[]; saturdayPolicy: string; enabledFeatures: string[] },
+  tz: string, today: string, isLead: boolean,
+): Promise<DashboardPersonal> {
+  const me = ctx.userId;
+  const monday = weekStartMonday(today);
+  const sunday = addDays(monday, 6);
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const tomorrow = addDays(today, 1);
+  const meetingsOn = firm.enabledFeatures.includes("MEETINGS");
+  const visitsOn = firm.enabledFeatures.includes("SITE_REPORTS");
+  const attendanceOn = firm.enabledFeatures.includes("ATTENDANCE");
+  // The earlier of the month start and the week start; instants are widened by a day and then compared as firm-local days.
+  const from = monthStart < monday ? monthStart : monday;
+  const fromAt = new Date(`${addDays(from, -1)}T00:00:00.000Z`);
+  const dayOf = (d: Date) => getDateStr(d.toISOString(), tz);
+
+  const [myTasks, reviewsGiven, meetingRows, visitRows, agendaMeetings, agendaVisits] = await Promise.all([
+    tx.task.findMany({
+      where: {
+        firmId: ctx.firmId, assigneeId: me, isArchived: false, status: { not: "cancelled" },
+        OR: [
+          { dueDate: { gte: new Date(`${addDays(monday, -1)}T00:00:00.000Z`), lte: new Date(`${addDays(sunday, 1)}T23:59:59.999Z`) } },
+          { completedAt: { gte: fromAt } },
+          { lastSubmittedAt: { gte: fromAt } },
+        ],
+      },
+      select: { status: true, dueDate: true, completedAt: true, lastSubmittedAt: true },
+    }),
+    isLead
+      ? tx.taskReviewCycle.findMany({ where: { reviewerId: me, createdAt: { gte: fromAt }, task: { firmId: ctx.firmId } }, select: { createdAt: true } })
+      : Promise.resolve([] as Array<{ createdAt: Date }>),
+    meetingsOn
+      ? tx.meetingAttendee.findMany({ where: { userId: me, attended: true, meeting: { firmId: ctx.firmId, status: "held", date: { gte: from, lte: today } } }, select: { meeting: { select: { date: true } } } })
+      : Promise.resolve([] as Array<{ meeting: { date: string } }>),
+    visitsOn
+      ? tx.siteVisitAttendee.findMany({ where: { userId: me, attended: true, siteVisit: { firmId: ctx.firmId, status: "held", date: { gte: from, lte: today } } }, select: { siteVisit: { select: { date: true } } } })
+      : Promise.resolve([] as Array<{ siteVisit: { date: string } }>),
+    meetingsOn
+      ? tx.meeting.findMany({
+          where: { firmId: ctx.firmId, status: "scheduled", date: { in: [today, tomorrow] }, OR: [{ organiserId: me }, { attendees: { some: { userId: me } } }] },
+          select: { id: true, date: true, time: true, title: true, project: { select: { name: true } } },
+          orderBy: [{ date: "asc" }, { time: "asc" }],
+        })
+      : Promise.resolve([] as Array<{ id: string; date: string; time: string; title: string; project: { name: string } }>),
+    visitsOn
+      ? tx.siteVisit.findMany({
+          where: { firmId: ctx.firmId, status: "scheduled", date: { in: [today, tomorrow] }, OR: [{ assigneeId: me }, { attendees: { some: { userId: me } } }] },
+          select: { id: true, date: true, time: true, purpose: true, project: { select: { name: true } } },
+          orderBy: [{ date: "asc" }, { time: "asc" }],
+        })
+      : Promise.resolve([] as Array<{ id: string; date: string; time: string; purpose: string; project: { name: string } }>),
+  ]);
+
+  const done = (st: string) => (COMPLETED as readonly string[]).includes(st);
+  const dueThisWeek = myTasks.filter((t) => t.dueDate && dayOf(t.dueDate) >= monday && dayOf(t.dueDate) <= sunday);
+  const inPeriod = (d: Date | null, start: string) => !!d && dayOf(d) >= start && dayOf(d) <= today;
+  const activityFor = (start: string): DashboardActivity => ({
+    tasks: myTasks.filter((t) => done(t.status) && inPeriod(t.completedAt, start)).length,
+    meetings: meetingsOn ? meetingRows.filter((r) => r.meeting.date >= start).length : null,
+    siteVisits: visitsOn ? visitRows.filter((r) => r.siteVisit.date >= start).length : null,
+    reviews: isLead
+      ? reviewsGiven.filter((r) => inPeriod(r.createdAt, start)).length
+      : myTasks.filter((t) => inPeriod(t.lastSubmittedAt, start)).length,
+  });
+
+  let minutesTracked: number | null = null;
+  let minutesExpected: number | null = null;
+  if (attendanceOn) {
+    const holidays = await tx.firmHoliday.findMany({ where: { firmId: ctx.firmId }, select: { date: true, name: true, isRecurring: true } });
+    const calendar = { workweekDays: firm.workweekDays, saturdayPolicy: firm.saturdayPolicy, holidays, timezone: tz };
+    const raw = await tx.attendanceSession.findMany({
+      where: { firmId: ctx.firmId, userId: me, date: { gte: monday, lte: today } },
+      select: { id: true, userId: true, date: true, checkInTime: true, totalWorkMinutes: true, lateStatus: true, lateMinutes: true },
+    });
+    const sessions = await withEffectiveMinutesTx(tx, ctx.firmId, raw);
+    minutesTracked = sessions.reduce((n, r) => n + r.effectiveWorkMinutes, 0);
+    minutesExpected = expectedMinutesPerPerson(monday, sunday, calendar, firm.officeStartTime, firm.officeEndTime);
+  }
+
+  const agendaItems: Array<DashboardAgendaItem & { date: string }> = [
+    ...agendaMeetings.map((m) => ({ kind: "meeting" as const, id: m.id, date: m.date, time: m.time, title: m.title, projectName: m.project.name })),
+    ...agendaVisits.map((v) => ({ kind: "siteVisit" as const, id: v.id, date: v.date, time: v.time, title: v.purpose, projectName: v.project.name })),
+  ].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const strip = (item: DashboardAgendaItem & { date: string }): DashboardAgendaItem =>
+    ({ kind: item.kind, id: item.id, time: item.time, title: item.title, projectName: item.projectName });
+
+  return {
+    target: { tasksDone: dueThisWeek.filter((t) => done(t.status)).length, tasksDue: dueThisWeek.length, minutesTracked, minutesExpected },
+    activity: { week: activityFor(monday), month: activityFor(monthStart), reviewsLabel: isLead ? "given" : "submitted" },
+    agenda: { today: agendaItems.filter((a) => a.date === today).map(strip), tomorrow: agendaItems.filter((a) => a.date === tomorrow).map(strip) },
+  };
 }
 
 function addDays(dateStr: string, n: number): string {
