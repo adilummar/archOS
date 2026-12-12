@@ -221,7 +221,7 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
   const [form, setForm] = useState<EditForm | null>(null);
   const [initial, setInitial] = useState<EditForm | null>(null);
   const [contractorsFor, setContractorsFor] = useState<string | null>(null);
-  const [openSection, setOpenSection] = useState<SectionId | null>(null);
+  const [openSections, setOpenSections] = useState<Set<SectionId>>(() => new Set());
   const [error, setError] = useState("");
   const [showMissing, setShowMissing] = useState(false);
   const sectionRefs = useRef<Partial<Record<SectionId, HTMLDivElement | null>>>({});
@@ -233,7 +233,7 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
       setForm(f);
       setInitial(f);
       setContractorsFor(null);
-      setOpenSection(null);
+      setOpenSections(new Set());
       setError("");
       setShowMissing(false);
     }
@@ -331,8 +331,17 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
   };
 
   // ── actions ───────────────────────────────────────────────────────────────
+  const toggleSection = (id: SectionId) =>
+    setOpenSections((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const allOpen = sections.every((id) => openSections.has(id));
+  const toggleAll = () => setOpenSections(allOpen ? new Set() : new Set(sections));
   const jumpToSection = (id: SectionId) => {
-    setOpenSection(id);
+    setOpenSections((cur) => new Set(cur).add(id));
     requestAnimationFrame(() => sectionRefs.current[id]?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
   };
 
@@ -440,18 +449,27 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
   const visibleCategories = allCategories.filter((c) => c.isActive || c.id === project.categoryId);
   const header = (
     <div style={{ display: "flex", flexDirection: "column" }}>
-      {wideViewport && (
-        <div style={{ display: "flex", justifyContent: "flex-end", paddingBottom: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingBottom: 12 }}>
+          <button
+            type="button"
+            onClick={toggleAll}
+            aria-label={allOpen ? "Collapse all sections" : "Expand all sections"}
+            style={{ ...ghostBtnStyle, padding: "9px 12px", color: "var(--color-text-primary)", whiteSpace: "nowrap" }}
+            data-testid="ep-toggle-all"
+          >
+            {allOpen ? "Collapse all" : "Expand all"}
+          </button>
+        {wideViewport && (
           <button
             type="button"
             onClick={() => setExpandedPref((v) => !v)}
-            style={{ ...ghostBtnStyle, display: "flex", alignItems: "center", gap: 8, padding: "9px 14px", color: "var(--color-text-primary)" }}
+            style={{ ...ghostBtnStyle, display: "flex", alignItems: "center", gap: 8, padding: "9px 12px", color: "var(--color-text-primary)", whiteSpace: "nowrap" }}
           >
             {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             {expanded ? "Collapse" : "Expand"}
           </button>
-        </div>
-      )}
+        )}
+      </div>
       <div style={{ margin: "0 -20px", height: 1, background: "var(--color-border)" }} />
       <div
         className="m-stack"
@@ -632,7 +650,7 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
   );
 
   const sectionsList = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
+    <div className="m-stack" style={{ display: "grid", gridTemplateColumns: expanded ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1fr)", gap: 12, alignItems: "start", minWidth: 0 }}>
       {sections.map((id) => (
         <SectionCard
           key={id}
@@ -640,8 +658,8 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
           subtitle={sectionSubtitle[id]}
           state={sectionState[id]}
           tag={sectionChanged(id) ? editedTag : undefined}
-          open={openSection === id}
-          onToggle={() => setOpenSection((cur) => (cur === id ? null : id))}
+          open={openSections.has(id)}
+          onToggle={() => toggleSection(id)}
           sectionRef={(el) => {
             sectionRefs.current[id] = el;
           }}
@@ -653,7 +671,7 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
   );
 
   const summaryColumn = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, position: "sticky", top: 0, alignSelf: "start" }}>
+    <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 12, alignItems: "start" }}>
       <div style={cardStyle}>
         <div style={cardTitleStyle}>Live summary</div>
         <div style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-primary)", marginTop: 12, overflowWrap: "anywhere" }}>
@@ -847,13 +865,11 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
         )}
 
         {expanded ? (
-          <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 320px", gap: 20, alignItems: "start" }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
-              {sectionsList}
-              {dangerZone}
-            </div>
+          <>
+            {sectionsList}
             {summaryColumn}
-          </div>
+            {dangerZone}
+          </>
         ) : (
           <>
             {sectionsList}

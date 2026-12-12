@@ -142,6 +142,7 @@ const SECTIONS: { id: SectionId; title: string; progressLabel: string }[] = [
   { id: "contractors", title: "Contractors & consultants", progressLabel: "Contractors" },
   { id: "status", title: "Project status", progressLabel: "Project status" },
 ];
+const SECTION_IDS: SectionId[] = SECTIONS.map((x) => x.id);
 
 const CREATE_STATUS_OPTIONS = [
   { value: "active", label: "Active" },
@@ -221,7 +222,7 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
     }));
     setDirty(true);
   }, []);
-  const [openSection, setOpenSection] = useState<SectionId | null>(null);
+  const [openSections, setOpenSections] = useState<Set<SectionId>>(() => new Set());
   const [error, setError] = useState("");
   const [showMissing, setShowMissing] = useState(false);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
@@ -316,10 +317,18 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
       : ((requiredTotal - missing.length) / requiredTotal) * 100;
 
   // ── actions ───────────────────────────────────────────────────────────────
-  const toggleSection = (id: SectionId) => setOpenSection((cur) => (cur === id ? null : id));
+  const toggleSection = (id: SectionId) =>
+    setOpenSections((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const allOpen = SECTION_IDS.every((id) => openSections.has(id));
+  const toggleAll = () => setOpenSections(allOpen ? new Set() : new Set(SECTION_IDS));
   const jumpToSection = (id: SectionId) => {
     if (mode !== "complete") setMode("complete");
-    setOpenSection(id);
+    setOpenSections((cur) => new Set(cur).add(id));
     requestAnimationFrame(() =>
       sectionRefs.current[id]?.scrollIntoView({ behavior: "smooth", block: "nearest" })
     );
@@ -328,7 +337,7 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
   const resetForm = () => {
     setForm({ ...EMPTY_FORM, staffIds: [], contractors: [] });
     setDirty(false);
-    setOpenSection(null);
+    setOpenSections(new Set());
     setError("");
     setShowMissing(false);
     setDraftNotice(null);
@@ -507,16 +516,27 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
             </button>
           ))}
         </div>
-        {wideViewport && (
-          <button
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          {mode === "complete" && (<button
             type="button"
-            onClick={() => setExpandedPref((v) => !v)}
-            style={{ ...ghostBtnStyle, display: "flex", alignItems: "center", gap: 8, padding: "9px 14px", color: "var(--color-text-primary)" }}
+            onClick={toggleAll}
+            aria-label={allOpen ? "Collapse all sections" : "Expand all sections"}
+            style={{ ...ghostBtnStyle, padding: "9px 12px", color: "var(--color-text-primary)", whiteSpace: "nowrap" }}
+            data-testid="np-toggle-all"
           >
-            {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-            {expanded ? "Collapse" : "Expand"}
-          </button>
-        )}
+            {allOpen ? "Collapse all" : "Expand all"}
+          </button>)}
+          {wideViewport && (
+            <button
+              type="button"
+              onClick={() => setExpandedPref((v) => !v)}
+              style={{ ...ghostBtnStyle, display: "flex", alignItems: "center", gap: 8, padding: "9px 12px", color: "var(--color-text-primary)", whiteSpace: "nowrap" }}
+            >
+              {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              {expanded ? "Collapse" : "Expand"}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* progress bar, edge to edge */}
@@ -704,7 +724,7 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
   };
 
   const sectionsList = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
+    <div className="m-stack" style={{ display: "grid", gridTemplateColumns: expanded ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1fr)", gap: 12, alignItems: "start", minWidth: 0 }}>
       {SECTIONS.map((s) => (
         <SectionCard
           key={s.id}
@@ -712,7 +732,7 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
           subtitle={sectionSubtitle[s.id]}
           state={sectionState[s.id]}
           tag={<StateTag state={sectionState[s.id]} />}
-          open={openSection === s.id}
+          open={openSections.has(s.id)}
           onToggle={() => toggleSection(s.id)}
           sectionRef={(el) => {
             sectionRefs.current[s.id] = el;
@@ -725,7 +745,7 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
   );
 
   const summaryColumn = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, position: "sticky", top: 0, alignSelf: "start" }}>
+    <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 12, alignItems: "start" }}>
       <div style={cardStyle}>
         <div style={cardTitleStyle}>Live summary</div>
         <div style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--color-text-primary)", marginTop: 12, overflowWrap: "anywhere" }}>
@@ -898,10 +918,10 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
         {mode === "quick" ? (
           quickCard
         ) : expanded ? (
-          <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 320px", gap: 20, alignItems: "start" }}>
+          <>
             {sectionsList}
             {summaryColumn}
-          </div>
+          </>
         ) : (
           sectionsList
         )}
