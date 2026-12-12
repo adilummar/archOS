@@ -106,7 +106,7 @@ const wk = computeTasksOverview([
   t("todo", "2026-11-03"),        // yesterday: overdue only
   t("todo", "2026-11-04"),        // today
   t("in_progress", "2026-11-06"), // this week
-  t("review", "2026-11-08"),      // Sunday = last day of the week
+  t("todo", "2026-11-08"),        // Sunday = last day of the week
   t("todo", "2026-11-09"),        // next Monday: not this week
   t("todo"),                      // no date
   t("done", "2026-11-04"),        // completed: counts nowhere
@@ -118,6 +118,11 @@ assert(wk.dueThisWeek === 3, "due this week = today + Friday + Sunday = 3 (today
 assert(wk.dueToday <= wk.dueThisWeek, "due today is part of due this week");
 assert(wk.total === 8 && wk.active === 6 && wk.completed === 2, "total 8, active 6, completed 2 (overlaps are never added to the total)");
 assert(wk.completionPct === 25, "completion = 2 / 8 = 25%");
+// Owner 2026-12-13: a task in review is with the reviewer, so it is not open work, not overdue and not due.
+const rv = computeTasksOverview([t("review", "2026-11-01"), t("submitted_for_review", "2026-11-04"), t("revision_requested", "2026-11-01"), t("todo")], TZ, TODAY);
+assert(rv.inReview === 2 && rv.active === 2, "in review: counted in inReview, not in active (active = returned + todo)");
+assert(rv.overdue === 1 && rv.dueToday === 0 && rv.dueThisWeek === 0, "in review is never overdue or due; returned for changes is (overdue 1)");
+assert(rv.total === 4, "in review still counts in the total (progress)");
 assert(empty.completionPct === null && empty.active === 0 && empty.dueToday === 0 && empty.dueThisWeek === 0 && empty.blocked === 0, "empty: counts 0 and completion null (shown as a dash)");
 assert(computeTasksOverview([t("done")], TZ, TODAY).completionPct === 100, "all done = 100%");
 assert(computeTasksOverview([t("todo"), t("todo"), t("done")], TZ, TODAY).completionPct === 33, "1 of 3 rounds to 33%");

@@ -14,10 +14,10 @@
  *  - Statuses outside the known sets are NOT bucketed and NOT in total; they are
  *    reported via `unclassified` (diagnostics/tests only).
  *  - Overdue, dueToday and dueThisWeek are overlapping metrics (never added to the total); they only look at tasks that are not
- *    completed. Overdue = due date before today; dueToday = due date is today (so a task due today is not overdue);
+ *    completed and NOT IN REVIEW (owner 2026-12-13: a submitted task waits on the reviewer, not the assignee). Overdue = due date before today; dueToday = due date is today (so a task due today is not overdue);
  *    dueThisWeek = due from today to the Sunday of the current Monday-to-Sunday week, TODAY INCLUDED (so it overlaps dueToday).
  *    All dates compare as YYYY-MM-DD in the firm timezone.
- *  - active = every counted task that is not completed; completionPct = completed / total, rounded (null when there are no tasks).
+ *  - active = every counted task that is not completed and not in review (the working list; owner 2026-12-13); completionPct = completed / total, rounded (null when there are no tasks).
  *
  * "todo" bucket is labelled "Not Started" in the UI (todo, active, assigned and future: every task whose work has not
  * been explicitly started). Bucket mapping mirrors the Tasks page Kanban folding (tasks/page.tsx KANBAN_COLUMNS
@@ -58,7 +58,7 @@ export interface TasksOverviewMetrics {
   dueToday: number;
   /** Overlapping: not completed, due from today to Sunday of the current Monday-to-Sunday week (today included). */
   dueThisWeek: number;
-  /** Counted tasks that are not completed (= total - completed). */
+  /** Counted tasks still to be worked on: not completed and not in review (= total - completed - inReview). */
   active: number;
   /** completed / total as a whole percent, null when there are no tasks. */
   completionPct: number | null;
@@ -86,6 +86,11 @@ export function isOverviewBlocked(t: { status: string; isBlocked?: boolean | nul
 /** In progress = status "in_progress" and not blocked. The Tasks page "In progress" pill and the overview card both use this. */
 export function isOverviewInProgress(t: { status: string; isBlocked?: boolean | null }): boolean {
   return (OVERVIEW_IN_PROGRESS_STATUSES as readonly string[]).includes(t.status) && !isOverviewBlocked(t);
+}
+
+/** Submitted and waiting for a reviewer decision: not on the working list (All / open / overdue), has its own "In review" pill. */
+export function isInReviewStatus(status: string): boolean {
+  return (OVERVIEW_IN_REVIEW_STATUSES as readonly string[]).includes(status);
 }
 
 function isKnownOpenStatus(status: string): boolean {
@@ -125,10 +130,11 @@ export function computeTasksOverview(
     if (t.isArchived || t.status === "cancelled") continue;
 
     let isCompleted = false;
+    let isInReview = false;
     if (isOverviewBlocked(t) && isKnownOpenStatus(t.status)) m.blocked++;
     else if ((OVERVIEW_TODO_STATUSES as readonly string[]).includes(t.status)) m.todo++;
     else if ((OVERVIEW_IN_PROGRESS_STATUSES as readonly string[]).includes(t.status)) m.inProgress++;
-    else if ((OVERVIEW_IN_REVIEW_STATUSES as readonly string[]).includes(t.status)) m.inReview++;
+    else if ((OVERVIEW_IN_REVIEW_STATUSES as readonly string[]).includes(t.status)) { m.inReview++; isInReview = true; }
     else if ((OVERVIEW_REWORK_STATUSES as readonly string[]).includes(t.status)) m.rework++;
     else if ((OVERVIEW_COMPLETED_STATUSES as readonly string[]).includes(t.status)) {
       m.completed++;
@@ -141,7 +147,7 @@ export function computeTasksOverview(
 
     m.total++;
 
-    if (!isCompleted && t.dueDate) {
+    if (!isCompleted && !isInReview && t.dueDate) {
       const dueStr = getDateInTimezone(t.dueDate, timezone);
       if (dueStr) {
         if (dueStr < todayStr) m.overdue++;
@@ -153,7 +159,7 @@ export function computeTasksOverview(
     }
   }
 
-  m.active = m.total - m.completed;
+  m.active = m.total - m.completed - m.inReview;
   m.completionPct = m.total > 0 ? Math.round((m.completed / m.total) * 100) : null;
   return m;
 }

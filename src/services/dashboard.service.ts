@@ -112,7 +112,8 @@ export async function getDashboardSummary(ctx: AuthContext): Promise<DashboardSu
     const tasks = rows.map((r) => ({ ...r, dueDate: iso(r.dueDate), completedAt: iso(r.completedAt), isArchived: false }));
 
     const ov = computeTasksOverview(tasks, tz, today);
-    const open = tasks.filter((t) => t.status !== "cancelled" && !COMPLETED.includes(t.status));
+    // Open = still to be worked on (in review is with the reviewer), same as dueThisWeek in task-overview.ts.
+    const open = tasks.filter((t) => t.status !== "cancelled" && !COMPLETED.includes(t.status) && !["submitted_for_review", "review"].includes(t.status));
     const inReviewTasks = tasks.filter((t) => ["submitted_for_review", "review"].includes(t.status) && !(t.isBlocked));
     const byDue = (a: { dueDate: string | null }, b: { dueDate: string | null }) => (a.dueDate ?? "9").localeCompare(b.dueDate ?? "9");
     const weekEndStr = weekEndSunday(today);
