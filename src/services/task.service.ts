@@ -677,6 +677,11 @@ export async function cancelTask(ctx: AuthContext, taskId: string, reason: strin
       },
     });
 
+    // A cancelled task is finished for the sequence (same as an approved one): open the next task in project order,
+    // otherwise a project whose open task is cancelled stays locked until someone releases a task by hand.
+    // No-op when an earlier task is still open, i.e. when the cancelled task was not the one the project waited on.
+    await activateNextTask(ctx, tx, existing.projectId);
+
     return {
       ...updatedTask,
       cancellationReason: trimmedReason,
