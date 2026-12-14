@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { C } from "@/components/events/EventDialogs";
 import { day, inr, messageOf, td, th } from "@/components/crm/crm-ui";
+import { rupees } from "@/lib/billing";
 import { useInvoices, type InvoiceListRow } from "@/hooks/useInvoices";
 
 const STATUS: Record<InvoiceListRow["status"], [string, string]> = { draft: ["Draft", C.amber], issued: ["Issued", C.green], cancelled: ["Cancelled", C.muted] };
@@ -20,7 +21,10 @@ export function InvoiceList({ firmSlug, projectId }: { firmSlug: string; project
         {!q.data && !q.isError && <tr><td colSpan={names.length} style={{ ...td, color: C.muted }}>Loading…</td></tr>}
         {q.data && !rows.length && <tr><td colSpan={names.length} style={{ ...td, textAlign: "center", color: C.muted }}>No invoices yet. Use “Make invoice” on a payment that is ready to bill.</td></tr>}
         {rows.map((r) => {
-          const [text, color] = STATUS[r.status];
+          // An issued invoice shows how far it is paid (step 3b).
+          const [text, color] = r.status === "issued" && r.pay
+            ? r.pay.state === "paid" ? ["Paid", C.green] : r.pay.state === "part" ? [`Part paid · ${rupees(r.pay.balance)} due`, C.blue] : ["Unpaid", C.amber]
+            : STATUS[r.status];
           return (
             <tr key={r.id}>
               <td style={td}><Link href={`/${firmSlug}/finance/invoices/${r.id}`} style={{ color: C.text, fontWeight: 600, textDecoration: r.status === "cancelled" ? "line-through" : "none" }}>{r.number ?? "Draft"}</Link></td>

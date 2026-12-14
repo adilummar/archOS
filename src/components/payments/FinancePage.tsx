@@ -17,6 +17,9 @@ import { toast } from "@/lib/store/toast.store";
 import { useCreateInvoice } from "@/hooks/useInvoices";
 import { InvoiceList } from "@/components/invoices/InvoiceList";
 import { InvoiceSettingsDialog } from "@/components/invoices/InvoiceSettingsDialog";
+import { useReceipts } from "@/hooks/useReceipts";
+import { RecordPaymentDialog } from "@/components/receipts/RecordPaymentDialog";
+import { ReceiptList, TdsList } from "@/components/receipts/ReceiptLists";
 
 const STATUS: Record<string, string> = { active: "Active", on_hold: "On hold", completed: "Completed", cancelled: "Cancelled" };
 const total = (rows: OverviewPayment[]) => sumAmounts(rows.map((r) => r.amount));
@@ -62,6 +65,8 @@ export function FinancePage({ firmSlug }: { firmSlug: string }) {
   const q = usePaymentsOverview(firmId);
   const [all, setAll] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const receipts = useReceipts();
   const router = useRouter();
   const create = useCreateInvoice();
   const bill = async (r: OverviewPayment) => {
@@ -81,10 +86,14 @@ export function FinancePage({ firmSlug }: { firmSlug: string }) {
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
         <div>
           <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600, color: C.text }}>Finance</h1>
-          <p style={{ margin: "4px 0 0", fontSize: 13, color: C.muted }}>The payments agreed with your clients and your invoices. Payments received come next.</p>
+          <p style={{ margin: "4px 0 0", fontSize: 13, color: C.muted }}>The payments agreed with your clients, your invoices and the money received.</p>
         </div>
-        <button type="button" style={btn(false)} onClick={() => setSettings(true)}>Invoice settings</button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" style={btn(false)} onClick={() => setSettings(true)}>Invoice settings</button>
+          {!!d?.projects.length && <button type="button" style={btn(true)} onClick={() => setRecording(true)}>Record payment</button>}
+        </div>
       </header>
+      {recording && d && <RecordPaymentDialog firmSlug={firmSlug} projects={d.projects.map((p) => ({ id: p.id, name: p.name }))} onClose={() => setRecording(false)} />}
       {settings && <InvoiceSettingsDialog firmSlug={firmSlug} onClose={() => setSettings(false)} />}
       {q.isError && !d && <div role="alert" style={errorBox}>{messageOf(q.error)}</div>}
       {!d && !q.isError && <div aria-busy="true" style={{ color: C.muted, fontSize: 13 }}>Loading…</div>}
@@ -95,12 +104,20 @@ export function FinancePage({ firmSlug }: { firmSlug: string }) {
             <Figure label="Ready to bill" value={inr(total(d.ready))} note={`${d.ready.length} payment${d.ready.length === 1 ? "" : "s"}`} color={d.ready.length ? C.green : C.text} />
             <Figure label="Expected in 30 days" value={inr(total(d.soon))} note={`${d.soon.length} payment${d.soon.length === 1 ? "" : "s"}${d.soon.some((r) => r.late) ? `, ${d.soon.filter((r) => r.late).length} late` : ""}`} />
             <Figure label="Without a schedule" value={missing} note="live projects" color={missing ? C.amber : C.text} />
+            <Figure label="Received this month" value={inr(receipts.data?.month.received ?? 0)} note={receipts.data ? `${receipts.data.month.count} payment${receipts.data.month.count === 1 ? "" : "s"}${receipts.data.month.tds ? `, plus ${inr(receipts.data.month.tds)} TDS` : ""}` : "…"} />
+            <Figure label="Advances held" value={inr(receipts.data?.advances.total ?? 0)} note={receipts.data?.advances.projects.length ? `${receipts.data.advances.projects.length} project${receipts.data.advances.projects.length === 1 ? "" : "s"}` : "Not used on an invoice yet"} color={receipts.data?.advances.total ? C.blue : C.text} />
           </div>
           <Section title="Ready to bill">
             <PaymentList rows={d.ready} href={href} bill={bill} empty="Nothing to bill right now." when={(r) => (r.projectCompleted ? "Project completed" : r.stageName ? `"${r.stageName}" is finished` : `Planned for ${day(r.expectedDate!)}`)} />
           </Section>
           <Section title="Invoices">
             <InvoiceList firmSlug={firmSlug} />
+          </Section>
+          <Section title="Payments received">
+            <ReceiptList firmSlug={firmSlug} data={receipts.data} error={receipts.error} />
+          </Section>
+          <Section title="TDS kept back by clients">
+            <TdsList firmSlug={firmSlug} />
           </Section>
           <Section title="Expected in the next 30 days">
             <PaymentList rows={d.soon} href={href} empty="No payment has an expected date in the next 30 days." when={(r) => (r.late ? <span style={{ color: C.amber }}>Late: was expected {day(r.expectedDate!)}</span> : day(r.expectedDate!))} />

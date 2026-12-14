@@ -15,6 +15,7 @@ import { card, day, errorBox, Field, inr, messageOf, page, twoColumns } from "@/
 import { useInvoice, useInvoiceAction, type InvoiceView } from "@/hooks/useInvoices";
 import { InvoiceDocument, whitePaper } from "./InvoiceDocument";
 import { InvoiceSettingsDialog } from "./InvoiceSettingsDialog";
+import { InvoiceMoney } from "@/components/receipts/InvoiceMoney";
 
 /** The firm portal's menu and top bar are not made for paper: printing shows the invoice alone. */
 const onlyTheInvoice = "@media print { body * { visibility: hidden !important; } [data-testid=invoice], [data-testid=invoice] * { visibility: visible !important; } [data-testid=invoice] { position: absolute; left: 0; top: 0; width: 100%; } }";
@@ -205,11 +206,12 @@ export function InvoicePage({ firmSlug, invoiceId }: { firmSlug: string; invoice
         </div>
         {i.status !== "draft" && (
           <div style={{ display: "flex", gap: 8 }}>
-            {i.status === "issued" && <button type="button" style={btn(false, true)} onClick={() => setCancelling(true)}>Cancel invoice</button>}
+            {i.status === "issued" && i.money.canCancel && <button type="button" style={btn(false, true)} onClick={() => setCancelling(true)}>Cancel invoice</button>}
             <button type="button" style={btn(true)} onClick={() => window.print()}>Print or save as PDF</button>
           </div>
         )}
       </header>
+      <InvoiceMoney i={i} firmSlug={firmSlug} />
       {i.status === "draft" ? <DraftEditor key={i.version} i={i} firmSlug={firmSlug} /> : <InvoiceDocument i={i} />}
       {cancelling && <CancelDialog i={i} onClose={() => setCancelling(false)} />}
     </div>
