@@ -298,9 +298,14 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
   const statusChanged = changed("status");
   const isCancelled = project.status === "cancelled";
 
+  // Projects made before the client list existed keep only a client NAME (no linked client). They still have a client:
+  // saving keeps that name, and the note under the picker offers to link it to the client list (reported on staging 2026-12-14).
+  const legacyClientName = !project.clientId && project.clientName?.trim() ? project.clientName.trim() : null;
+  const legacyMatch = legacyClientName ? firmClients.find((c) => c.name.trim().toLowerCase() === legacyClientName.toLowerCase()) : undefined;
+  const keepsLegacyClient = Boolean(legacyClientName) && !form.isNewClient && !form.clientId;
   const missing: string[] = [];
   if (!form.name.trim()) missing.push("Name");
-  if (form.isNewClient ? !form.newClientName.trim() : !form.clientId) missing.push("Client");
+  if (form.isNewClient ? !form.newClientName.trim() : !form.clientId && !keepsLegacyClient) missing.push("Client");
   if (!form.categoryId) missing.push("Category");
   if (!form.teamLeadId) missing.push("Team lead");
   const isMissing = (label: string) => showMissing && missing.includes(label);
@@ -502,6 +507,26 @@ export function EditProjectDrawer({ open, project, onClose, onDeleted, onCancell
           onNewClientEmail={(v) => set("newClientEmail", v)}
           onToggleNew={() => set("isNewClient", !form.isNewClient)}
         />
+        {keepsLegacyClient && (
+          <div data-testid="legacy-client-note" style={{ marginTop: -6, marginBottom: 12, fontSize: 12, color: "var(--color-text-muted)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+            <span>
+              Saved as <strong style={{ color: "var(--color-text-primary)" }}>{legacyClientName}</strong>, not linked to your client list. Saving keeps this name.
+            </span>
+            {legacyMatch ? (
+              <button type="button" onClick={() => set("clientId", legacyMatch.id)} style={{ background: "none", border: "none", padding: 0, color: "#6FDC95", cursor: "pointer", fontSize: 12 }}>
+                Link to {legacyMatch.label}
+              </button>
+            ) : canAddClient ? (
+              <button
+                type="button"
+                onClick={() => setForm((f) => (f ? { ...f, isNewClient: true, newClientName: legacyClientName ?? "" } : f))}
+                style={{ background: "none", border: "none", padding: 0, color: "#6FDC95", cursor: "pointer", fontSize: 12 }}
+              >
+                Add to client list
+              </button>
+            ) : null}
+          </div>
+        )}
         <Field label="Category" required>
           {isLoadingCategories ? (
             <div style={{ ...inputStyle(false), color: "var(--color-text-muted)" }}>Loading…</div>
