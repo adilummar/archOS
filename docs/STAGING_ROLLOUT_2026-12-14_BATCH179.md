@@ -54,3 +54,9 @@ restore src/.next from the backups and restart; the dump restores the database i
 
 Admin: Edit Project drawer, task panel + a comment with @mention, Tasks pills (In review), invoices on archdemo.
 Team Lead and Staff: the new dashboard.
+
+## Results
+
+- Gate C done 2026-12-14: staging at c44fb75, BUILD_ID DsJgtFA4gN6zsTd5Jyjtj, 37 migrations, health 200, prod untouched; TaskComment RLS check passed (rolled back).
+- Gate D done 2026-12-14 as archdemo Admin: bare address, Tasks pills, task panel, comment + @mention (posted and deleted), Edit Project panel, invoices + settings all OK. Team Lead / Staff not checked.
+- Found: legacy projects with a client name but no linked client cannot be saved in Edit Project (24 of 25 in archdemo).
