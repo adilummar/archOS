@@ -36,6 +36,7 @@ export const FIRM_TABLES: readonly FirmTable[] = [
   { table: "TaskRevision", file: "Task revisions" },
   { table: "TaskClientRevisionEvent", file: "Client revision history" },
   { table: "TaskClientRevision", file: "Client revisions" },
+  { table: "TaskComment", file: "Task comments" },
   { table: "Subtask", file: "Subtasks", via: { column: "taskId", parent: "Task" } },
   { table: "Task", file: "Tasks" },
   { table: "TimeLog", file: "Time logs" },
