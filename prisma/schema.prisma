@@ -211,6 +211,10 @@ model User {
   invoicesCreated   Invoice[] @relation("InvoiceCreatedBy")
   invoicesIssued    Invoice[] @relation("InvoiceIssuedBy")
   invoicesCancelled Invoice[] @relation("InvoiceCancelledBy")
+  receiptsCreated   Receipt[] @relation("ReceiptCreatedBy")
+  receiptsCancelled Receipt[] @relation("ReceiptCancelledBy")
+  receiptAllocations ReceiptAllocation[]
+  creditNotes       CreditNote[]
   alertStates                   AlertState[]
 
   @@index([firmId])
@@ -258,6 +262,7 @@ model Client {
   projects Project[]
   leads    Lead[]
   invoices Invoice[]
+  receipts Receipt[]
 
   @@unique([id, firmId])
   @@index([firmId])
@@ -367,6 +372,8 @@ model Project {
   paymentMilestones PaymentMilestone[]
   feeChanges        ProjectFeeChange[]
   invoices          Invoice[]
+  receipts          Receipt[]
+  creditNotes       CreditNote[]
 
   @@unique([firmId, code])
   @@index([firmId])
@@ -466,6 +473,8 @@ model Invoice {
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @default(now()) @updatedAt
   lines         InvoiceLine[]
+  allocations   ReceiptAllocation[]
+  creditNotes   CreditNote[]
 
   @@unique([id, firmId])
   @@unique([firmId, financialYear, sequence])
@@ -490,6 +499,93 @@ model InvoiceLine {
   @@index([invoiceId, order])
   @@index([milestoneId])
   @@index([firmId])
+}
+
+/// Money a client paid for a project (step 3b, migration 20261225): received + TDS kept back. Numbered RC/26-27/0001 when made, then locked:
+/// only cancelled (keeping its number) or its TDS certificate tick changes. What is not used on invoices is the project's advance.
+model Receipt {
+  id             String              @id @default(uuid())
+  firmId         String
+  projectId      String
+  project        Project             @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  clientId       String?
+  client         Client?             @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  status         String              @default("issued") // issued, cancelled
+  number         String
+  financialYear  Int
+  sequence       Int
+  receivedOn     String // YYYY-MM-DD
+  payerName      String
+  amount         Decimal             @default(0) @db.Decimal(12, 2)
+  tds            Decimal             @default(0) @db.Decimal(12, 2)
+  method         String // bank, upi, cheque, cash, card, other
+  reference      String              @default("")
+  note           String              @default("")
+  seller         Json
+  tdsCertificate Boolean             @default(false)
+  createdById    String
+  createdBy      User                @relation("ReceiptCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt      DateTime            @default(now())
+  cancelledById  String?
+  cancelledBy    User?               @relation("ReceiptCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  cancelledAt    DateTime?
+  cancelReason   String?
+  updatedAt      DateTime            @default(now()) @updatedAt
+  allocations    ReceiptAllocation[]
+
+  @@unique([id, firmId])
+  @@unique([firmId, financialYear, sequence])
+  @@unique([firmId, number])
+  @@index([projectId])
+  @@index([clientId])
+}
+
+/// How much of a receipt settles which invoice (append-only; a negative row gives money back to the receipt as an advance).
+model ReceiptAllocation {
+  id          String   @id @default(uuid())
+  firmId      String
+  receiptId   String
+  receipt     Receipt  @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  invoiceId   String
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  amount      Decimal  @db.Decimal(12, 2)
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime @default(now())
+
+  @@index([receiptId])
+  @@index([invoiceId])
+  @@index([firmId])
+}
+
+/// Lowers an issued invoice (CN/26-27/0001), GST in the same proportion. Never changed or deleted.
+model CreditNote {
+  id            String   @id @default(uuid())
+  firmId        String
+  invoiceId     String
+  invoice       Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  number        String
+  financialYear Int
+  sequence      Int
+  noteDate      String // YYYY-MM-DD
+  reason        String
+  taxable       Decimal  @db.Decimal(12, 2)
+  gstRate       Decimal  @default(0) @db.Decimal(5, 2)
+  cgst          Decimal  @default(0) @db.Decimal(12, 2)
+  sgst          Decimal  @default(0) @db.Decimal(12, 2)
+  igst          Decimal  @default(0) @db.Decimal(12, 2)
+  total         Decimal  @db.Decimal(12, 2)
+  seller        Json
+  createdById   String
+  createdBy     User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt     DateTime @default(now())
+
+  @@unique([firmId, financialYear, sequence])
+  @@unique([firmId, number])
+  @@index([invoiceId])
+  @@index([projectId])
 }
 
 /// A contractor or consultant attached to a project (free text name + discipline), entered in New project setup.
