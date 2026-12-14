@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { getIronSession } from "iron-session";
 import { sessionOptions, type SessionData, platformSessionOptions, type PlatformSessionData } from "@/lib/session";
 import { isPlatformPath, isPublicPath } from "@/lib/public-paths";
+import { isReservedSlug } from "@/lib/platform-firm-input";
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -39,9 +40,11 @@ export async function middleware(req: NextRequest) {
 
   // No valid session → redirect to login
   if (!session.userId) {
-    // Determine firm slug from path for redirect
-    const slugMatch = pathname.match(/^\/([^/]+)\//);
-    const firmSlug = slugMatch?.[1] ?? "login";
+    // Determine firm slug from path for redirect. The bare firm address (/<slug>, no trailing slash) counts too: it used to fall
+    // back to /login/login, a sign-in page that belongs to no firm.
+    const slugMatch = pathname.match(/^\/([^/]+)(?:\/|$)/);
+    // A name the app itself uses (super, client, api...) is never a firm: keep the old fallback for those.
+    const firmSlug = slugMatch && !isReservedSlug(slugMatch[1]) ? slugMatch[1] : "login";
 
     // Avoid redirect loops for API routes
     if (pathname.startsWith("/api/")) {
