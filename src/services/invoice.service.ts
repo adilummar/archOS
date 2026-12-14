@@ -16,6 +16,8 @@ import {
   canChangeInvoiceSettings, canInvoice, dateProblem, invoiceTotals, parseDraft, parseInvoiceSettings, sellerProblems, suggestPrefix,
   type InvoiceSettingsInput, type InvoiceStatus, type SellerSnapshot, type Totals,
 } from "@/lib/invoices";
+import { addMoney, type InvoiceBalance } from "@/lib/receipts";
+import { invoiceBalances, projectReceipts } from "./receipt-balances";
 
 export interface InvoiceSettingsView {
   canEdit: boolean;
@@ -29,6 +31,8 @@ export interface InvoiceSettingsView {
 export interface InvoiceListRow {
   id: string; number: string | null; status: InvoiceStatus; invoiceDate: string; dueDate: string; buyerName: string; total: number;
   projectId: string; projectName: string;
+  /** Issued invoices only: what was received (TDS included), credited and is still due (step 3b). */
+  pay: InvoiceBalance | null;
 }
 export interface InvoiceLineView { id: string; milestoneId: string | null; description: string; amount: number }
 export interface InvoiceView extends InvoiceListRow {
@@ -47,16 +51,23 @@ export interface InvoiceView extends InvoiceListRow {
   /** The GST rate a draft would be issued with today (0 without a GSTIN). */
   draftGstRate: number;
   today: string;
+  /** Step 3b: the receipts and credit notes on this invoice, the project's advance, and whether it may still be cancelled. */
+  money: {
+    receipts: Array<{ id: string; number: string; receivedOn: string; amount: number }>;
+    creditNotes: Array<{ id: string; number: string; noteDate: string; taxable: number; total: number; reason: string }>;
+    advance: number;
+    canCancel: boolean;
+  };
 }
 
 function requireInvoicing(ctx: AuthContext) {
   if (!canInvoice(ctx.role)) throw httpError("Only an Admin or Accounts can work with invoices", 403);
 }
-const n = (v: Prisma.Decimal | number | null | undefined): number => (v === null || v === undefined ? 0 : Math.round(Number(v) * 100) / 100);
+export const n = (v: Prisma.Decimal | number | null | undefined): number => (v === null || v === undefined ? 0 : Math.round(Number(v) * 100) / 100);
 /** One lock per firm for numbers and for which payment is on which invoice. */
-const lockFirm = (tx: AuthTx, firmId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`archos_invoice:${firmId}`}))`;
+export const lockFirm = (tx: AuthTx, firmId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`archos_invoice:${firmId}`}))`;
 
-async function firmOf(tx: AuthTx, firmId: string) {
+export async function firmOf(tx: AuthTx, firmId: string) {
   const [firm, settings] = await Promise.all([
     tx.firm.findUniqueOrThrow({ where: { id: firmId }, select: { ...COMPANY_SELECT, name: true, timezone: true, phone: true, email: true } }),
     tx.invoiceSettings.findUnique({ where: { firmId } }),
@@ -112,7 +123,7 @@ const listSelect = {
 type ListRow = Prisma.InvoiceGetPayload<{ select: typeof listSelect }>;
 const listRow = (i: ListRow): InvoiceListRow => ({
   id: i.id, number: i.number, status: i.status as InvoiceStatus, invoiceDate: i.invoiceDate, dueDate: i.dueDate, buyerName: i.buyerName,
-  total: n(i.total), projectId: i.projectId, projectName: i.project.name,
+  total: n(i.total), projectId: i.projectId, projectName: i.project.name, pay: null,
 });
 
 /** Newest first, drafts on top. */
@@ -123,7 +134,8 @@ export async function listInvoices(ctx: AuthContext, opts: { projectId?: string 
       where: { firmId: ctx.firmId, ...(opts.projectId ? { projectId: opts.projectId } : {}) }, select: listSelect,
       orderBy: [{ financialYear: { sort: "desc", nulls: "first" } }, { sequence: "desc" }, { createdAt: "desc" }], take: 500,
     });
-    return rows.map(listRow);
+    const balances = await invoiceBalances(tx, ctx.firmId, rows.filter((r) => r.status === "issued").map((r) => r.id));
+    return rows.map((r) => ({ ...listRow(r), pay: balances.get(r.id) ?? null }));
   });
 }
 
@@ -142,14 +154,35 @@ async function freeMilestones(tx: AuthTx, firmId: string, projectId: string, exc
   });
 }
 
+/** Receipts (per receipt, what is on this invoice now) and credit notes of an invoice, and the advance its project holds. */
+async function moneyOn(tx: AuthTx, firmId: string, invoiceId: string, projectId: string, issued: boolean): Promise<InvoiceView["money"]> {
+  const [allocations, notes] = await Promise.all([
+    tx.receiptAllocation.findMany({ where: { firmId, invoiceId, receipt: { status: "issued" } }, select: { amount: true, receipt: { select: { id: true, number: true, receivedOn: true } } } }),
+    tx.creditNote.findMany({ where: { firmId, invoiceId }, orderBy: [{ financialYear: "asc" }, { sequence: "asc" }], select: { id: true, number: true, noteDate: true, taxable: true, total: true, reason: true } }),
+  ]);
+  const per = new Map<string, { id: string; number: string; receivedOn: string; amount: number }>();
+  for (const a of allocations) {
+    const cur = per.get(a.receipt.id) ?? { ...a.receipt, amount: 0 };
+    per.set(a.receipt.id, { ...cur, amount: addMoney(cur.amount, n(a.amount)) });
+  }
+  const receipts = [...per.values()].filter((r) => r.amount > 0).sort((a, b) => (a.receivedOn < b.receivedOn ? -1 : 1));
+  const advance = issued ? addMoney(...(await projectReceipts(tx, firmId, projectId)).map((r) => r.left)) : 0;
+  return {
+    receipts, creditNotes: notes.map((c) => ({ ...c, taxable: n(c.taxable), total: n(c.total) })), advance,
+    canCancel: issued && !receipts.length && !notes.length,
+  };
+}
+
 async function view(tx: AuthTx, ctx: AuthContext, id: string): Promise<InvoiceView> {
   const i = await tx.invoice.findFirst({ where: { id, firmId: ctx.firmId }, select: fullSelect });
   if (!i) throw httpError("Invoice not found", 404);
   const draft = i.status === "draft";
   const f = await firmOf(tx, ctx.firmId);
   const seller = draft ? f.seller : (i.seller as unknown as SellerSnapshot);
+  const pay = i.status === "issued" ? (await invoiceBalances(tx, ctx.firmId, [id])).get(id) ?? null : null;
+  const money = await moneyOn(tx, ctx.firmId, id, i.projectId, i.status === "issued");
   return {
-    ...listRow(i), version: i.updatedAt.toISOString(), financialYear: i.financialYear, clientId: i.clientId, notes: i.notes,
+    ...listRow(i), pay, money, version: i.updatedAt.toISOString(), financialYear: i.financialYear, clientId: i.clientId, notes: i.notes,
     buyer: { name: i.buyerName, address: i.buyerAddress, gstin: i.buyerGstin, stateCode: i.buyerState },
     lines: i.lines.map((l) => ({ id: l.id, milestoneId: l.milestoneId, description: l.description, amount: n(l.amount) })),
     totals: { taxable: n(i.taxable), gstRate: n(i.gstRate), cgst: n(i.cgst), sgst: n(i.sgst), igst: n(i.igst), total: n(i.total) },
@@ -307,6 +340,10 @@ export async function cancelInvoice(ctx: AuthContext, id: string, body: unknown)
     if (!i) throw httpError("Invoice not found", 404);
     if (i.status === "draft") throw httpError("A draft is deleted, not cancelled", 409);
     if (i.status === "cancelled") throw httpError("This invoice is already cancelled", 409);
+    const settled = (await invoiceBalances(tx, ctx.firmId, [id])).get(id);
+    if (settled && (settled.received > 0 || settled.credited > 0)) {
+      throw httpError("This invoice has a payment or a credit note on it, so it cannot be cancelled. Make a credit note to correct it.", 409);
+    }
     await tx.invoice.update({ where: { id }, data: { status: "cancelled", cancelledAt: new Date(), cancelledById: ctx.userId, cancelReason: reason } });
     await tx.activityLog.create({ data: { firmId: ctx.firmId, userId: ctx.userId, projectId: i.projectId, entity: "project", entityId: i.projectId, action: "updated", description: `Invoice ${i.number} was cancelled` } });
     return view(tx, ctx, id);
@@ -315,8 +352,11 @@ export async function cancelInvoice(ctx: AuthContext, id: string, body: unknown)
 
 // ── For other services ──────────────────────────────────────────────────────────────────────────
 
-/** Before a project is deleted: drafts go with it, an issued or cancelled invoice keeps it. */
+/** Before a project is deleted: drafts go with it, an issued or cancelled invoice (or money received) keeps it. */
 export async function clearProjectInvoicesTx(tx: AuthTx, firmId: string, projectId: string) {
+  if (await tx.receipt.findFirst({ where: { firmId, projectId }, select: { id: true } })) {
+    throw httpError("Money was received for this project, so it cannot be deleted. Cancel the project instead.", 409);
+  }
   if (await tx.invoice.findFirst({ where: { firmId, projectId, status: { not: "draft" } }, select: { id: true } })) {
     throw httpError("This project has invoices, so it cannot be deleted. Cancel the project instead.", 409);
   }

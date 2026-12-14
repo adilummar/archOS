@@ -10,11 +10,14 @@ import { httpError } from "./event.service";
 import { addDays } from "@/lib/staff-calendar";
 import { getDateInTimezone, getTodayInTimezone } from "@/lib/timezone";
 import { canChangeFee, canSeeMoney, canSeeSchedule, milestoneState, parseSchedule, sumAmounts, type MilestoneState } from "@/lib/payments";
+import { addMoney, invoiceBalance } from "@/lib/receipts";
 
 export interface PaymentRow extends MilestoneState {
   id: string; name: string; stageId: string | null; stageName: string | null; expectedDate: string | null;
   /** On an issued invoice ("billed"), on a draft, or on none (cancelled invoices do not count). */
   billing: "billed" | "draft" | null;
+  /** Billed and its invoice fully settled (money received, TDS and credit notes; step 3b). Shown without amounts to Team Leads too. */
+  paid: boolean;
   /** Absent for people who may not see money. */
   amount?: number;
   invoice?: { id: string; number: string | null };
@@ -47,7 +50,17 @@ const scheduleSelect = {
     orderBy: [{ order: "asc" }, { id: "asc" }],
     select: {
       id: true, name: true, amount: true, stageId: true, expectedDate: true, updatedAt: true,
-      invoiceLines: { where: { invoice: { status: { not: "cancelled" } } }, select: { invoice: { select: { id: true, number: true, status: true } } }, take: 1 },
+      invoiceLines: {
+        where: { invoice: { status: { not: "cancelled" } } }, take: 1,
+        select: {
+          invoice: {
+            select: {
+              id: true, number: true, status: true, total: true,
+              allocations: { where: { receipt: { status: "issued" } }, select: { amount: true } }, creditNotes: { select: { total: true } },
+            },
+          },
+        },
+      },
     },
   },
 } satisfies Prisma.ProjectSelect;
@@ -58,9 +71,11 @@ function rowsOf(p: ScheduleProject, today: string) {
   return p.paymentMilestones.map((m) => {
     const stage = p.stages.find((s) => s.id === m.stageId);
     const inv = m.invoiceLines[0]?.invoice ?? null;
+    const paid = !!inv && inv.status === "issued"
+      && invoiceBalance(Number(inv.total), addMoney(...inv.allocations.map((a) => Number(a.amount))), addMoney(...inv.creditNotes.map((c) => Number(c.total)))).state === "paid";
     return {
       id: m.id, name: m.name, stageId: m.stageId, stageName: stage?.name ?? null, expectedDate: m.expectedDate, amount: Number(m.amount), ...milestoneState(m, project, today),
-      stageEnd: stage?.actualEndDate ?? null, billing: inv ? (inv.status === "draft" ? "draft" as const : "billed" as const) : null, invoice: inv ? { id: inv.id, number: inv.number } : null,
+      stageEnd: stage?.actualEndDate ?? null, billing: inv ? (inv.status === "draft" ? "draft" as const : "billed" as const) : null, paid, invoice: inv ? { id: inv.id, number: inv.number } : null,
     };
   });
 }
