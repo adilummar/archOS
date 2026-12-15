@@ -6,6 +6,8 @@
  * - Colors: Free (#8FC0FF), Good (#9FE8B5), High (#FFC38A), Over (#FF9A8F).
  */
 
+import { statusLabel } from "@/lib/status-label";
+
 type StatusVariant =
   // Task
   | "future" | "assigned" | "submitted_for_review" | "todo" | "in_progress" | "review" | "approved" | "done" | "blocked"
@@ -140,8 +142,8 @@ export function StatusBadge({
   dot = false,
   className = "",
 }: StatusBadgeProps) {
-  const cfg = STATUS_MAP[status] ?? FALLBACK;
-  const displayLabel = label ?? (cfg.label || status.replace(/_/g, " "));
+  const cfg = STATUS_MAP[status] ?? STATUS_MAP[status.toLowerCase()] ?? FALLBACK;
+  const displayLabel = label ?? (cfg.label || statusLabel(status));
 
   const fontSize = size === "sm" ? "11px" : size === "lg" ? "13px" : "12px";
   const padding  = size === "sm" ? "3px 8px" : size === "lg" ? "5px 12px" : "3px 10px";

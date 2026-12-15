@@ -1,4 +1,5 @@
 "use client";
+import { statusLabel } from "@/lib/status-label";
 
 import { useActiveTabInView } from "@/hooks/useActiveTabInView";
 import { useState, useMemo, useEffect } from "react";
@@ -1726,7 +1727,7 @@ export default function StaffDetailPage() {
                             padding: "2px 10px",
                           }}
                         >
-                          {l.status}
+                          {statusLabel(l.status)}
                         </span>
                       </div>
                     );

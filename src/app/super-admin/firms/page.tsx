@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { statusLabel } from "@/lib/status-label";
 import { isAtLimit } from "@/lib/project-usage";
 import { STATE_LABELS, statusText, type SubscriptionStatus } from "@/lib/subscription";
 import { plainButton, stateBadge } from "@/components/super-admin/platform-ui";
@@ -72,7 +73,7 @@ export default function FirmsPage() {
                 <td data-label="Plan" className="p-4 text-muted"><span className="px-2 py-1 bg-surface border border-border rounded text-xs uppercase tracking-wider font-medium">{f.planName}</span></td>
                 <td data-label="Live projects" className={`p-4 ${isAtLimit({ live: f.liveProjects, limit: f.projectLimit }) ? "text-danger" : "text-muted"}`}>{f.liveProjects}{f.projectLimit !== null && ` of ${f.projectLimit}`}</td>
                 <td data-label="Initial Admin" className="p-4 text-muted">{f.users?.[0]?.email || "None"}</td>
-                <td data-label="Onboarding" className="p-4 text-muted">{f.onboardingState}</td>
+                <td data-label="Onboarding" className="p-4 text-muted">{statusLabel(f.onboardingState)}</td>
                 <td data-label="Actions" className="p-4">
                   <Link href={`/super-admin/firms/${f.id}`} className="text-accent hover:underline font-medium">View</Link>
                 </td>

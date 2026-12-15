@@ -1,4 +1,5 @@
 "use client";
+import { statusLabel } from "@/lib/status-label";
 /**
  * AttendanceCorrectionRequestPanel (Staff): request a correction for a missed checkout or an accidental checkout, and track
  * the history of your own requests. A request is only a proposal: nothing is credited until a Team Lead (of a project you
@@ -116,7 +117,7 @@ export function AttendanceCorrectionRequestPanel({ firmId, userId }: { firmId: s
                 {r.reviewReason ? ` · “${r.reviewReason}”` : ""}
               </span>
               <span style={{ color: STATUS_COLOR[r.status] }}>
-                {r.status}{r.reviewer?.name && r.status !== "pending" && r.status !== "withdrawn" ? ` by ${r.reviewer.name}` : ""}
+                {statusLabel(r.status)}{r.reviewer?.name && r.status !== "pending" && r.status !== "withdrawn" ? ` by ${r.reviewer.name}` : ""}
                 {r.status === "pending" && (
                   <button type="button" className="staff-pill" style={{ cursor: "pointer", marginLeft: 8 }} disabled={withdraw.isPending} onClick={() => withdraw.mutate(r.id)}>Withdraw</button>
                 )}

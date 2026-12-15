@@ -1,4 +1,5 @@
 "use client";
+import { statusLabel } from "@/lib/status-label";
 import { useEffect, useState } from "react";
 import { FirmPlanCard } from "@/components/super-admin/FirmPlanCard";
 import { FirmCareCard, FirmEndCard, FirmHistoryCard } from "@/components/super-admin/FirmCareCards";
@@ -206,7 +207,7 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
             </div>
             <div>
               <label className="text-sm text-secondary font-medium block mb-1">Onboarding State</label>
-              <div className="text-primary font-medium">{firm.onboardingState}</div>
+              <div className="text-primary font-medium">{statusLabel(firm.onboardingState)}</div>
             </div>
             <div>
               <label className="text-sm text-secondary font-medium block mb-1">Created At</label>

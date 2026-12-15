@@ -1,4 +1,5 @@
 "use client";
+import { statusLabel } from "@/lib/status-label";
 
 import { useActiveTabInView } from "@/hooks/useActiveTabInView";
 import { useState, useMemo, useEffect } from "react";
@@ -1920,7 +1921,7 @@ export default function AttendancePage() {
                               textTransform: "capitalize",
                             }}
                           >
-                            {lr.status}
+                            {statusLabel(lr.status)}
                           </span>
                         </td>
                       </tr>
