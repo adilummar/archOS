@@ -87,9 +87,9 @@ async function main() {
   check(h.length === 2 && h[0].from === 500 && h[0].to === 600.5, "without a schedule the form can change it, and the history has it too");
 
   console.log("[4] Who sees what");
-  const tlView = await Payments.getProjectPayments(tl, id);
-  check(tlView.payments.length === 3 && !tlView.canEdit && !("money" in tlView) && !JSON.stringify(tlView).match(/amount|120000|12000/), "the Team Lead sees the schedule without any amount");
-  await expectError(() => Payments.getProjectPayments(tl2, id), says("Project not found", 404), "a Team Lead who does not lead the project does not");
+  // Owner, 2026-12-15: payments are Admin + Accounts only; a Team Lead no longer sees the schedule (only "Waiting for payment" on a held stage).
+  await expectError(() => Payments.getProjectPayments(tl, id), says("cannot see payments", 403), "the Team Lead of the project does not see its payments");
+  await expectError(() => Payments.getProjectPayments(tl2, id), says("cannot see payments", 403), "nor does another Team Lead");
   await expectError(() => Payments.getProjectPayments(staff, id), says("cannot see payments", 403), "Staff do not");
   await expectError(() => Payments.getProjectPayments(stranger, id), says("Project not found", 404), "another firm does not");
   await expectError(() => save({ fee: 120000, milestones: same(120000) }, tl), says("Only an Admin or Accounts", 403), "a Team Lead cannot save");
@@ -101,7 +101,7 @@ async function main() {
 
   console.log("[5] Ready to bill");
   const alerts = async (who: typeof admin) => (await getAlertCentre(who)).alerts.filter((a) => a.rule === "payment_ready");
-  check((await alerts(admin)).length === 1 && (await alerts(acc))[0]?.toMe && (await alerts(tl)).length === 1 && (await alerts(tl2)).length === 0 && (await alerts(staff)).length === 0, "the advance alerts Admin, Accounts and the Team Lead of the project, nobody else");
+  check((await alerts(admin)).length === 1 && (await alerts(acc))[0]?.toMe && (await alerts(tl)).length === 0 && (await alerts(tl2)).length === 0 && (await alerts(staff)).length === 0, "the advance alerts Admin and Accounts, nobody else (Team Leads no longer, 2026-12-15)");
   await prisma.projectStage.update({ where: { id: stage!.id }, data: { status: "completed", actualEndDate: new Date() } });
   const two = await alerts(acc);
   check(two.length === 2 && two.some((a) => a.title === "Ready to bill: Concept" && a.detail.includes('"S1" is finished') && a.link?.projectId === id) && !JSON.stringify(two).includes("24000"), "a finished stage alerts too, without the amount");
@@ -116,8 +116,8 @@ async function main() {
 
   console.log("[6] Routes");
   const call = (fn: any, userId: string, body?: unknown) => fn(new NextRequest("http://x/api", { method: body ? "PUT" : "GET", headers: { "x-test-user-id": userId }, ...(body ? { body: JSON.stringify(body) } : {}) }), { params: Promise.resolve({ projectId: id }) });
-  const ok = await call(ProjectRoute.GET, tl.userId);
-  check(ok.status === 200 && !("money" in (await ok.json())) && (await call(OverviewRoute.GET, staff.userId)).status === 403, "the routes pass the same rules");
+  const ok = await call(ProjectRoute.GET, acc.userId);
+  check(ok.status === 200 && "money" in (await ok.json()) && (await call(ProjectRoute.GET, tl.userId)).status === 403 && (await call(OverviewRoute.GET, staff.userId)).status === 403, "the routes pass the same rules");
   const bad = await call(ProjectRoute.PUT, admin.userId, { fee: 120000, milestones: [ms("A", 1)], version: "" });
   check(bad.status === 400 && (await bad.json()).error.includes("short"), "a wrong sum is explained to the person");
   await prisma.firm.update({ where: { id: firm.id }, data: { enabledFeatures: { set: ["PROJECTS", "ALERTS"] } } });

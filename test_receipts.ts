@@ -85,8 +85,9 @@ async function main() {
   p1 = await pay(inv1.id);
   check(used.used === 900 && p1.state === "paid" && p1.balance === 0, "“Use advance” pays the rest of the invoice from the advance");
   await expectError(() => Rc.useAdvance(acc, inv1.id), says("already paid", 409), "a paid invoice takes no more");
-  const tlSched = await Payments.getProjectPayments(tl, id);
-  check(tlSched.payments[0].paid === true && tlSched.payments[1].paid === false && !("amount" in tlSched.payments[0]), "the schedule shows “Paid” to a Team Lead, without amounts");
+  const accSched = await Payments.getProjectPayments(acc, id);
+  check(accSched.payments[0].paid === true && accSched.payments[0].paidBy === "receipts" && accSched.payments[1].paid === false, "the schedule shows “Paid” (by receipts) to Accounts");
+  await expectError(() => Payments.getProjectPayments(tl, id), says("cannot see payments", 403), "a Team Lead does not see the schedule (owner, 2026-12-15)");
 
   console.log("[5] Cancelling an invoice with money on it");
   check(!(await Inv.getInvoice(acc, inv1.id)).money.canCancel, "the invoice page no longer offers Cancel");

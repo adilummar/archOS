@@ -122,8 +122,8 @@ async function main() {
   console.log("[5] The payment schedule");
   p = await Payments.getProjectPayments(admin, id);
   check(p.payments.map((m) => m.billing ?? "-").join() === "billed,billed,-" && p.payments[0].invoice?.number === `TST/${fy}/0001`, "billed payments show their invoice");
-  const tlView = await Payments.getProjectPayments(tl, id);
-  check(tlView.payments[0].billing === "billed" && !("invoice" in tlView.payments[0]) && !("amount" in tlView.payments[0]), "a Team Lead sees “billed” without the invoice or amounts");
+  // Owner, 2026-12-15: payments are Admin + Accounts only.
+  await expectError(() => Payments.getProjectPayments(tl, id), says("cannot see payments", 403), "a Team Lead does not see the payments (nor billed / invoice)");
   const same = (x: Partial<Record<string, unknown>>[] = []) => p.payments.map((m, i) => ({ id: m.id, name: m.name, amount: m.amount, expectedDate: m.expectedDate, stageId: m.stageId, ...(x[i] ?? {}) }));
   await expectError(async () => Payments.saveProjectPayments(admin, id, { version: p.money!.version, fee: 100000, milestones: same([{ amount: 10000 }, {}, { amount: 60000 }]) }), says("its amount cannot change", 409), "a billed payment keeps its amount");
   await expectError(async () => Payments.saveProjectPayments(admin, id, { version: p.money!.version, fee: 100000, milestones: same().slice(1).map((m, i) => (i === 1 ? { ...m, amount: 70000 } : m)) }), says("cannot be removed", 409), "and cannot be removed");
