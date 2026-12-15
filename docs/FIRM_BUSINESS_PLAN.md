@@ -110,6 +110,12 @@ for large firms, recurring (monthly retainer) invoices, receipt photos (needs fi
 - Anybody can be given a lead. Only an Admin or Team Lead can make the project from it.
 - The Clients page opens with the CRM module only; step 3 must open it for FINANCE as well.
 
+## Payment hold (owner, 2026-12-15)
+- A payment can hold back a chosen stage ("Hold back stage until paid" in the schedule editor). The stage's tasks cannot be started until the payment is paid: marked paid by Admin or Accounts (day + note), or its invoice settled by receipts. An Admin can release the stage early with a reason. Undo paid needs a reason. All recorded in the activity log without amounts.
+- A payment cannot hold the stage it is billed on (it would never become ready to bill).
+- Payment schedules, the Payments tab and ready-to-bill alerts are Admin + Accounts only. Team Leads and Staff only see "Waiting for payment" on a held stage.
+- Migration 20261226_payment_release; test_payment_hold.ts.
+
 ## Notes from step 2
 - Admin agrees and changes the fee; Accounts can divide it. A saved schedule always adds up to the fee, so with a schedule the fee changes only in the Payments tab.
 - A payment has a stage (ready when it is finished) or only a date (ready on that day). A completed project makes everything ready.
