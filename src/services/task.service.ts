@@ -1,4 +1,5 @@
 import type { AuthContext } from "./auth.service";
+import { pickTaskEdit } from "@/lib/task-update-fields";
 import { Prisma } from "@prisma/client";
 import { leadProjectScope, isLeadOfProject, isActiveMember } from "@/lib/lead-scope";
 import { randomUUID } from "node:crypto";
@@ -376,19 +377,28 @@ export async function createTask(ctx: AuthContext, data: any) {
 }
 
 export async function updateTask(ctx: AuthContext, taskId: string, data: any, _firmId?: string, _actorId?: string) {
+  // Only the fields this role may edit, type-checked. The request body never reaches the database as it came.
+  const edit = pickTaskEdit(ctx.role, data);
   return withAuthTx(ctx, async (tx) => {
-    const existing = await tx.task.findUnique({ 
-      where: { id: taskId },
+    const existing = await tx.task.findFirst({
+      where: { id: taskId, firmId: ctx.firmId }, // this firm only, even if row-level security were ever off
       include: {
         stage: { select: { plannedEndDate: true } },
-        project: { select: { expectedEndDate: true } }
+        project: { select: { expectedEndDate: true, teamLeadId: true } }
       }
     });
     if (!existing) throw new Error('Task not found');
     if (ctx.role === 'staff' && existing.assigneeId !== ctx.userId) throw new Error('Unauthorized');
-    
+    if (ctx.role === 'team_lead' && existing.project.teamLeadId !== ctx.userId) {
+      throw new Error('Unauthorized: Only the Team Lead of this project can edit its tasks');
+    }
+    if (edit.stageId) {
+      const stage = await tx.projectStage.findFirst({ where: { id: String(edit.stageId), projectId: existing.projectId }, select: { id: true } });
+      if (!stage) throw Object.assign(new Error('Milestone not found in this project'), { statusCode: 422, safe: true });
+    }
+
     // Convert date-only strings (YYYY-MM-DD) to full ISO DateTime for Prisma
-    const updateData = { ...data };
+    const updateData: any = { ...edit };
     if (updateData.dueDate !== undefined) {
       if (updateData.dueDate && typeof updateData.dueDate === "string" && updateData.dueDate.length === 10) {
         updateData.dueDate = new Date(updateData.dueDate + "T00:00:00.000Z");
