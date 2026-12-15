@@ -51,7 +51,7 @@ export default function NewFirmPage() {
     return (
       <div className="max-w-2xl bg-surface border border-border p-8 rounded-lg shadow-sm">
         <h1 className="text-2xl font-bold mb-4 text-green-600">Firm Provisioned Successfully!</h1>
-        <p className="mb-6 text-muted">Please provide the following temporary credentials to the Firm Admin. They will be forced to change this password on their first login.</p>
+        <p className="mb-6 text-muted">No email is sent. Give the Firm Admin the web address and this temporary password yourself (this is the only time it is shown). They must choose their own password the first time they sign in.</p>
         
         <div className="bg-canvas p-6 rounded border border-border mb-6">
           <div className="grid grid-cols-3 gap-4 mb-4 pb-4 border-b border-border m-stack">
@@ -99,7 +99,7 @@ export default function NewFirmPage() {
             </div>
             <div className="flex flex-col gap-1">
               <label className="text-xs text-muted font-medium">Firm Phone</label>
-              <input name="phone" className="p-2 border border-border rounded bg-canvas text-primary" />
+              <input name="phone" type="tel" inputMode="tel" pattern="\+?[0-9 ()\-.]{7,40}" title="A phone number, for example +91 98765 43210" className="p-2 border border-border rounded bg-canvas text-primary" />
             </div>
             <div className="flex flex-col gap-1">
               <label className="text-xs text-muted font-medium">Firm Address</label>
@@ -110,7 +110,7 @@ export default function NewFirmPage() {
 
         <div>
           <h2 className="text-lg font-medium mb-4 pb-2 border-b border-border">Initial Firm Admin</h2>
-          <p className="text-xs text-muted mb-4">This creates the first admin user. They will be invited to set their password.</p>
+          <p className="text-xs text-muted mb-4">This creates the first admin user with a temporary password, shown once on the next screen. Nothing is emailed: you pass it on, and they must change it at first sign-in.</p>
           <div className="grid grid-cols-2 gap-4 m-stack">
             <div className="flex flex-col gap-1">
               <label className="text-xs text-muted font-medium">Admin Name *</label>

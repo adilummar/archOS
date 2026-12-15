@@ -1,4 +1,5 @@
 import { withAuthTx } from "@/lib/db-tx";
+import { inputError, parseEmail, parsePhone } from "@/lib/platform-firm-input";
 import { AuthContext } from "./auth.service";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
@@ -102,6 +103,10 @@ export async function createUser(ctx: AuthContext, data: {
     throw new Error("Forbidden: Invalid role assignment");
   }
 
+  // A real email address and a real phone number (422 = the form can show the message next to the field).
+  const checked = (fn: () => string) => { try { return fn(); } catch (e) { throw inputError((e as Error).message, 422); } };
+  data = { ...data, email: checked(() => parseEmail(data.email, "Email")), phone: data.phone ? checked(() => parsePhone(data.phone, "Phone")) : data.phone };
+
   return withAuthTx(ctx, async tx => {
     const initials = data.name.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2);
     const colors = ["#E85D04", "#3A86FF", "#8338EC", "#06D6A0", "#FFB703"];
@@ -189,6 +194,7 @@ export async function updateUser(ctx: AuthContext, userId: string, data: any) {
     if (data.email !== undefined && typeof data.email === "string" && data.email.trim()) {
       const normalizedEmail = data.email.toLowerCase().trim();
       if (normalizedEmail !== target.email) {
+        try { parseEmail(normalizedEmail, "Email"); } catch (e) { throw inputError((e as Error).message, 422); }
         const existing = await platformPrisma.user.findUnique({ where: { email: normalizedEmail } });
         if (existing && existing.id !== userId) {
           throw new Error("A user with this email already exists");
@@ -196,7 +202,9 @@ export async function updateUser(ctx: AuthContext, userId: string, data: any) {
         updateData.email = normalizedEmail;
       }
     }
-    if (data.phone !== undefined) updateData.phone = data.phone;
+    if (data.phone !== undefined) {
+      try { updateData.phone = data.phone ? parsePhone(data.phone, "Phone") : data.phone; } catch (e) { throw inputError((e as Error).message, 422); }
+    }
     if (data.designation !== undefined) updateData.designation = data.designation;
     if (data.costRatePerHour !== undefined) updateData.costRatePerHour = Number(data.costRatePerHour);
     

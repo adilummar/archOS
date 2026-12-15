@@ -1,5 +1,5 @@
 // Pure rules for the Super Admin firm form and the middleware paths (no database).
-import { parseFirmPatch, parseNewFirm, parseNewPlan, parsePlanPatch, parseSlug, slugifyFirmName, isReservedSlug } from "./src/lib/platform-firm-input";
+import { parsePhone, parseEmail, normalizeFirmName, parseFirmPatch, parseNewFirm, parseNewPlan, parsePlanPatch, parseSlug, slugifyFirmName, isReservedSlug } from "./src/lib/platform-firm-input";
 import { knownModules, MODULE_KEYS } from "./src/lib/modules";
 import { isPlatformPath, isPublicPath } from "./src/lib/public-paths";
 
@@ -38,6 +38,16 @@ console.log("[3] Web addresses");
 for (const s of ["client", "contractor", "api", "super-admin", "login"]) { check(isReservedSlug(slugifyFirmName(s.replace("-", " "))), `a firm called "${s}" is recognised as reserved`); rejects(() => parseSlug(s), `"${s}" cannot be typed in`, 409); }
 check(parseSlug("client-works") === "client-works" && slugifyFirmName("--Ünique & Co.--") === "nique-co" && slugifyFirmName("***") === "firm", "ordinary addresses still work");
 rejects(() => parseSlug("a/b"), "a slash is refused");
+
+console.log("[3b] Email, phone and duplicate names");
+for (const bad of ["test2@123", "a@b", "a@@b.com", "a b@c.com", "x@y..com", "@c.com", "x@.com", "abc"]) rejects(() => parseEmail(bad, "Admin email"), `email "${bad}" is refused`);
+for (const good of ["a@b.com", " Person.Name+tag@Studio-1.co.in "]) check(parseEmail(good) === good.trim().toLowerCase(), `email "${good.trim()}" is accepted`);
+for (const bad of ["abcxyz", "12345", "+91 98765 abcde", "1234567890123456", "++9198765432", "98765#43210"]) rejects(() => parsePhone(bad), `phone "${bad}" is refused`);
+for (const good of ["+91 98765 43210", "0484-2345678", "(044) 2345 6789", "9876543210"]) check(parsePhone(good) === good, `phone "${good}" is accepted`);
+check(parsePhone("") === "" && parsePhone(undefined) === "", "an empty phone is allowed");
+check(normalizeFirmName("  Acme   STUDIO ") === normalizeFirmName("acme studio"), "firm names differing in case or spacing count as the same");
+rejects(() => parseNewFirm({ name: "X", adminName: "A", adminEmail: "test2@123" }), "a new firm with a non-email admin login is refused");
+rejects(() => parseNewFirm({ name: "X", adminName: "A", adminEmail: "a@b.com", phone: "abcxyz" }), "a new firm with a letters-only phone is refused");
 
 console.log("[4] Which pages are public");
 for (const s of ["/client", "/client/login", "/client/x/files", "/contractor/dashboard", "/cda/login", "/api/auth/login", "/api/auth/super-admin/login", "/api/health", "/_next/data"]) check(isPublicPath(s), `${s} is public`);

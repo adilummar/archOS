@@ -14,8 +14,10 @@ export const RESERVED_SLUGS = new Set([
 ]);
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-// Sign-in names such as "name@123" are in use, so a dot after the @ is not required.
-const EMAIL_RE = /^[^\s@]+@[^\s@]+$/;
+// A real address: something@domain.tld. "test2@123" (no dotted domain) is refused. Accounts that already have such a sign-in name
+// can still sign in (the sign-in route does not use this); a NEW address must pass.
+const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}$/;
+const PHONE_CHARS_RE = /^\+?[0-9 ()\-.]+$/;
 
 /** An error whose message is safe to show, with the HTTP status the route should answer with. */
 export function inputError(message: string, statusCode = 400) {
@@ -97,8 +99,29 @@ export function parseNewPlan(body: unknown): PlanFields {
 
 export function parseEmail(value: unknown, label = "Email"): string {
   const email = typeof value === "string" ? value.trim().toLowerCase() : "";
-  if (!email || email.length > 254 || !EMAIL_RE.test(email)) throw inputError(`${label} is not a valid email address`);
+  if (!isValidEmail(email)) throw inputError(`${label} is not a valid email address`);
   return email;
+}
+
+export function isValidEmail(value: string): boolean {
+  const email = value.trim();
+  return email.length > 0 && email.length <= 254 && EMAIL_RE.test(email) && !email.includes("..");
+}
+
+/** A phone number: an optional leading +, then digits with spaces, dashes, dots or brackets; 7 to 15 digits. Empty is allowed unless required. */
+export function parsePhone(value: unknown, label = "Phone", required = false): string {
+  const text = parseText(value, label, 40, required);
+  if (!text) return "";
+  const digits = text.replace(/\D/g, "");
+  if (!PHONE_CHARS_RE.test(text) || digits.length < 7 || digits.length > 15) {
+    throw inputError(`${label} must be a phone number such as +91 98765 43210 (7 to 15 digits)`);
+  }
+  return text;
+}
+
+/** What decides "same name": case and spacing do not make a different firm. */
+export function normalizeFirmName(name: string): string {
+  return name.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
 export function parseText(value: unknown, label: string, max: number, required: boolean): string {
@@ -127,7 +150,7 @@ export function parseFirmPatch(body: unknown): FirmPatch {
     switch (key) {
       case "name": patch.name = parseText(value, "Firm name", 120, true); break;
       case "email": patch.email = parseEmail(value, "Contact email"); break;
-      case "phone": patch.phone = parseText(value, "Phone", 40, false); break;
+      case "phone": patch.phone = parsePhone(value, "Phone"); break;
       case "address": patch.address = parseText(value, "Address", 500, false); break;
       case "planType": patch.planType = parsePlanType(value); break;
       case "projectLimitOverride": patch.projectLimitOverride = parseProjectLimit(value); break;
@@ -157,7 +180,7 @@ export function parseNewFirm(body: unknown): NewFirmInput {
     name: parseText(b.name, "Firm name", 120, true),
     slug: b.slug ? parseSlug(b.slug) : undefined,
     email: b.email ? parseEmail(b.email, "Firm email") : adminEmail,
-    phone: parseText(b.phone, "Phone", 40, false) || undefined,
+    phone: parsePhone(b.phone, "Phone") || undefined,
     address: parseText(b.address, "Address", 500, false) || undefined,
     planType: b.planType === undefined || b.planType === null || b.planType === "" ? "starter" : parsePlanType(b.planType),
     adminName: parseText(b.adminName, "Admin name", 120, true),

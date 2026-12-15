@@ -9,7 +9,7 @@ import { headers } from "next/headers";
 import { clientIp } from "@/lib/client-ip";
 import { recordPlatformAudit, type PlatformActor } from "./platform-audit.service";
 import { effectiveLimit, liveProjectsText, NON_LIVE_STATUSES } from "@/lib/project-usage";
-import { inputError, isReservedSlug, parseFirmPatch, parseText, slugifyFirmName, type NewFirmInput } from "@/lib/platform-firm-input";
+import { inputError, isReservedSlug, normalizeFirmName, parseFirmPatch, parseText, slugifyFirmName, type NewFirmInput } from "@/lib/platform-firm-input";
 import { addDays, dayText, todayInIndia, TRIAL_DAYS } from "@/lib/subscription";
 import { deletableFrom, mayDelete } from "@/lib/firm-archive";
 import { purgeFirm } from "./firm-data";
@@ -43,6 +43,23 @@ async function assertPlanOffered(tx: Pick<Prisma.TransactionClient, "plan">, key
   const plan = await tx.plan.findUnique({ where: { key }, select: { name: true, isActive: true } });
   if (!plan) throw inputError("Unknown plan");
   if (!plan.isActive) throw inputError(`The ${plan.name} plan is no longer offered`);
+}
+
+/** Two firms may not share a name (case and spacing ignored). `exceptId` is the firm being renamed. Archived firms count too. */
+async function assertFirmNameFree(tx: Pick<Prisma.TransactionClient, "firm">, name: string, exceptId?: string) {
+  const wanted = normalizeFirmName(name);
+  const same = await tx.firm.findFirst({
+    where: { name: { equals: name.trim(), mode: "insensitive" }, ...(exceptId ? { id: { not: exceptId } } : {}) },
+    select: { id: true },
+  });
+  if (same) throw inputError("A firm with this name already exists", 409);
+  // Spacing differences ("Acme  Studio" vs "Acme Studio"): compare the normalised form of the near matches.
+  const near = await tx.firm.findMany({
+    where: { name: { contains: wanted.split(" ")[0], mode: "insensitive" }, ...(exceptId ? { id: { not: exceptId } } : {}) },
+    select: { name: true },
+    take: 200,
+  });
+  if (near.some((f) => normalizeFirmName(f.name) === wanted)) throw inputError("A firm with this name already exists", 409);
 }
 
 export const PlatformService = {
@@ -153,6 +170,7 @@ export const PlatformService = {
       const before = await tx.firm.findUnique({ where: { id } });
       if (!before) throw notFound();
       if (data.planType && data.planType !== before.planType) await assertPlanOffered(tx, data.planType);
+      if (data.name && normalizeFirmName(data.name) !== normalizeFirmName(before.name)) await assertFirmNameFree(tx, data.name, id);
       const after = await tx.firm.update({ where: { id }, data });
       const { planType, projectLimitOverride, ...details } = data;
       const changed = (Object.keys(details) as (keyof typeof details)[]).filter((k) => before[k] !== after[k]);
