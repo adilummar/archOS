@@ -1,24 +1,39 @@
 #!/usr/bin/env node
 /**
- * Demo data for ONE test firm (default slug "dummy-1", the firm "DUMMY 1"): 3 team leads, 12 staff (4 under each lead) and 24
- * projects at different stages, with tasks, activity, meetings, site visits, site reports, finance, CRM, attendance, leave and
- * holidays up to today. Nothing in any other firm is read for writing or changed.
+ * Demo environment for ONE test firm (default slug "dummy-1", the firm "DUMMY 1"). It first removes that firm's project data, then adds
+ * 3 team leads (TL 01-03), 12 staff (Staff 01-12, 4 under each lead) and 24 projects (Project 01-24) at different stages, with
+ * milestones, tasks, activity, meetings, site visits, site reports, finance, CRM, attendance, leave and holidays up to today.
+ * NOTHING in any other firm is changed: every delete and insert names DUMMY 1's id, and the run stops if a statement touches another firm.
  *
  * Plain Node (CommonJS), so it runs on the server with only what the app already has: @prisma/client and bcryptjs.
  *
- *   node scripts/seed-demo-dummy1.cjs --plan-only   builds everything in memory and prints the counts; no database access
- *   node scripts/seed-demo-dummy1.cjs               writes it (needs DATABASE_URL and PLATFORM_DATABASE_URL, as the app)
+ *   node scripts/seed-demo-dummy1.cjs --plan-only        builds everything in memory and checks it; no database access
+ *   node scripts/seed-demo-dummy1.cjs --check            reads the database only: what would be removed, how the run would go
+ *   node scripts/seed-demo-dummy1.cjs                    removes DUMMY 1's project data and adds the demo data in ONE transaction
+ *   node scripts/seed-demo-dummy1.cjs --reset-then-seed  the same in two transactions, when the database logins cannot do it in one
  *
- * Safety:
+ * Needs DATABASE_URL and PLATFORM_DATABASE_URL, as the app. Take a database backup first.
+ *
+ * What the reset removes, in DUMMY 1 only: projects and everything that hangs off them (stages, team, tasks, subtasks, comments, revisions,
+ * work time, time logs, contractors, payment schedules, fee history, invoices, receipts, credit notes, meetings and their minutes and
+ * action items, site visits, site reports, site issues), project drafts, clients, CRM leads and notes, the activity log, and the old
+ * attendance and leave of the 15 demo people (if they exist from an earlier run). Other people's attendance and leave stay.
+ * What it keeps: the firm, its admins and other people, settings, roles, modules, categories, templates, meeting and visit types,
+ * holidays, invoice settings, alerts and notes.
+ *
+ * How it runs:
  *  - The firm is looked up by slug and never created. If it does not exist the script stops.
- *  - Every row is written in ONE transaction as archos_app_role with app.current_firm_id set to that firm, exactly like the app,
- *    so row-level security keeps every write inside the firm. Any error rolls everything back.
- *  - Idempotent: when the 15 demo logins already exist in the firm it prints "already seeded" and changes nothing. If only some of
- *    them exist, or one of the logins belongs to another firm, it stops without writing.
- *  - The firm's existing people, projects and settings stay as they are. Company details and the invoice number prefix are
- *    filled in only when they are empty (invoices need them). The modules the data needs are switched on for this firm.
+ *  - Every delete is "WHERE firmId = DUMMY 1" (rows without a firm column go with their parent) and returns the firm of each removed
+ *    row; one row of another firm stops the run. Row counts of every firm-held table for all OTHER firms are taken before and after
+ *    the reset inside the same snapshot; any difference stops the run. A stop rolls everything back.
+ *  - Every insert is done as archos_app_role with app.current_firm_id = DUMMY 1, like the app, so row-level security refuses a row of
+ *    another firm, and every generated row is checked to carry DUMMY 1's id before anything is written.
+ *  - One transaction (reset + seed) when the platform login may also act as archos_app_role, or when nothing in DUMMY 1 needs the
+ *    platform login to remove. Otherwise the script stops and says so; --reset-then-seed then runs the reset and the seed as two
+ *    transactions (if the seed fails, DUMMY 1 is left without projects: run the script again, or restore the backup).
+ *  - Running it again removes the earlier demo data and adds it afresh. The 15 demo logins are kept and updated, not duplicated.
  *
- * Logins: first name in lower case + "@123" (for example arjun@123), password 12345678 for all 15 demo people.
+ * Logins: tl01@123 ... tl03@123 and staff01@123 ... staff12@123, password 12345678 for all 15 (stored as a bcrypt hash, like the app).
  * Override the firm with DEMO_FIRM_SLUG=<slug>. Override "today" with SEED_TODAY=YYYY-MM-DD (mainly for --plan-only).
  */
 "use strict";
@@ -27,11 +42,15 @@ const crypto = require("crypto");
 
 const SLUG = process.env.DEMO_FIRM_SLUG || "dummy-1";
 const PASSWORD = "12345678";
-const PLAN_ONLY = process.argv.includes("--plan-only");
+const ARGS = process.argv.slice(2);
+const PLAN_ONLY = ARGS.includes("--plan-only");
+const CHECK_ONLY = ARGS.includes("--check");
+const TWO_STEP = ARGS.includes("--reset-then-seed");
 const MODULES_NEEDED = ["MEETINGS", "SITE_REPORTS", "LEAVE", "CRM", "FINANCE"];
-const ATTENDANCE_FROM = "2026-04-01";
+const LEAVE_CAP_PER_YEAR = 15;
+const KERALA = "32";
 
-// ─── Deterministic random numbers (same data on every run) ───────────────────────────────────────────────────────────────
+// ─── Deterministic random numbers (same data on every run for the same "today") ──────────────────────────────────────────
 function mulberry32(a) {
   return function () {
     a |= 0; a = (a + 0x6d2b79f5) | 0;
@@ -40,7 +59,7 @@ function mulberry32(a) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-const rnd = mulberry32(20261215);
+let rnd = mulberry32(20261215);
 const rint = (lo, hi) => lo + Math.floor(rnd() * (hi - lo + 1));
 const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
 const chance = (p) => rnd() < p;
@@ -57,6 +76,7 @@ const maxDay = (a, b) => (a > b ? a : b);
 const pad2 = (n) => String(n).padStart(2, "0");
 const hhmm = (mins) => `${pad2(Math.floor(mins / 60))}:${pad2(mins % 60)}`;
 const toMins = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+const inr = (n) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
 function tzOffsetMinutes(tz, utcMs) {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -77,197 +97,262 @@ function todayIn(tz) {
     .formatToParts(new Date()).map((x) => [x.type, x.value]));
   return { day: `${p.year}-${p.month}-${p.day}`, minutes: +p.hour * 60 + +p.minute };
 }
-/** Not a Sunday; Saturdays move to Monday too, so meetings and visits fall on office days. */
+/** Not a weekend: Saturdays and Sundays move to the Monday, so meetings and visits fall on office days. */
 const officeDay = (d) => (isoDow(d) === 7 ? addDays(d, 1) : isoDow(d) === 6 ? addDays(d, 2) : d);
 const financialYear = (day) => { const [y, m] = day.split("-").map(Number); return m >= 4 ? y : y - 1; };
 const fyLabel = (fy) => `${pad2(fy % 100)}-${pad2((fy + 1) % 100)}`;
 const docNumber = (prefix, fy, seq) => `${prefix}/${fyLabel(fy)}/${String(seq).padStart(4, "0")}`;
 const money = (n) => Math.round(n * 100) / 100;
+/** Same as the app's slug for a category name. */
+const slugifyCategory = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+/** Same as the database's fn_site_visit_type_key (used for meeting and visit type names). */
+const typeKey = (n) => n.toLowerCase().replace(/[^a-z0-9]+/g, " ").split(/\s+/).filter(Boolean)
+  .map((w) => w.replace(/ing$/, "").replace(/(?<=..)s$/, "")).join("");
 
-// ─── People ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// ─── People: 3 teams of a lead and 4 staff ───────────────────────────────────────────────────────────────────────────────
 const TEAMS = [
   {
-    lead: { name: "Arjun Menon", designation: "Senior Architect", joined: "2019-06-17", dob: "1986-03-11", color: "#2563eb" },
+    lead: { name: "TL 01", designation: "Senior Architect", joined: "2024-03-11", dob: "1986-03-11", color: "#2563eb" },
     staff: [
-      { name: "Sneha Pillai", designation: "Architect", joined: "2021-08-02", dob: "1993-07-21", color: "#db2777" },
-      { name: "Vishnu Das", designation: "Site Engineer", joined: "2022-03-14", dob: "1994-01-05", color: "#059669", site: true },
-      { name: "Anjali Krishnan", designation: "Interior Designer", joined: "2023-01-09", dob: "1996-11-30", color: "#7c3aed" },
-      { name: "Nikhil Thomas", designation: "Draughtsman", joined: "2025-11-03", dob: "1999-04-18", color: "#ea580c" },
+      { name: "Staff 01", designation: "Architect", joined: "2025-01-06", dob: "1993-07-21", color: "#db2777", role2: "design" },
+      { name: "Staff 02", designation: "Site Engineer", joined: "2025-06-23", dob: "1994-01-05", color: "#059669", role2: "site" },
+      { name: "Staff 03", designation: "Interior Designer", joined: "2025-11-03", dob: "1996-11-30", color: "#7c3aed", role2: "interior" },
+      { name: "Staff 04", designation: "Junior Architect", joined: "2026-05-18", dob: "2001-04-18", color: "#ea580c", role2: "design", intern: true },
     ],
   },
   {
-    lead: { name: "Kavya Nair", designation: "Project Architect", joined: "2020-02-10", dob: "1988-09-02", color: "#0891b2" },
+    lead: { name: "TL 02", designation: "Project Architect", joined: "2024-07-15", dob: "1988-09-02", color: "#0891b2" },
     staff: [
-      { name: "Meera Joseph", designation: "Architect", joined: "2021-11-22", dob: "1994-05-14", color: "#be123c" },
-      { name: "Aditya Rao", designation: "3D Visualiser", joined: "2022-07-18", dob: "1995-12-09", color: "#4f46e5" },
-      { name: "Fathima Rasheed", designation: "Junior Architect", joined: "2024-06-10", dob: "1999-02-27", color: "#0d9488" },
-      { name: "Rohan Mathew", designation: "Site Engineer", joined: "2026-02-02", dob: "1998-08-08", color: "#ca8a04", site: true },
+      { name: "Staff 05", designation: "Architect", joined: "2025-02-17", dob: "1994-05-14", color: "#be123c", role2: "design" },
+      { name: "Staff 06", designation: "Site Engineer", joined: "2025-08-04", dob: "1995-12-09", color: "#4f46e5", role2: "site" },
+      { name: "Staff 07", designation: "3D Visualiser", joined: "2026-01-12", dob: "1999-02-27", color: "#0d9488", role2: "viz" },
+      { name: "Staff 08", designation: "Draughtsman", joined: "2026-08-03", dob: "1998-08-08", color: "#ca8a04", role2: "design" },
     ],
   },
   {
-    lead: { name: "Rahul Varma", designation: "Senior Architect", joined: "2018-09-03", dob: "1984-12-19", color: "#16a34a" },
+    lead: { name: "TL 03", designation: "Senior Architect", joined: "2024-10-07", dob: "1984-12-19", color: "#16a34a" },
     staff: [
-      { name: "Divya Suresh", designation: "Architect", joined: "2022-01-24", dob: "1993-03-03", color: "#c026d3" },
-      { name: "Karthik Iyer", designation: "Site Engineer", joined: "2023-05-15", dob: "1995-06-25", color: "#dc2626", site: true },
-      { name: "Neha George", designation: "Interior Designer", joined: "2024-09-02", dob: "1997-10-12", color: "#9333ea" },
-      { name: "Abhishek Kurian", designation: "Junior Architect", joined: "2026-06-15", dob: "2000-01-29", color: "#0284c7" },
+      { name: "Staff 09", designation: "Architect", joined: "2025-04-07", dob: "1993-03-03", color: "#c026d3", role2: "design" },
+      { name: "Staff 10", designation: "Site Engineer", joined: "2025-05-19", dob: "1995-06-25", color: "#dc2626", role2: "site" },
+      { name: "Staff 11", designation: "Interior Designer", joined: "2025-09-15", dob: "1997-10-12", color: "#9333ea", role2: "interior" },
+      { name: "Staff 12", designation: "MEP Coordinator", joined: "2026-03-09", dob: "1996-01-29", color: "#0284c7", role2: "mep" },
     ],
   },
 ];
-const loginOf = (name) => `${name.split(" ")[0].toLowerCase()}@123`;
-const initialsOf = (name) => name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+/** "TL 01" -> tl01@123, "Staff 07" -> staff07@123 */
+const loginOf = (name) => `${name.toLowerCase().replace(/\s+/g, "")}@123`;
+const initialsOf = (name) => (name.startsWith("TL") ? `T${Number(name.slice(3))}` : `S${Number(name.slice(6))}`).slice(0, 3);
+const DEMO_LOGINS = TEAMS.flatMap((t) => [t.lead, ...t.staff]).map((p) => loginOf(p.name));
 
-// ─── Projects, clients and stages ────────────────────────────────────────────────────────────────────────────────────────
-const KERALA = "32";
-const CATEGORIES = ["Residential", "Commercial", "Interior", "Hospitality", "Institutional"];
-// status: active | on_hold | completed | cancelled; stage: index of the current stage; f: how far into that stage (0..1)
+// ─── Categories, stages and projects ─────────────────────────────────────────────────────────────────────────────────────
+// The app's default category names; the firm's own category with the same slug is reused.
+const CATEGORIES = {
+  R: "Residential", C: "Commercial", IN: "Interior", H: "Hospitality", I: "Institutional", HC: "Healthcare",
+  M: "Mixed-use", ID: "Industrial", RN: "Renovation", L: "Landscape & Exterior",
+};
+// role: who usually does the task (design, site, interior, viz, mep, lead); pay: share of the fee billed when the stage is done
+const STAGE_LIB = {
+  concept: { name: "Conceptual Design", days: 25, approval: false, pay: 10, desc: "Brief, site study and the first ideas.",
+    tasks: [["Site study & client brief", "high", "design"], ["Concept sketches & zoning", "normal", "design"], ["Mood board & references", "normal", "interior"]] },
+  schematic: { name: "Schematic Design", days: 30, approval: true, pay: 10, desc: "Plan options and massing for the client to choose from.",
+    tasks: [["Schematic floor plans (options A & B)", "high", "design"], ["Massing model", "normal", "viz"], ["Area statement", "normal", "design"]] },
+  dd: { name: "Design Development", days: 35, approval: false, pay: 10, desc: "The chosen option worked out in plans, sections and elevations.",
+    tasks: [["Refined plans & sections", "high", "design"], ["Exterior elevations", "high", "design"], ["Material & finishes palette", "normal", "interior"]] },
+  presentation: { name: "Client Presentation & Approval", days: 15, approval: true, pay: 5, desc: "3D views and walkthrough presented for the client's approval.",
+    tasks: [["3D views & walkthrough", "high", "viz"], ["Presentation deck", "normal", "design"], ["Client approval meeting minutes", "normal", "lead"]] },
+  wd: { name: "Working Drawings", days: 45, approval: false, pay: 20, desc: "Good-for-construction drawings and details.",
+    tasks: [["GFC plans & sections", "high", "design"], ["Door & window schedules", "normal", "design"], ["Joinery details", "normal", "interior"], ["Toilet & kitchen details", "normal", "design"]] },
+  coord: { name: "Structural & MEP Coordination", days: 25, approval: false, pay: 5, desc: "Structural and services drawings checked against the architecture.",
+    tasks: [["Structural drawings review", "high", "design"], ["MEP layout coordination", "high", "mep"], ["Clash check & sleeve marking", "normal", "mep"]] },
+  authority: { name: "Authority Approval", days: 30, approval: false, pay: 5, desc: "Permit drawings submitted to the local body and queries answered.",
+    tasks: [["Permit drawings & forms", "high", "design"], ["Submission to local body", "normal", "lead"], ["Reply to authority queries", "normal", "design"]] },
+  boq: { name: "BOQ & Tendering", days: 25, approval: false, pay: 5, desc: "Quantities, tender documents and contractor selection.",
+    tasks: [["Bill of quantities", "high", "design"], ["Tender documents", "normal", "design"], ["Contractor bid evaluation", "high", "lead"]] },
+  execution: { name: "Site Execution", days: 180, approval: false, pay: 25, desc: "Construction on site with regular inspections.",
+    tasks: [["Site handover & marking", "high", "site"], ["Foundation & plinth check", "high", "site"], ["Structure & slab checks", "high", "site"], ["Finishes selection with client", "normal", "interior"], ["Snag list", "normal", "site"]] },
+  handover: { name: "Handover", days: 20, approval: false, pay: 5, desc: "Final walkthrough, as-built drawings and sign-off.",
+    tasks: [["Final walkthrough", "high", "site"], ["As-built drawings", "normal", "design"], ["Handover documents & sign-off", "normal", "lead"]] },
+};
+const FULL = ["concept", "schematic", "dd", "presentation", "wd", "coord", "authority", "boq", "execution", "handover"];
+const TEMPLATES = {
+  IN: { keys: ["concept", "dd", "presentation", "wd", "boq", "execution", "handover"], rename: { execution: "Fit-out Execution" } },
+  RN: { keys: ["concept", "schematic", "presentation", "wd", "coord", "boq", "execution", "handover"], rename: { execution: "Renovation Works" } },
+  L: { keys: ["concept", "schematic", "presentation", "wd", "boq", "execution", "handover"], rename: { execution: "Landscape Execution" } },
+};
+const templateOf = (cat) => TEMPLATES[cat] || { keys: FULL, rename: {} };
+
+// kind: completed | ongoing | delayed | new | on_hold | upcoming. at: the current stage. f: how far into it (over 1 = running late).
+// pay: paid | partial | unpaid | overdue. client: number of the client (Project 17 is a repeat client: Client 05).
 const PROJECTS = [
-  // Team 0: Arjun Menon
-  { t: 0, name: "Varghese Residence", client: ["Thomas Varghese", null], cat: "Residential", loc: "Kakkanad, Kochi", floors: "G+1", fee: 1450000, value: 9500000, status: "active", stage: 4, f: 0.6, scale: 1.0 },
-  { t: 0, name: "Palm Grove Villas", client: ["Sajan Paul", "Palm Grove Developers"], cat: "Residential", loc: "Kalamassery, Kochi", floors: "G+1 (12 villas)", fee: 4200000, value: 64000000, status: "active", stage: 2, f: 0.4, scale: 1.3 },
-  { t: 0, name: "Marine Drive Office Interiors", client: ["Reshma Basheer", "Coastline Shipping Agencies"], cat: "Interior", loc: "Marine Drive, Kochi", floors: "4th floor", fee: 850000, value: 4200000, status: "completed", stage: 5, f: 1, scale: 0.45 },
-  { t: 0, name: "Chacko Family Home", client: ["Biju Chacko", null], cat: "Residential", loc: "Pala, Kottayam", floors: "G+1", fee: 1180000, value: 7800000, status: "active", stage: 0, f: 0.5, scale: 1.0 },
-  { t: 0, name: "Lakeshore Resort Cottages", client: ["Anoop Shenoy", "Lakeshore Hospitality"], cat: "Hospitality", loc: "Kumarakom, Kottayam", floors: "G (8 cottages)", fee: 3600000, value: 42000000, status: "on_hold", stage: 3, f: 0.3, scale: 1.2,
-    hold: { reason: "Client funding approval pending", note: "Bank loan for phase 1 is under review. Resume once sanction letter arrives." } },
-  { t: 0, name: "Sunrise Apartments", client: ["Sunil Kumar", "Sunrise Builders"], cat: "Residential", loc: "Edappally, Kochi", floors: "G+6", fee: 5200000, value: 120000000, status: "active", stage: 5, f: 0.3, scale: 1.35 },
-  { t: 0, name: "Kurian Clinic Renovation", client: ["Dr. Elizabeth Kurian", "Kurian Medical Clinic"], cat: "Commercial", loc: "Thiruvalla, Pathanamthitta", floors: "G+1", fee: 760000, value: 3800000, status: "active", stage: 1, f: 0.7, scale: 0.6 },
-  { t: 0, name: "Green Leaf Café", client: ["Ashwin Prakash", "Green Leaf Foods"], cat: "Hospitality", loc: "Fort Kochi, Kochi", floors: "G", fee: 640000, value: 3100000, status: "active", stage: 3, f: 0.6, scale: 0.5 },
-  // Team 1: Kavya Nair
-  { t: 1, name: "Nair Heritage Home", client: ["Gopinath Nair", null], cat: "Residential", loc: "Ottapalam, Palakkad", floors: "G+1", fee: 1650000, value: 11000000, status: "completed", stage: 5, f: 1, scale: 0.95 },
-  { t: 1, name: "Skyline Business Centre", client: ["Faisal Kareem", "Skyline Realtors"], cat: "Commercial", loc: "Mavoor Road, Kozhikode", floors: "G+5", fee: 4800000, value: 95000000, status: "active", stage: 4, f: 0.25, scale: 1.3 },
-  { t: 1, name: "Mathai Residence", client: ["Jacob Mathai", null], cat: "Residential", loc: "Thrissur East, Thrissur", floors: "G+1", fee: 1250000, value: 8200000, status: "active", stage: 1, f: 0.2, scale: 1.0 },
-  { t: 1, name: "Silver Sands Beach House", client: ["Priya Menon", null], cat: "Residential", loc: "Cherai, Ernakulam", floors: "G+1", fee: 1900000, value: 14000000, status: "active", stage: 2, f: 0.8, scale: 1.0 },
-  { t: 1, name: "Ayurveda Wellness Centre", client: ["Vaidyan Krishnadas", "Dhanwantari Ayurveda Trust"], cat: "Institutional", loc: "Kottakkal, Malappuram", floors: "G+2", fee: 2700000, value: 36000000, status: "on_hold", stage: 1, f: 0.5, scale: 1.1,
-    hold: { reason: "Waiting for land use clearance", note: "Panchayat building permit query on setback; client is getting the land record corrected." } },
-  { t: 1, name: "Kuruvilla Villa", client: ["Sam Kuruvilla", null], cat: "Residential", loc: "Kowdiar, Thiruvananthapuram", floors: "G+2", fee: 2100000, value: 16500000, status: "active", stage: 4, f: 0.85, scale: 1.0 },
-  { t: 1, name: "Harbour View Showroom", client: ["Imran Sait", "Sait Motors"], cat: "Commercial", loc: "Beach Road, Kollam", floors: "G+1", fee: 980000, value: 6200000, status: "cancelled", stage: 0, f: 0.8, scale: 0.7,
-    cancel: "Client dropped the showroom after the dealership agreement fell through." },
-  { t: 1, name: "Coconut Grove Homestay", client: ["Leela Antony", null], cat: "Hospitality", loc: "Kumbalangi, Ernakulam", floors: "G+1", fee: 890000, value: 5400000, status: "active", stage: 0, f: 0.2, scale: 0.8 },
-  // Team 2: Rahul Varma
-  { t: 2, name: "Iyer Residence", client: ["Ramesh Iyer", null], cat: "Residential", loc: "Kalpathy, Palakkad", floors: "G+1", fee: 1320000, value: 8800000, status: "completed", stage: 5, f: 1, scale: 0.9 },
-  { t: 2, name: "Tech Park Cafeteria", client: ["Faisal Kareem", "Skyline Realtors"], cat: "Interior", loc: "Infopark, Kochi", floors: "Ground floor", fee: 720000, value: 3600000, status: "completed", stage: 5, f: 1, scale: 0.4 },
-  { t: 2, name: "Riverbank Apartments", client: ["Manoj Pillai", "Riverbank Homes"], cat: "Residential", loc: "Aluva, Ernakulam", floors: "G+4", fee: 3900000, value: 72000000, status: "active", stage: 4, f: 0.45, scale: 1.25 },
-  { t: 2, name: "St. Mary's School Block", client: ["Fr. Joseph Puthenpura", "St. Mary's Educational Society"], cat: "Institutional", loc: "Changanassery, Kottayam", floors: "G+3", fee: 2950000, value: 48000000, status: "active", stage: 3, f: 0.2, scale: 1.15 },
-  { t: 2, name: "Rasheed Farmhouse", client: ["Abdul Rasheed", null], cat: "Residential", loc: "Vythiri, Wayanad", floors: "G", fee: 1150000, value: 7400000, status: "active", stage: 2, f: 0.1, scale: 0.9 },
-  { t: 2, name: "City Dental Studio", client: ["Dr. Arun Nambiar", "City Dental Care"], cat: "Interior", loc: "Kannur Town, Kannur", floors: "1st floor", fee: 560000, value: 2700000, status: "active", stage: 5, f: 0.8, scale: 0.45 },
-  { t: 2, name: "Joseph Residence Extension", client: ["Vincent Joseph", null], cat: "Residential", loc: "Alappuzha Town, Alappuzha", floors: "G+1 (extension)", fee: 690000, value: 4300000, status: "on_hold", stage: 4, f: 0.1, scale: 0.7,
-    hold: { reason: "Client travelling abroad", note: "Owner is in the Gulf until February; site work paused after footing." } },
-  { t: 2, name: "Malabar Spice Restaurant", client: ["Shihab Thangal", "Malabar Spice Hospitality"], cat: "Hospitality", loc: "Beach Road, Kozhikode", floors: "G+1", fee: 1050000, value: 7900000, status: "active", stage: 1, f: 0.4, scale: 0.7 },
+  { n: 1, t: 0, cat: "R", kind: "completed", scale: 1.0, fee: 1450000, value: 9500000, pay: "paid", co: false, floors: "G+1" },
+  { n: 2, t: 0, cat: "C", kind: "ongoing", at: "wd", f: 0.5, scale: 1.2, fee: 4200000, value: 64000000, pay: "partial", co: true, floors: "G+4", revise: true },
+  { n: 3, t: 0, cat: "IN", kind: "ongoing", at: "execution", f: 0.4, scale: 0.5, fee: 850000, value: 4200000, pay: "unpaid", co: true, floors: "4th floor" },
+  { n: 4, t: 0, cat: "H", kind: "on_hold", at: "boq", f: 0.3, scale: 1.1, fee: 3600000, value: 42000000, pay: "overdue", co: true, floors: "G (8 cottages)",
+    hold: { reason: "Client funding approval pending", note: "Bank loan for phase 1 is under review. Work resumes once the sanction letter arrives." } },
+  { n: 5, t: 0, cat: "HC", kind: "delayed", at: "authority", f: 1.5, scale: 1.0, fee: 2600000, value: 30000000, pay: "partial", co: true, floors: "G+2",
+    delay: "Fire NOC query from the authority; resubmission pending" },
+  { n: 6, t: 0, cat: "R", kind: "new", at: "concept", f: 0.3, scale: 1.0, fee: 1180000, value: 7800000, pay: "paid", co: false, floors: "G+1" },
+  { n: 7, t: 0, cat: "M", kind: "ongoing", at: "execution", f: 0.3, scale: 1.35, fee: 5200000, value: 120000000, pay: "partial", co: true, floors: "G+6" },
+  { n: 8, t: 0, cat: "L", kind: "upcoming", startsIn: 12, scale: 0.6, fee: 640000, value: 3100000, pay: "unpaid", co: false, floors: "Garden 1.2 acres" },
+  { n: 9, t: 1, cat: "R", kind: "completed", scale: 0.95, fee: 1650000, value: 11000000, pay: "paid", co: false, floors: "G+1" },
+  { n: 10, t: 1, cat: "C", kind: "ongoing", at: "coord", f: 0.6, scale: 1.3, fee: 4800000, value: 95000000, pay: "paid", co: true, floors: "G+5" },
+  { n: 11, t: 1, cat: "RN", kind: "ongoing", at: "wd", f: 0.3, scale: 0.7, fee: 760000, value: 3800000, pay: "overdue", co: false, floors: "G+1" },
+  { n: 12, t: 1, cat: "I", kind: "ongoing", at: "presentation", f: 0.5, scale: 1.1, fee: 2700000, value: 36000000, pay: "partial", co: true, floors: "G+2", revise: true },
+  { n: 13, t: 1, cat: "ID", kind: "delayed", at: "wd", f: 1.4, scale: 1.2, fee: 3100000, value: 52000000, pay: "overdue", co: true, floors: "G (shed) + office G+1",
+    delay: "Structural consultant's drawings arrived three weeks late" },
+  { n: 14, t: 1, cat: "IN", kind: "completed", scale: 0.45, fee: 720000, value: 3600000, pay: "paid", co: true, floors: "Ground floor" },
+  { n: 15, t: 1, cat: "R", kind: "on_hold", at: "schematic", f: 0.6, scale: 1.0, fee: 1250000, value: 8200000, pay: "unpaid", co: false, floors: "G+1",
+    hold: { reason: "Waiting for land records", note: "The client is getting the land record corrected before the plans can be fixed." } },
+  { n: 16, t: 1, cat: "HC", kind: "upcoming", startsIn: 24, scale: 1.0, fee: 1900000, value: 14000000, pay: "unpaid", co: true, floors: "G+1" },
+  { n: 17, t: 2, cat: "R", kind: "ongoing", at: "dd", f: 0.5, scale: 1.0, fee: 1320000, value: 8800000, pay: "paid", co: false, floors: "G+1", client: 5 },
+  { n: 18, t: 2, cat: "M", kind: "ongoing", at: "execution", f: 0.6, scale: 1.25, fee: 3900000, value: 72000000, pay: "partial", co: true, floors: "G+4" },
+  { n: 19, t: 2, cat: "I", kind: "completed", scale: 1.15, fee: 2950000, value: 48000000, pay: "paid", co: true, floors: "G+3" },
+  { n: 20, t: 2, cat: "L", kind: "ongoing", at: "execution", f: 0.5, scale: 0.6, fee: 690000, value: 4300000, pay: "unpaid", co: false, floors: "Courtyard & terrace" },
+  { n: 21, t: 2, cat: "C", kind: "on_hold", at: "execution", f: 0.2, scale: 0.8, fee: 1050000, value: 7900000, pay: "overdue", co: true, floors: "G+1",
+    hold: { reason: "Client travelling abroad", note: "The owner is away until February; site work paused after the footings." } },
+  { n: 22, t: 2, cat: "H", kind: "delayed", at: "execution", f: 1.25, scale: 1.0, fee: 2400000, value: 26000000, pay: "partial", co: true, floors: "G+2",
+    delay: "Monsoon rain held up the roof slab" },
+  { n: 23, t: 2, cat: "RN", kind: "new", at: "concept", f: 0.6, scale: 0.7, fee: 560000, value: 2700000, pay: "paid", co: false, floors: "G" },
+  { n: 24, t: 2, cat: "IN", kind: "new", at: "concept", f: 0.8, scale: 0.5, fee: 480000, value: 2400000, pay: "unpaid", co: true, floors: "1st floor" },
 ];
+const pnum = (n) => pad2(n);
+const LOCATIONS = ["Kakkanad, Kochi", "Edappally, Kochi", "Marine Drive, Kochi", "Kumarakom, Kottayam", "Thiruvalla, Pathanamthitta", "Pala, Kottayam",
+  "Aluva, Ernakulam", "Fort Kochi, Kochi", "Ottapalam, Palakkad", "Mavoor Road, Kozhikode", "Thrissur East, Thrissur", "Kottakkal, Malappuram",
+  "Kanjikode, Palakkad", "Infopark, Kochi", "Kowdiar, Thiruvananthapuram", "Kannur Town, Kannur", "Kalpathy, Palakkad", "Vyttila, Kochi",
+  "Changanassery, Kottayam", "Vythiri, Wayanad", "Beach Road, Kollam", "Munnar, Idukki", "Alappuzha Town, Alappuzha", "Calicut Beach, Kozhikode"];
 
-const STAGES = [
-  { name: "Schematic Design", days: 35, approval: true, tasks: [["Site Analysis & Measurements", "high"], ["Zoning & Concept Sketches", "normal"], ["Initial Floor Plans (Options A & B)", "high"], ["Client Presentation - Concept", "normal"]] },
-  { name: "Design Development", days: 45, approval: true, tasks: [["Refined Floor Plans", "high"], ["3D Massing & Exterior Elevations", "high"], ["Basic MEP Coordination Layouts", "normal"], ["Client Presentation - 3D Walkthrough", "normal"]] },
-  { name: "Working Drawings", days: 60, approval: false, tasks: [["GFC Floor Plans & Sections", "high"], ["Structural Drawings (from Consultant)", "high"], ["Detailed MEP Drawings", "high"], ["Joinery & Interior Details", "normal"], ["Door & Window Schedules", "normal"]] },
-  { name: "Tender", days: 30, approval: false, tasks: [["Prepare Bill of Quantities (BOQ)", "high"], ["Issue Tender Documents to Contractors", "normal"], ["Evaluate Contractor Bids", "high"]] },
-  { name: "Construction", days: 270, approval: false, tasks: [["Site Handover & Marking", "high"], ["Plinth Level Check", "high"], ["Roof Slab Casting Site Visit", "high"], ["Flooring & Finishes Selection", "normal"]] },
-  { name: "Final Handover", days: 30, approval: false, tasks: [["Punch List Walkthrough", "high"], ["As-Built Drawings Compilation", "normal"], ["Project Closure Sign-off", "normal"]] },
-];
-const PAY_SPLIT = [10, 15, 25, 10, 30, 10];
-const PAY_NAMES = ["Advance on signing", "Design development approval", "Working drawings issue", "Tender documents", "Construction stage", "Handover"];
-
-const MEETING_TYPES = ["Client discussion", "Design review", "Client presentation", "Internal review", "Site briefing", "Consultant coordination", "Project kick-off"];
-const VISIT_TYPES = ["Site marking & layout", "Excavation inspection", "Footing check", "Foundation & plinth check", "Column check", "Slab & shuttering check", "Brickwork check", "Plastering check", "Finishing check", "Final handover"];
+const MEETING_TYPES = ["Project kick-off", "Internal design review", "Team coordination", "Client presentation", "Client approval meeting", "Consultant coordination", "Progress review", "Handover meeting"];
+const VISIT_TYPES = ["Measurement & survey", "Site inspection", "Progress monitoring", "Contractor coordination", "Material inspection", "Quality check", "Client site meeting", "Final handover"];
 const CONTRACTORS = {
-  structural: ["Sreenivas Structural Consultants", "Kerala Struct Designs", "Anand & Associates Structural"],
-  civil: ["Malabar Builders", "Periyar Constructions", "Thomas & Sons Contractors", "Sahya Infra Builders"],
-  electrical: ["Bright Line Electricals", "Volt Kerala Services"],
-  plumbing: ["Aqua Line Plumbing Works"],
-  interior: ["Woodcraft Interiors", "Casa Fitouts"],
-  landscape: ["Green Thumb Landscapes"],
-  mep: ["Unicorn MEP Consultants"],
+  structural: ["Contractor 01 Structural Consultants", "Contractor 02 Structural Designs"],
+  civil: ["Contractor 03 Builders", "Contractor 04 Constructions", "Contractor 05 Builders"],
+  electrical: ["Contractor 06 Electricals"],
+  plumbing: ["Contractor 07 Plumbing Works"],
+  interior: ["Contractor 08 Interiors", "Contractor 09 Fit-outs"],
+  landscape: ["Contractor 10 Landscapes"],
+  mep: ["Contractor 11 MEP Consultants"],
 };
 const MOOD = {
   weather: ["Sunny", "Cloudy", "Light rain in the morning", "Humid and clear", "Heavy rain after 3 PM", "Overcast"],
   materials: ["40 bags of cement, 2 loads of M-sand", "TMT bars 12 mm and 16 mm (3 tonnes)", "Laterite blocks (1,200 nos)", "Ready-mix concrete for slab (18 m3)", "Vitrified tiles for ground floor", "Electrical conduits and boxes", "None today"],
   work: [
     "Column reinforcement checked against drawings; cover blocks in place.",
-    "Shuttering for first floor slab completed and levels verified.",
+    "Shuttering for the first floor slab completed and levels verified.",
     "Brickwork up to lintel level on the north side.",
     "Plinth beam concreting finished; curing started.",
     "Excavation for footings completed to founding level.",
-    "Internal plastering on ground floor about 60% done.",
+    "Internal plastering on the ground floor about 60% done.",
     "Floor tiling in living and dining areas started.",
-    "Electrical chasing and conduit laying on first floor.",
+    "Electrical chasing and conduit laying on the first floor.",
   ],
   issues: [
-    "Cover to bottom bars less than 40 mm at two footings; asked contractor to correct before pour.",
-    "Lintel level on east wall 25 mm off; contractor to rectify.",
+    "Cover to bottom bars less than 40 mm at two footings; contractor to correct before the pour.",
+    "Lintel level on the east wall 25 mm off; contractor to rectify.",
     "Water logging near the sump after rain; temporary drain to be made.",
     "Tile joints uneven in the dining area; to be redone.",
-    "Window opening on south elevation shifted by 100 mm against GFC drawing.",
+    "Window opening on the south elevation shifted by 100 mm against the GFC drawing.",
   ],
   decisions: [
     "Client agreed to change the staircase cladding to granite.",
     "Slab pour scheduled once cube test results are in.",
-    "Contractor to submit revised labour schedule by Monday.",
+    "Contractor to submit a revised labour schedule by Monday.",
     "Kitchen window to be widened to 1.5 m as discussed with the client.",
+  ],
+  followUps: [
+    "Check the corrected cover blocks before the next pour.",
+    "Get the contractor's revised schedule and share it with the client.",
+    "Confirm tile samples with the client this week.",
+    "Re-measure the openings after the correction.",
+    "Send the observations to the structural consultant.",
   ],
 };
 const MEETING_OUTCOMES = [
-  "Client approved the concept direction with minor changes to the kitchen and utility area.",
-  "Agreed to go ahead with Option B; revised plan to be shared by next week.",
+  "Client approved the direction with minor changes to the kitchen and utility area.",
+  "Agreed to go ahead with Option B; revised plan to be shared next week.",
   "Elevation finishes finalised: laterite cladding with white plaster bands.",
   "Consultants aligned on beam depths; MEP sleeves to be marked on the GFC set.",
   "Budget reviewed with the client; landscape works moved to phase 2.",
   "Client asked for one more bedroom option on the first floor; team to revise.",
+  "Work split agreed for the next two weeks; drawings due on Friday.",
 ];
 const LEAVE_REASONS = { annual: ["Family trip", "Vacation with family", "Visiting hometown"], sick: ["Fever", "Viral infection", "Doctor's advice to rest"], casual: ["Personal work", "Bank and documents work", "Family function"], unpaid: ["Extended personal leave", "Wedding in the family"] };
 
 // ─── Build everything in memory ──────────────────────────────────────────────────────────────────────────────────────────
+// env: { firm, admin, today, nowMinutes, existing, seller, gstRate, dueDays, invoicePrefix }
+// existing: { maxEmployeeNo, demoUsers: { login: { id, employeeId } }, holidays: [{ date, isRecurring }], categories: { slug: id },
+//             meetingTypes: { key: id }, visitTypes: { key: id } }
 function buildPlan(env) {
+  rnd = mulberry32(20261215);
   const { firm, admin, today, nowMinutes, existing } = env;
   const tz = firm.timezone || "Asia/Kolkata";
   const at = (day, time) => zoned(day, time, tz);
   const firmId = firm.id;
+  const yesterday = addDays(today, -1);
   const P = {
-    users: [], profiles: [], clients: [], categories: [], projects: [], stages: [], projectStaff: [], contractors: [], tasks: [], subtasks: [],
-    comments: [], feeChanges: [], milestones: [], meetings: [], meetingAttendees: [], meetingUpdates: [], actionItems: [], visits: [],
-    visitAttendees: [], visitUpdates: [], siteReports: [], siteIssues: [], invoices: [], invoiceLines: [], invoiceUpdates: [], receipts: [],
-    allocations: [], leads: [], leadNotes: [], leaves: [], holidays: [], sessions: [], intervals: [], logs: [], completeLater: [],
-    meetingTypes: [], visitTypes: [],
+    users: [], userUpdates: [], profiles: [], profileUpserts: [], clients: [], categories: [], projects: [], stages: [], projectStaff: [],
+    contractors: [], tasks: [], subtasks: [], comments: [], feeChanges: [], milestones: [], meetings: [], meetingAttendees: [], meetingUpdates: [],
+    actionItems: [], visits: [], visitAttendees: [], visitUpdates: [], siteReports: [], siteIssues: [], invoices: [], invoiceLines: [],
+    invoiceUpdates: [], receipts: [], allocations: [], leads: [], leadNotes: [], leaves: [], holidays: [], sessions: [], intervals: [], logs: [],
+    completeLater: [], meetingTypes: [], visitTypes: [], people: [], projectInfo: [],
   };
   const log = (userId, projectId, entity, entityId, action, description, createdAt, metadata) =>
     P.logs.push({ id: uuid(), firmId, userId, projectId, entity, entityId, action, description, createdAt, ...(metadata ? { metadata } : {}) });
 
-  // People
+  // People: new logins are created, logins kept from an earlier run are updated
   const people = [];
   let emp = existing.maxEmployeeNo;
   TEAMS.forEach((team, ti) => {
-    const all = [{ ...team.lead, role: "team_lead", team: ti }, ...team.staff.map((s) => ({ ...s, role: "staff", team: ti }))];
+    const all = [{ ...team.lead, role: "team_lead", team: ti, role2: "lead" }, ...team.staff.map((s) => ({ ...s, role: "staff", team: ti }))];
     for (const p of all) {
-      const id = uuid();
-      emp += 1;
-      const person = { ...p, id, email: loginOf(p.name) };
+      const email = loginOf(p.name);
+      const old = existing.demoUsers[email];
+      const id = old ? old.id : uuid();
+      const person = { ...p, id, email };
       people.push(person);
-      P.users.push({
-        id, firmId, name: p.name, email: person.email, role: p.role, designation: p.designation, phone: `+91 90000 ${String(10100 + people.length * 37).slice(-5)}`,
-        avatarInitials: initialsOf(p.name), avatarColor: p.color, costRatePerHour: p.role === "team_lead" ? 950 : p.site ? 550 : 600,
+      const user = {
+        name: p.name, role: p.role, designation: p.designation, phone: `+91 90000 ${String(10100 + people.length * 37).slice(-5)}`,
+        avatarInitials: initialsOf(p.name), avatarColor: p.color, costRatePerHour: p.role === "team_lead" ? 950 : p.role2 === "site" ? 550 : 600,
         joinedAt: at(p.joined, "09:30"), status: "active", mustChangePassword: false,
-      });
-      P.profiles.push({
-        userId: id, firmId, employeeId: `EMP-${String(emp).padStart(3, "0")}`, department: p.site ? "Site supervision" : p.designation === "Interior Designer" ? "Interiors" : "Design",
-        employmentType: p.designation === "Junior Architect" && p.joined >= "2026-01-01" ? "intern" : "full_time", onNotice: false, dateOfBirth: p.dob,
-        emergencyContactName: `${p.name.split(" ")[1]} family`, emergencyContactPhone: `+91 90000 ${String(20200 + people.length * 41).slice(-5)}`,
-      });
+      };
+      const profile = {
+        department: p.role2 === "site" ? "Site supervision" : p.role2 === "interior" ? "Interiors" : p.role2 === "mep" ? "Services" : p.role2 === "viz" ? "Visualisation" : "Design",
+        employmentType: p.intern ? "intern" : "full_time", onNotice: false, dateOfBirth: p.dob,
+        emergencyContactName: `${p.name} family`, emergencyContactPhone: `+91 90000 ${String(20200 + people.length * 41).slice(-5)}`,
+      };
+      if (old) {
+        P.userUpdates.push({ id, data: user });
+        const employeeId = old.employeeId || `EMP-${String(++emp).padStart(3, "0")}`;
+        P.profileUpserts.push({ userId: id, create: { userId: id, firmId, employeeId, ...profile }, update: profile });
+      } else {
+        P.users.push({ id, firmId, email, ...user });
+        P.profiles.push({ userId: id, firmId, employeeId: `EMP-${String(++emp).padStart(3, "0")}`, ...profile });
+      }
       log(admin.id, null, "user", id, "created", `${p.name} joined as ${p.designation}`, at(p.joined, "10:00"), { role: p.role });
+      if (p.role === "staff") log(admin.id, null, "user", id, "updated", `${p.name} now reports to ${team.lead.name}`, at(p.joined, "10:05"));
     }
   });
+  P.people = people;
   const leads = people.filter((p) => p.role === "team_lead");
-  const teamOf = (ti) => people.filter((p) => p.team === ti);
-  const joinedBy = (p, day) => p.joined <= day;
+  const staffOf = (ti) => people.filter((p) => p.team === ti && p.role === "staff");
+  const byLogin = Object.fromEntries(people.map((p) => [p.email, p]));
 
-  // Holidays (fixed-date public holidays; existing dates kept)
-  const HOLIDAYS = [["2026-01-26", "Republic Day"], ["2026-05-01", "May Day"], ["2026-08-15", "Independence Day"], ["2026-10-02", "Gandhi Jayanti"], ["2026-12-25", "Christmas"]];
-  for (const [date, name] of HOLIDAYS) {
-    if (existing.holidayDates.has(date)) continue;
-    P.holidays.push({ id: uuid(), firmId, name, date, isRecurring: true, description: "Public holiday" });
+  // Holidays: recurring public holidays and a few one-off festival days (existing dates are kept as they are)
+  const HOLIDAYS = [
+    ["2026-01-26", "Republic Day", true], ["2026-05-01", "May Day", true], ["2026-08-15", "Independence Day", true], ["2026-10-02", "Gandhi Jayanti", true],
+    ["2026-12-25", "Christmas", true], ["2025-09-05", "Thiruvonam", false], ["2026-08-26", "Thiruvonam", false], ["2025-10-20", "Deepavali", false], ["2026-11-09", "Deepavali", false],
+  ];
+  const holidayDates = new Set(existing.holidays.map((h) => h.date));
+  for (const [date, name, isRecurring] of HOLIDAYS) {
+    if (holidayDates.has(date)) continue;
+    P.holidays.push({ id: uuid(), firmId, name, date, isRecurring, description: isRecurring ? "Public holiday" : "Festival holiday" });
   }
-  const holidaySet = new Set([...existing.holidayDates, ...P.holidays.map((h) => h.date)]);
+  const allHolidays = [...existing.holidays, ...P.holidays];
+  const oneOff = new Set(allHolidays.filter((h) => !h.isRecurring).map((h) => h.date));
+  const yearly = new Set(allHolidays.filter((h) => h.isRecurring).map((h) => h.date.slice(5)));
   const workweek = firm.workweekDays && firm.workweekDays.length ? firm.workweekDays : [1, 2, 3, 4, 5];
   const isWorkingDay = (d) => {
     const dow = isoDow(d);
-    if (holidaySet.has(d)) return false;
+    if (oneOff.has(d) || yearly.has(d.slice(5))) return false;
     if (!workweek.includes(dow)) return false;
     if (dow === 6) {
       const occ = Math.ceil(Number(d.slice(8, 10)) / 7);
@@ -278,428 +363,515 @@ function buildPlan(env) {
     return true;
   };
 
-  // Categories and meeting / visit types (reuse the firm's own when they exist)
+  // Categories and meeting / visit types (the firm's own are reused)
   const categoryId = {};
-  for (const c of CATEGORIES) {
-    if (existing.categories[c]) { categoryId[c] = existing.categories[c]; continue; }
+  for (const [code, name] of Object.entries(CATEGORIES)) {
+    const slug = slugifyCategory(name);
+    if (existing.categories[slug]) { categoryId[code] = existing.categories[slug]; continue; }
     const id = uuid();
-    categoryId[c] = id;
-    P.categories.push({ id, firmId, name: c, slug: c.toLowerCase(), description: `${c} projects`, isActive: true });
+    categoryId[code] = id;
+    P.categories.push({ id, firmId, name, slug, description: `${name} projects`, isActive: true });
   }
   const meetingTypeId = {};
   for (const n of MEETING_TYPES) {
-    const key = env.typeKey(n);
+    const key = typeKey(n);
     if (existing.meetingTypes[key]) meetingTypeId[n] = existing.meetingTypes[key];
     else { const id = uuid(); meetingTypeId[n] = id; P.meetingTypes.push({ id, firmId, name: n, nameKey: key, createdById: admin.id }); }
   }
   const visitTypeId = {};
   for (const n of VISIT_TYPES) {
-    const key = env.typeKey(n);
+    const key = typeKey(n);
     if (existing.visitTypes[key]) visitTypeId[n] = existing.visitTypes[key];
     else { const id = uuid(); visitTypeId[n] = id; P.visitTypes.push({ id, firmId, name: n, nameKey: key, createdById: admin.id }); }
   }
 
-  // Clients (one per distinct name)
-  const clientIds = {};
+  // Clients: one per project, Project 17 belongs to Client 05 (a repeat client)
   const clientRows = {};
   for (const pr of PROJECTS) {
-    const [contact, company] = pr.client;
-    if (clientIds[contact]) continue;
-    const id = uuid();
-    clientIds[contact] = id;
-    const town = pr.loc.split(", ").pop();
-    const slugName = contact.toLowerCase().replace(/^(dr|fr)\.\s+/, "").replace(/[^a-z ]/g, "").trim().replace(/\s+/g, ".");
-    const row = {
-      id, firmId, name: contact, company, phone: `+91 90000 ${String(30300 + Object.keys(clientIds).length * 53).slice(-5)}`, email: `${slugName}@example.com`,
-      address: `${pr.loc}, Kerala`, stateCode: KERALA, gstin: null, notes: company ? `Contact person for ${company}` : `Owner, ${town}`,
+    const no = pr.client || pr.n;
+    if (clientRows[no]) continue;
+    const spec = PROJECTS.find((x) => x.n === no);
+    const name = `Client ${pnum(no)}`;
+    clientRows[no] = {
+      id: uuid(), firmId, name, company: spec.co ? `Client ${pnum(no)} Pvt Ltd` : null, phone: `+91 90000 ${String(30300 + no * 53).slice(-5)}`,
+      email: `client${pnum(no)}@example.com`, address: `${LOCATIONS[no - 1]}, Kerala`, stateCode: KERALA, gstin: null,
+      notes: spec.co ? "Company client; invoices to the company name." : "Individual client.",
     };
-    clientRows[contact] = row;
-    P.clients.push(row);
+    P.clients.push(clientRows[no]);
   }
 
-  // Codes: continue after the firm's existing numbers for each year
-  const nextCode = (bucket, year) => { bucket[year] = (bucket[year] || 0) + 1; return bucket[year]; };
-  const projCodeSeq = { ...existing.projectCodeMax };
-  const meetCodeSeq = { ...existing.meetingCodeMax };
-  const visitCodeSeq = { ...existing.visitCodeMax };
-
   const invoiceQueue = []; // issued and draft invoices, numbered in date order at the end
-  let leadCount = 0;
   const usedStarts = new Set();
+  const OPEN_KIND = { 2: "in_progress", 3: "submitted_for_review", 5: "blocked", 6: "active", 7: "in_progress", 10: "revision_requested", 11: "active",
+    12: "submitted_for_review", 13: "overdue", 17: "in_progress", 18: "revision_requested", 20: "in_progress", 22: "overdue", 23: "in_progress", 24: "submitted_for_review" };
 
-  PROJECTS.forEach((pr, pi) => {
+  for (const pr of PROJECTS) {
+    const name = `Project ${pnum(pr.n)}`;
     const lead = leads[pr.t];
-    const team = teamOf(pr.t).filter((p) => p.role === "staff");
-    const site = team.find((p) => p.site);
+    const team = staffOf(pr.t);
+    const tpl = templateOf(pr.cat);
+    const STAGES = tpl.keys.map((k) => ({ key: k, ...STAGE_LIB[k], name: tpl.rename[k] || STAGE_LIB[k].name }));
+    const last = STAGES.length - 1;
     const projectId = uuid();
+    const client = clientRows[pr.client || pr.n];
+    const loc = LOCATIONS[pr.n - 1];
+    const catName = CATEGORIES[pr.cat];
 
-    // Timeline
-    const dur = STAGES.map((s) => Math.max(10, Math.round(s.days * pr.scale * (0.85 + rnd() * 0.3))));
-    let anchor = addDays(today, -1); // the last day work happened (yesterday for live projects, so nothing is dated later today)
-    if (pr.status === "completed") anchor = addDays(today, -rint(25, 260));
-    if (pr.status === "on_hold") anchor = addDays(today, -rint(25, 80));
-    if (pr.status === "cancelled") anchor = addDays(today, -rint(40, 120));
-    const sCur = pr.stage;
-    const elapsed = dur.slice(0, sCur).reduce((a, b) => a + b, 0) + Math.round(pr.f * dur[sCur]);
-    let start = officeDay(addDays(anchor, -elapsed));
+    // Timeline: work back from the last day work happened
+    let dur = STAGES.map((s) => Math.max(7, Math.round(s.days * pr.scale * (0.85 + rnd() * 0.3))));
+    const upcoming = pr.kind === "upcoming";
+    const completed = pr.kind === "completed";
+    const sCur = completed ? last : upcoming ? 0 : STAGES.findIndex((s) => s.key === pr.at);
+    const f = completed ? 1 : upcoming ? 0 : pr.f;
+    let anchor = yesterday;
+    if (completed) anchor = addDays(today, -rint(30, 300));
+    if (pr.kind === "on_hold") anchor = addDays(today, -rint(25, 80));
+    const minStart = maxDay(addDays(lead.joined, 14), "2024-04-01");
+    let start;
+    const elapsedOf = () => dur.slice(0, sCur).reduce((a, b) => a + b, 0) + Math.round(f * dur[sCur]);
+    if (upcoming) start = officeDay(addDays(today, pr.startsIn));
+    else {
+      start = officeDay(addDays(anchor, -elapsedOf()));
+      if (start < minStart) {
+        const factor = daysBetween(minStart, anchor) / elapsedOf();
+        dur = dur.map((d) => Math.max(5, Math.floor(d * factor)));
+        start = officeDay(addDays(anchor, -elapsedOf()));
+        if (start < minStart) start = officeDay(minStart);
+      }
+    }
     while (usedStarts.has(start)) start = officeDay(addDays(start, 1));
     usedStarts.add(start);
+    const createdDay = upcoming ? addDays(today, -rint(4, 10)) : start;
+    const lastWorkDay = upcoming ? createdDay : anchor;
     const stageStart = []; let cursor = start;
     for (let i = 0; i < STAGES.length; i++) { stageStart.push(cursor); cursor = addDays(cursor, dur[i]); }
     const stageEnd = stageStart.map((s, i) => addDays(s, dur[i]));
-    const finished = (i) => pr.status === "completed" || i < sCur;
-    const expectedEnd = stageEnd[STAGES.length - 1];
-    const actualEnd = pr.status === "completed" ? anchor : null;
-    const holdFrom = pr.status === "on_hold" ? anchor : null;
-    const lastWorkDay = anchor;
+    const finished = (i) => completed || (!upcoming && i < sCur);
+    const isCurrent = (i) => !completed && !upcoming && i === sCur;
+    const expectedEnd = stageEnd[last];
+    const actualEnd = completed ? anchor : null;
+    const holdFrom = pr.kind === "on_hold" ? anchor : null;
 
-    const year = Number(start.slice(0, 4));
-    const code = `ARC-${year}-${String(nextCode(projCodeSeq, year)).padStart(3, "0")}`;
-    const client = clientRows[pr.client[0]];
-    const members = [lead, ...team.filter((p) => p.joined <= lastWorkDay)];
     const projectRow = {
-      id: projectId, firmId, clientId: client.id, teamLeadId: lead.id, name: pr.name, clientName: pr.client[1] || pr.client[0],
-      status: pr.status === "completed" ? "active" : pr.status, location: pr.loc, startDate: at(start, "09:30"), expectedEndDate: at(expectedEnd, "18:00"),
+      id: projectId, firmId, clientId: client.id, teamLeadId: lead.id, name, clientName: client.company || client.name,
+      status: pr.kind === "on_hold" ? "on_hold" : "active", location: loc, startDate: at(start, "09:30"), expectedEndDate: at(expectedEnd, "18:00"),
       actualEndDate: actualEnd ? at(actualEnd, "18:00") : null, projectValue: pr.value, feeAgreed: pr.fee, feeStructure: "per_stage",
-      description: `${pr.cat} project: ${pr.name.toLowerCase().includes("interior") ? "interior fit-out" : "architecture and site supervision"} for ${pr.client[1] || pr.client[0]} at ${pr.loc}.`,
-      code, floors: pr.floors, categoryId: categoryId[pr.cat], createdAt: at(start, "10:15"),
+      description: `${catName} project for ${client.company || client.name} at ${loc}. Built-up area about ${Math.round(pr.value / 3200).toLocaleString("en-IN")} sq ft.`,
+      code: null, floors: pr.floors, categoryId: categoryId[pr.cat], createdAt: at(createdDay, "10:15"),
       ...(pr.hold ? { statusReason: pr.hold.reason, statusEffectiveDate: at(holdFrom, "10:00"), expectedResumeDate: at(addDays(today, rint(30, 75)), "10:00"), statusNote: pr.hold.note } : {}),
     };
     P.projects.push(projectRow);
-    if (pr.status === "completed") P.completeLater.push(projectId);
-    log(lead.id, projectId, "project", projectId, "created", `Project ${pr.name} (${code}) was created`, at(start, "10:15"));
+    P.projectInfo.push({ id: projectId, name, kind: pr.kind, pay: pr.pay, cat: catName, start, team: lead.name });
+    if (completed) P.completeLater.push(projectId);
+    log(lead.id, projectId, "project", projectId, "created", `${name} was created for ${client.company || client.name} (${catName})`, at(createdDay, "10:15"));
+    if (pr.hold) log(lead.id, projectId, "project", projectId, "status_changed", `${name} put on hold: ${pr.hold.reason}`, at(holdFrom, "10:00"), { toStatus: "on_hold" });
+    if (completed) log(lead.id, projectId, "project", projectId, "status_changed", `${name} was completed and handed over`, at(actualEnd, "18:00"), { toStatus: "completed" });
+    if (pr.delay) log(lead.id, projectId, "project", projectId, "updated", `Delay reported on ${name}: ${pr.delay}`, at(officeDay(addDays(lastWorkDay, -rint(6, 14))), "12:15"));
 
     // Team on the project
+    const members = [lead, ...team.filter((p) => p.joined <= (completed ? anchor : today))];
     for (const m of members) {
-      const joinedProject = maxDay(start, m.joined);
-      P.projectStaff.push({ projectId, userId: m.id, status: "active", assignedAt: at(joinedProject, "10:30") });
-      if (m.role === "staff") log(lead.id, projectId, "project_staff", projectId, "project_membership_added", `${m.name} was added to ${pr.name}`, at(joinedProject, "10:30"), { userId: m.id });
+      const day = maxDay(createdDay, m.joined);
+      P.projectStaff.push({ projectId, userId: m.id, status: "active", assignedAt: at(day, "10:30") });
+      if (m.role === "staff") log(lead.id, projectId, "project_staff", projectId, "project_membership_added", `${m.name} was added to ${name}`, at(day, "10:30"), { userId: m.id });
     }
 
-    // Contractors
-    const disciplines = pr.cat === "Interior" ? ["interior", "electrical"] : pr.cat === "Hospitality" ? ["structural", "civil", "landscape"] : ["structural", "civil", "electrical", "plumbing"];
-    if (pr.value > 40000000) disciplines.push("mep");
-    for (const d of disciplines) P.contractors.push({ id: uuid(), firmId, projectId, name: pick(CONTRACTORS[d]), discipline: d, createdById: lead.id, createdAt: at(addDays(start, rint(1, 20)), "11:00") });
+    // Consultants and contractors
+    if (!upcoming) {
+      const disciplines = pr.cat === "IN" ? ["interior", "electrical"] : pr.cat === "L" ? ["landscape", "civil"] : pr.cat === "H" ? ["structural", "civil", "landscape"]
+        : pr.cat === "RN" ? ["civil", "electrical", "plumbing"] : ["structural", "civil", "electrical", "plumbing"];
+      if (pr.value > 40000000) disciplines.push("mep");
+      for (const d of disciplines) {
+        const list = CONTRACTORS[d];
+        P.contractors.push({ id: uuid(), firmId, projectId, name: list[pr.n % list.length], discipline: d, createdById: lead.id, createdAt: at(minDay(addDays(start, rint(1, 20)), lastWorkDay), "11:00") });
+      }
+    }
 
-    // Stages and tasks (one sequence per project: only the first unfinished task is open)
+    // Stages and tasks: only the first unfinished task of the project is open, as in the app
     const stageIds = [];
-    let openTask = null;
-    let order = 0;
+    const actualStageEnd = [];
+    const whoDoes = (role, day, salt) => {
+      if (role === "lead") return lead;
+      const ready = team.filter((p) => p.joined <= day);
+      const match = ready.filter((p) => p.role2 === role || (role === "viz" && p.role2 === "design") || (role === "mep" && p.role2 === "design"));
+      const exact = ready.filter((p) => p.role2 === role);
+      const pool = exact.length ? exact : match.length ? match : ready;
+      return pool.length ? pool[salt % pool.length] : lead;
+    };
     STAGES.forEach((st, i) => {
       const stageId = uuid();
       stageIds.push(stageId);
       const sStart = stageStart[i];
       const sEnd = stageEnd[i];
       const done = finished(i);
-      const current = !done && i === sCur;
-      const actualStageEnd = done ? minDay(addDays(sEnd, rint(-3, 6)), lastWorkDay) : null;
+      const current = isCurrent(i);
+      const endDay = done ? maxDay(sStart, minDay(addDays(sEnd, rint(-3, 6)), lastWorkDay)) : null;
+      actualStageEnd.push(endDay);
+      let approval = null;
+      if (st.approval) approval = done ? "approved" : current ? (pr.n === 12 ? "revision_requested" : f > 0.4 ? "pending" : null) : null;
       P.stages.push({
-        id: stageId, projectId, name: st.name, order: i + 1, status: done ? "completed" : current ? "in_progress" : "pending",
-        isClientApprovalRequired: st.approval, clientApprovalStatus: st.approval ? (done ? "approved" : current && pr.f > 0.6 ? "pending" : null) : null,
-        clientApprovedAt: st.approval && done ? at(actualStageEnd, "16:00") : null, startDate: done || current ? at(sStart, "09:30") : null,
-        plannedEndDate: at(sEnd, "18:00"), actualEndDate: done ? at(actualStageEnd, "18:00") : null, createdAt: at(start, "10:15"),
+        id: stageId, projectId, name: st.name, order: i + 1, status: done ? "completed" : current ? (pr.kind === "delayed" && pr.n === 5 ? "blocked" : "in_progress") : "pending",
+        isClientApprovalRequired: st.approval, clientApprovalStatus: approval,
+        clientApprovalNote: approval === "revision_requested" ? "Client wants the auditorium moved to the ground floor before approving." : null,
+        clientApprovedAt: approval === "approved" ? at(endDay, "16:00") : null, startDate: done || current ? at(sStart, "09:30") : null,
+        plannedEndDate: at(sEnd, "18:00"), actualEndDate: done ? at(endDay, "18:00") : null, description: st.desc, createdAt: at(createdDay, "10:15"),
       });
-      if (done) log(lead.id, projectId, "stage", stageId, "status_changed", `${st.name} was completed`, at(actualStageEnd, "17:30"), { toStatus: "completed" });
-      if (done || current) log(lead.id, projectId, "stage", stageId, "status_changed", `${st.name} started`, at(sStart, "10:00"), { toStatus: "in_progress" });
+      if (done || current) log(lead.id, projectId, "stage", stageId, "status_changed", `${st.name} started on ${name}`, at(sStart, "10:00"), { toStatus: "in_progress" });
+      if (done) log(lead.id, projectId, "stage", stageId, "status_changed", `${st.name} completed on ${name}`, at(endDay, "17:30"), { toStatus: "completed" });
+      if (approval === "approved") log(lead.id, projectId, "stage", stageId, "approved", `Client approved ${st.name} for ${name}`, at(endDay, "16:00"));
+      if (approval === "revision_requested") log(lead.id, projectId, "stage", stageId, "revision_requested", `Client asked for changes to ${st.name} on ${name}`, at(officeDay(addDays(lastWorkDay, -3)), "16:30"));
 
       const n = st.tasks.length;
-      const doneCount = done ? n : current ? Math.floor(pr.f * n) : 0;
-      st.tasks.forEach(([title, priority], k) => {
+      const doneCount = done ? n : current ? Math.min(n - 1, Math.floor(Math.min(f, 0.99) * n)) : 0;
+      st.tasks.forEach(([title, priority, role], k) => {
         const taskId = uuid();
-        order += 1;
         const tStart = addDays(sStart, Math.floor((k * dur[i]) / n));
         const tDue = officeDay(addDays(sStart, Math.floor(((k + 1) * dur[i]) / n)));
-        const pool = [...team.filter((p) => joinedBy(p, tStart))];
-        const assignee = st.name === "Construction" || title.includes("Walkthrough") ? site && joinedBy(site, tStart) ? site : lead : pool.length ? pool[(pi + k + i) % pool.length] : lead;
+        const assignee = whoDoes(role, minDay(tStart, today), pr.n + i + k);
         const reviewer = assignee.id === lead.id ? admin : lead;
         const row = {
-          id: taskId, firmId, projectId, stageId, assigneeId: assignee.id, assignerId: lead.id, title, order: k + 1, priority,
-          dueDate: at(tDue, "18:00"), startDate: at(tStart, "09:30"), createdAt: at(start, "10:20"), status: "future", revisionCount: 0, tags: [],
+          id: taskId, firmId, projectId, stageId, assigneeId: assignee.id, assignerId: lead.id, title, description: `${title} for ${name} (${st.name}).`,
+          order: k + 1, priority, dueDate: at(tDue, "18:00"), startDate: at(tStart, "09:30"), createdAt: at(createdDay, "10:20"), status: "future", revisionCount: 0, tags: [],
         };
+        const openHere = !P.tasks.some((t) => t.projectId === projectId && !["completed", "cancelled", "future"].includes(t.status));
         if (k < doneCount) {
-          const finish = minDay(addDays(tDue, rint(-3, 2)), lastWorkDay);
-          const submitted = minDay(addDays(finish, -1), finish);
+          const finish = maxDay(minDay(addDays(tDue, rint(-3, 2)), lastWorkDay), tStart);
+          const submitted = maxDay(minDay(addDays(finish, -1), finish), tStart);
           const startedOn = minDay(tStart, submitted);
           const hadRework = chance(0.18);
           Object.assign(row, {
             status: "completed", startedAt: at(startedOn, "10:05"), firstSubmittedAt: at(hadRework ? maxDay(startedOn, addDays(submitted, -3)) : submitted, "16:40"),
-            lastSubmittedAt: at(submitted, "16:40"), completedAt: at(finish, "11:30"), approvedAt: at(finish, "11:30"), approvalStatus: "approved",
+            lastSubmittedAt: at(submitted, "16:40"), completedAt: at(finish, "17:30"), approvedAt: at(finish, "17:30"), approvalStatus: "approved",
             approvalNote: "Approved", approvedById: reviewer.id, revisionCount: hadRework ? 1 : 0,
           });
-          log(assignee.id, projectId, "task", taskId, "start", `Started "${title}"`, at(startedOn, "10:05"));
-          log(assignee.id, projectId, "task", taskId, "updated", `Submitted "${title}" for review`, at(submitted, "16:40"), { toStatus: "submitted_for_review" });
-          log(reviewer.id, projectId, "task", taskId, "approved", `Approved "${title}"`, at(finish, "11:30"), { toStatus: "completed" });
-        } else if (k === doneCount && (current || (!done && i === sCur))) {
-          // The one open task of the project
-          if (pr.status === "cancelled") {
-            row.status = "cancelled";
-          } else {
-            const kinds = pr.status === "on_hold" ? ["in_progress", "active"] : ["in_progress", "submitted_for_review", "revision_requested", "active", "in_progress"];
-            const kind = kinds[pi % kinds.length];
-            row.status = kind;
-            const startedOn = minDay(tStart, lastWorkDay);
-            if (kind !== "active") {
-              row.startedAt = at(startedOn, "09:50");
-              log(assignee.id, projectId, "task", taskId, "start", `Started "${title}"`, at(startedOn, "09:50"));
-            }
-            if (kind === "submitted_for_review" || kind === "revision_requested") {
-              const sub = minDay(addDays(startedOn, rint(2, 6)), addDays(lastWorkDay, -1));
-              row.firstSubmittedAt = at(maxDay(sub, startedOn), "17:10");
-              row.lastSubmittedAt = row.firstSubmittedAt;
-              log(assignee.id, projectId, "task", taskId, "updated", `Submitted "${title}" for review`, row.firstSubmittedAt, { toStatus: "submitted_for_review" });
-              P.comments.push({ id: uuid(), firmId, taskId, authorId: assignee.id, body: "Uploaded the drawings to the project folder. Please review the revised layout.", createdAt: row.firstSubmittedAt });
-            }
-            if (kind === "revision_requested") {
-              const back = minDay(addDays(maxDay(sub0(row), startedOn), 1), lastWorkDay);
-              Object.assign(row, { approvalStatus: "revision_requested", approvalNote: "Toilet sizes do not match the client's brief; please revise and resubmit.", revisionCount: 1 });
-              P.comments.push({ id: uuid(), firmId, taskId, authorId: reviewer.id, body: `@${assignee.name.split(" ")[0]} toilet sizes need to match the brief. Also check the staircase headroom.`, mentionedUserIds: [assignee.id], createdAt: at(back, "11:20") });
-              log(reviewer.id, projectId, "task", taskId, "revision_requested", `Asked for rework on "${title}"`, at(back, "11:20"), { toStatus: "revision_requested" });
-            }
-            if (pr.status === "active" && tDue < today && chance(0.6)) Object.assign(row, { isAtRisk: true, riskReason: pick(["Waiting for consultant inputs", "Client feedback delayed", "Revised survey data needed"]) });
-            // Subtasks for the open task
-            const subs = ["Collect inputs and references", "Prepare first draft", "Internal check with team lead"];
-            subs.forEach((s, si) => {
-              const completed = kind !== "active" && si === 0 ? true : kind === "submitted_for_review" ? true : false;
-              P.subtasks.push({ id: uuid(), taskId, title: s, completed, createdById: lead.id, assignedToId: assignee.id, createdAt: at(tStart, "09:40"), completedAt: completed ? at(minDay(addDays(tStart, si + 1), lastWorkDay), "15:00") : null });
-            });
-            openTask = row;
+          log(lead.id, projectId, "task", taskId, "assigned", `${title} on ${name} assigned to ${assignee.name}`, at(createdDay, "10:20"), { assigneeId: assignee.id });
+          log(assignee.id, projectId, "task", taskId, "start", `${assignee.name} started "${title}" on ${name}`, at(startedOn, "10:05"));
+          log(assignee.id, projectId, "task", taskId, "updated", `${assignee.name} sent "${title}" on ${name} for review`, at(submitted, "16:40"), { toStatus: "submitted_for_review" });
+          if (hadRework) log(reviewer.id, projectId, "task", taskId, "revision_requested", `Rework asked on "${title}" (${name})`, at(maxDay(startedOn, addDays(submitted, -2)), "11:00"));
+          log(reviewer.id, projectId, "task", taskId, "approved", `${reviewer.name} approved "${title}" on ${name}`, at(finish, "17:30"), { toStatus: "completed" });
+          if (k === 0 && chance(0.6)) {
+            const file = `${name} - ${title.replace(/[^A-Za-z0-9 &]/g, "")} rev ${hadRework ? "B" : "A"}.pdf`;
+            P.comments.push({ id: uuid(), firmId, taskId, authorId: assignee.id, body: `Uploaded "${file}" to the project folder (demo file reference).`, createdAt: at(submitted, "16:30") });
+            log(assignee.id, projectId, "task", taskId, "updated", `Document "${file}" uploaded on ${name}`, at(submitted, "16:30"));
           }
-        } else if (pr.status === "cancelled" && !done) {
-          row.status = "cancelled";
+          if (k === 1 && assignee.id !== lead.id && chance(0.4)) {
+            P.comments.push({ id: uuid(), firmId, taskId, authorId: assignee.id, body: `@${lead.name} should the setbacks follow the revised survey?`, mentionedUserIds: [lead.id], createdAt: at(startedOn, "12:10") });
+            P.comments.push({ id: uuid(), firmId, taskId, authorId: lead.id, body: `@${assignee.name} yes, use the revised survey dated last week.`, mentionedUserIds: [assignee.id], createdAt: at(startedOn, "15:45") });
+          }
+        } else if (k === doneCount && (current || (upcoming && i === 0)) && openHere) {
+          // The one open task of the project
+          const kind = upcoming ? "active" : pr.kind === "on_hold" ? "on_hold" : OPEN_KIND[pr.n] || "in_progress";
+          row.status = kind === "active" ? "active" : kind === "submitted_for_review" || kind === "revision_requested" ? kind : "in_progress";
+          log(lead.id, projectId, "task", taskId, "assigned", `${title} on ${name} assigned to ${assignee.name}`, at(minDay(createdDay, lastWorkDay), "10:20"), { assigneeId: assignee.id });
+          const startedOn = minDay(tStart, lastWorkDay);
+          if (row.status !== "active") {
+            row.startedAt = at(startedOn, "09:50");
+            log(assignee.id, projectId, "task", taskId, "start", `${assignee.name} started "${title}" on ${name}`, at(startedOn, "09:50"));
+          }
+          let sub = null;
+          if (kind === "submitted_for_review" || kind === "revision_requested") {
+            sub = maxDay(minDay(addDays(startedOn, rint(2, 6)), addDays(lastWorkDay, -1)), startedOn);
+            row.firstSubmittedAt = at(sub, "17:10");
+            row.lastSubmittedAt = row.firstSubmittedAt;
+            log(assignee.id, projectId, "task", taskId, "updated", `${assignee.name} sent "${title}" on ${name} for review`, row.firstSubmittedAt, { toStatus: "submitted_for_review" });
+            P.comments.push({ id: uuid(), firmId, taskId, authorId: assignee.id, body: `Uploaded "${name} - ${title} draft.pdf" (demo file reference). Please review.`, createdAt: row.firstSubmittedAt });
+          }
+          if (kind === "revision_requested") {
+            const back = minDay(addDays(sub, 1), lastWorkDay);
+            Object.assign(row, { approvalStatus: "revision_requested", approvalNote: "Room sizes do not match the client's brief; please revise and resubmit.", revisionCount: 1 });
+            P.comments.push({ id: uuid(), firmId, taskId, authorId: reviewer.id, body: `@${assignee.name} room sizes need to match the brief. Also check the staircase headroom.`, mentionedUserIds: [assignee.id], createdAt: at(back, "11:20") });
+            log(reviewer.id, projectId, "task", taskId, "revision_requested", `${reviewer.name} asked for rework on "${title}" (${name})`, at(back, "11:20"), { toStatus: "revision_requested" });
+          }
+          if (kind === "blocked" || kind === "on_hold") {
+            Object.assign(row, { isBlocked: true, blockedReason: kind === "on_hold" ? pr.hold.reason : pr.delay });
+            log(assignee.id, projectId, "task", taskId, "updated", `"${title}" on ${name} is blocked: ${row.blockedReason}`, at(officeDay(minDay(addDays(startedOn, 3), lastWorkDay)), "12:00"));
+          }
+          if (kind === "overdue" || (pr.kind === "delayed" && kind !== "blocked")) Object.assign(row, { isAtRisk: true, riskReason: pr.delay || "Waiting for consultant inputs" });
+          if (pr.kind === "ongoing" && tDue < today && !row.isAtRisk && chance(0.5)) Object.assign(row, { isAtRisk: true, riskReason: pick(["Waiting for consultant inputs", "Client feedback delayed", "Revised survey data needed"]) });
+          ["Collect inputs and references", "Prepare first draft", "Internal check with team lead"].forEach((s, si) => {
+            const isDone = row.status === "submitted_for_review" || (row.status !== "active" && si === 0);
+            P.subtasks.push({ id: uuid(), taskId, title: s, completed: isDone, createdById: lead.id, assignedToId: assignee.id, createdAt: at(minDay(tStart, lastWorkDay), "09:40"),
+              completedAt: isDone ? at(minDay(addDays(startedOn, si + 1), lastWorkDay), "15:00") : null });
+          });
         }
         P.tasks.push(row);
       });
     });
-    void openTask;
 
-    // Finance: fee history, payment schedule, invoices
-    {
-      const fee = pr.fee;
-      P.feeChanges.push({ id: uuid(), firmId, projectId, oldFee: null, newFee: pi % 6 === 1 ? Math.round(fee * 0.88) : fee, reason: "", createdById: admin.id, createdAt: at(start, "10:30") });
-      if (pi % 6 === 1) {
-        const when = minDay(addDays(start, Math.round(dur[0] * 1.5)), lastWorkDay);
-        P.feeChanges.push({ id: uuid(), firmId, projectId, oldFee: Math.round(fee * 0.88), newFee: fee, reason: "Scope increased: client added a basement parking level and a terrace garden", createdById: admin.id, createdAt: at(when, "12:00") });
-        log(admin.id, projectId, "project", projectId, "updated", `Fee revised from ₹${Math.round(fee * 0.88).toLocaleString("en-IN")} to ₹${fee.toLocaleString("en-IN")}`, at(when, "12:00"));
-      }
-      const amounts = PAY_SPLIT.map((pct) => Math.round((fee * pct) / 100));
-      amounts[amounts.length - 1] = fee - amounts.slice(0, -1).reduce((a, b) => a + b, 0);
-      amounts.forEach((amount, i) => {
-        const milestoneId = uuid();
-        P.milestones.push({ id: milestoneId, firmId, projectId, name: PAY_NAMES[i], order: i + 1, amount, stageId: stageIds[i], expectedDate: i === 0 ? start : stageEnd[i], createdById: admin.id, createdAt: at(start, "10:40") });
-        // Invoice the advance on signing and every finished stage; the current stage gets a draft on some projects
-        const billable = i === 0 ? true : finished(i);
-        if (billable) {
-          const invDay = officeDay(i === 0 ? addDays(start, 2) : minDay(addDays(stageEnd[i], rint(0, 5)), lastWorkDay));
-          if (invDay > today) return;
-          invoiceQueue.push({ projectId, project: pr, client, milestoneId, amount, invDay, desc: `${PAY_NAMES[i]} (${STAGES[i].name})`, lastWorkDay, pi });
-        } else if (i === sCur && pr.status === "active" && pi % 4 === 2) {
-          invoiceQueue.push({ projectId, project: pr, client, milestoneId, amount, invDay: officeDay(minDay(addDays(today, -2), today)), desc: `${PAY_NAMES[i]} (${STAGES[i].name})`, draft: true, pi });
-        }
-      });
+    // Finance: fee history, payment schedule (milestones add up to the fee), invoices
+    const fee = pr.fee;
+    const firstFee = pr.revise ? Math.round(fee * 0.88) : fee;
+    P.feeChanges.push({ id: uuid(), firmId, projectId, oldFee: null, newFee: firstFee, reason: "", createdById: admin.id, createdAt: at(createdDay, "10:30") });
+    if (pr.revise) {
+      const when = minDay(addDays(start, Math.round(dur[0] * 1.5)), lastWorkDay);
+      P.feeChanges.push({ id: uuid(), firmId, projectId, oldFee: firstFee, newFee: fee, reason: "Scope increased: client added a basement parking level and a terrace garden", createdById: admin.id, createdAt: at(when, "12:00") });
+      log(admin.id, projectId, "project", projectId, "updated", `Fee for ${name} revised from ${inr(firstFee)} to ${inr(fee)}`, at(when, "12:00"));
     }
+    const payTotal = STAGES.reduce((a, s) => a + s.pay, 0);
+    const amounts = STAGES.map((s) => Math.round((fee * s.pay) / payTotal));
+    amounts[last] = fee - amounts.slice(0, -1).reduce((a, b) => a + b, 0);
+    amounts.forEach((amount, i) => {
+      const milestoneId = uuid();
+      const label = i === 0 ? `Advance on signing (${STAGES[0].name})` : `${STAGES[i].name} completed`;
+      P.milestones.push({ id: milestoneId, firmId, projectId, name: label, order: i + 1, amount, stageId: stageIds[i], expectedDate: i === 0 ? start : stageEnd[i], createdById: admin.id, createdAt: at(createdDay, "10:40") });
+      if (i === 0) {
+        const invDay = officeDay(addDays(createdDay, 2));
+        if (invDay <= today) invoiceQueue.push({ projectId, pr, name, client, milestoneId, amount, invDay, desc: label });
+      } else if (finished(i)) {
+        const invDay = officeDay(minDay(addDays(actualStageEnd[i], rint(0, 5)), lastWorkDay));
+        if (invDay <= today) invoiceQueue.push({ projectId, pr, name, client, milestoneId, amount, invDay: maxDay(invDay, addDays(createdDay, 3)), desc: label });
+      } else if (isCurrent(i) && i > 0 && pr.kind === "ongoing" && pr.n % 3 === 0) {
+        invoiceQueue.push({ projectId, pr, name, client, milestoneId, amount, invDay: minDay(officeDay(addDays(today, -2)), today), desc: label, draft: true });
+      }
+    });
 
     // Meetings
-    const meetingPlan = [];
-    meetingPlan.push({ title: "Project kick-off with client", type: "Project kick-off", day: officeDay(addDays(start, 2)), client: true, mode: "in_person" });
-    if (finished(0) || sCur > 0) meetingPlan.push({ title: "Concept presentation", type: "Client presentation", day: officeDay(addDays(stageEnd[0], -3)), client: true, mode: "in_person" });
-    if (finished(1) || sCur > 1) meetingPlan.push({ title: "3D walkthrough review with client", type: "Client presentation", day: officeDay(addDays(stageEnd[1], -4)), client: true, mode: "in_person" });
-    if (finished(1) || (sCur === 1 && pr.f > 0.3)) meetingPlan.push({ title: "Internal design review", type: "Design review", day: officeDay(addDays(stageStart[1], Math.round(dur[1] / 2))), client: false, mode: "in_person" });
-    if (finished(2) || (sCur === 2 && pr.f > 0.3)) meetingPlan.push({ title: "Structural and MEP coordination", type: "Consultant coordination", day: officeDay(addDays(stageStart[2], Math.round(dur[2] / 3))), client: false, mode: "phone", consultants: ["Structural consultant", "MEP consultant"] });
-    if (finished(3) || (sCur === 3 && pr.f > 0.5)) meetingPlan.push({ title: "Tender evaluation discussion", type: "Client discussion", day: officeDay(addDays(stageEnd[3], -5)), client: true, mode: "in_person" });
-    if (finished(4) || (sCur === 4 && pr.f > 0.3)) meetingPlan.push({ title: "Site progress review", type: "Site briefing", day: officeDay(addDays(stageStart[4], Math.round(dur[4] / 3))), client: true, mode: "in_person" });
-    if (pi % 4 === 1 && start < addDays(lastWorkDay, -20)) meetingPlan.push({ title: "Budget discussion", type: "Client discussion", day: officeDay(addDays(start, Math.round(daysBetween(start, lastWorkDay) / 2))), client: true, mode: "phone", cancel: true });
-    if (pr.status === "active") {
-      meetingPlan.push({ title: pick(["Weekly progress review", "Design changes discussion", "Material selection meeting", "Client feedback session"]), type: pick(["Client discussion", "Internal review", "Design review"]), day: officeDay(addDays(today, rint(2, 16))), client: chance(0.6), mode: "in_person", future: true });
-      if (pi % 5 === 0) meetingPlan.push({ title: "Follow-up on approvals", type: "Client discussion", day: officeDay(addDays(today, -rint(3, 9))), client: true, mode: "phone", pending: true });
+    const idx = (key) => STAGES.findIndex((s) => s.key === key);
+    const reached = (key) => { const i = idx(key); return i >= 0 && (finished(i) || isCurrent(i)); };
+    const mid = (i) => officeDay(addDays(stageStart[i], Math.round(dur[i] / 2)));
+    const plan = [];
+    plan.push({ title: `${name} kick-off`, type: "Project kick-off", day: upcoming ? officeDay(start) : officeDay(addDays(start, 2)), client: true, mode: "in_person", future: upcoming });
+    for (const key of ["concept", "schematic", "dd"]) if (reached(key) && (finished(idx(key)) || f > 0.4)) plan.push({ title: `Design review: ${STAGES[idx(key)].name}`, type: "Internal design review", day: mid(idx(key)), client: false, mode: "in_person" });
+    for (const key of ["schematic", "presentation"]) {
+      if (!reached(key)) continue;
+      const i = idx(key);
+      if (finished(i) || f > 0.6) plan.push({ title: `Client presentation: ${STAGES[i].name}`, type: "Client presentation", day: officeDay(addDays(stageEnd[i], -4)), client: true, mode: "in_person", expense: true });
+      if (finished(i)) plan.push({ title: `Client approval: ${STAGES[i].name}`, type: "Client approval meeting", day: officeDay(actualStageEnd[i]), client: true, mode: "in_person" });
     }
-    for (const m of meetingPlan) {
-      if (m.day > lastWorkDay && !m.future) continue;
+    if (reached("wd")) plan.push({ title: "Team coordination: drawing schedule", type: "Team coordination", day: officeDay(addDays(stageStart[idx("wd")], 3)), client: false, mode: "in_person" });
+    if (reached("coord")) plan.push({ title: "Structural and MEP coordination", type: "Consultant coordination", day: mid(idx("coord")), client: false, mode: "phone", consultants: ["Structural consultant", "MEP consultant"] });
+    if (reached("execution")) {
+      const i = idx("execution");
+      const until = finished(i) ? actualStageEnd[i] : lastWorkDay;
+      const count = Math.min(3, Math.floor(daysBetween(stageStart[i], until) / 45) + 1);
+      for (let r = 0; r < count; r++) plan.push({ title: `Progress review ${r + 1}`, type: "Progress review", day: officeDay(addDays(stageStart[i], Math.round(((r + 0.5) * daysBetween(stageStart[i], until)) / count))), client: true, mode: "in_person", site: true, expense: true });
+    }
+    if (finished(last)) plan.push({ title: `${name} handover`, type: "Handover meeting", day: officeDay(actualStageEnd[last]), client: true, mode: "in_person", site: true });
+    if (pr.n % 4 === 1 && !upcoming && daysBetween(start, lastWorkDay) > 30) plan.push({ title: "Budget discussion", type: "Client presentation", day: officeDay(addDays(start, Math.round(daysBetween(start, lastWorkDay) / 2))), client: true, mode: "phone", cancel: true });
+    if (["ongoing", "delayed", "new"].includes(pr.kind)) {
+      plan.push({ title: pick(["Weekly progress review", "Design changes discussion", "Material selection meeting", "Client feedback session"]), type: pick(["Progress review", "Client presentation", "Internal design review"]), day: officeDay(addDays(today, rint(2, 16))), client: chance(0.6), mode: "in_person", future: true });
+      if (pr.n % 5 === 0) plan.push({ title: "Follow-up on approvals", type: "Client approval meeting", day: officeDay(addDays(today, -rint(3, 9))), client: true, mode: "phone", pending: true });
+    }
+    const meetDays = new Set();
+    for (const m of plan) {
+      if (!m.future && m.day > lastWorkDay) continue;
       if (m.pending && m.day >= today) continue;
-      const day = m.day;
+      let day = m.day;
+      while (meetDays.has(day)) day = officeDay(addDays(day, 1));
+      if (!m.future && day > lastWorkDay) continue;
+      meetDays.add(day);
       const time = pick(["10:00", "10:30", "11:00", "14:30", "15:00", "16:00"]);
       const duration = pick([45, 60, 60, 90]);
-      const createdOn = minDay(maxDay(start, addDays(day, -rint(3, 8))), addDays(today, -1));
-      const cy = Number(createdOn.slice(0, 4));
+      const createdOn = minDay(maxDay(createdDay, addDays(day, -rint(3, 8))), yesterday);
       const id = uuid();
       const startsAt = at(day, time);
-      const row = {
+      const held = !m.future && !m.cancel && !m.pending;
+      P.meetings.push({
         id, firmId, projectId, title: m.title, date: day, time, startsAt, durationMinutes: duration, mode: m.mode,
-        location: m.mode === "in_person" ? (m.type === "Site briefing" ? `Site, ${pr.loc}` : "Studio conference room") : null,
-        clientAttending: m.client, agenda: `Discuss ${m.title.toLowerCase()} for ${pr.name}.`, status: "scheduled", createdById: lead.id,
-        code: `MT-${cy}-${String(nextCode(meetCodeSeq, cy)).padStart(3, "0")}`, meetingTypeId: meetingTypeId[m.type], organiserId: lead.id,
-        consultants: m.consultants || [], createdAt: at(createdOn, "12:00"),
-      };
-      P.meetings.push(row);
-      const invited = [lead, ...members.filter((p) => p.id !== lead.id && p.joined <= day).slice(0, rint(1, 2))];
-      const held = !m.future && !m.cancel && !m.pending && day <= lastWorkDay;
+        location: m.mode === "in_person" ? (m.site ? `Site, ${loc}` : m.client ? "Studio conference room" : "Studio design room") : null,
+        clientAttending: m.client, agenda: `${m.title} for ${name}: progress since the last meeting, open decisions, next steps.`, status: "scheduled", createdById: lead.id,
+        code: null, meetingTypeId: meetingTypeId[m.type], organiserId: lead.id, consultants: m.consultants || [], createdAt: at(createdOn, "12:00"),
+        ...(held && m.expense && chance(0.6) ? { expenseNote: `Travel and refreshments ${inr(rint(6, 30) * 100)} (demo)` } : {}),
+      });
+      const invited = [lead, ...members.filter((p) => p.id !== lead.id && p.joined <= day).slice(0, rint(1, 3))];
       invited.forEach((u, ui) => P.meetingAttendees.push({ meetingId: id, userId: u.id, attended: held ? !(ui > 0 && chance(0.15)) : null, createdAt: at(createdOn, "12:00") }));
-      log(lead.id, projectId, "meeting", id, "created", `Meeting "${m.title}" scheduled for ${day} ${time}`, at(createdOn, "12:00"));
+      log(lead.id, projectId, "meeting", id, "created", `Meeting "${m.title}" for ${name} set for ${day} ${time}`, at(createdOn, "12:00"));
       if (held) {
         const end = new Date(startsAt.getTime() + duration * 60000);
+        const outcome = pick(MEETING_OUTCOMES);
         P.meetingUpdates.push({
           id, data: {
-            status: "held", heldAt: end, heldById: lead.id, outcome: pick(MEETING_OUTCOMES), minutesNotes: `Attendees reviewed ${m.title.toLowerCase()}. Points agreed are listed in the action items.`,
+            status: "held", heldAt: end, heldById: lead.id, outcome, minutesNotes: `Discussed: ${m.title.toLowerCase()}. ${outcome} Owners and dates are in the action items.`,
             minutesStatus: "final", minutesFinalisedAt: new Date(end.getTime() + 3600000), minutesFinalisedById: lead.id, actualStartAt: startsAt, actualEndAt: end,
           },
         });
-        log(lead.id, projectId, "meeting", id, "updated", `Meeting "${m.title}" was held`, end);
+        log(lead.id, projectId, "meeting", id, "updated", m.client ? `Client discussion on ${name}: ${outcome}` : `Meeting "${m.title}" held for ${name}`, end);
+        for (const u of invited.slice(1)) log(u.id, projectId, "meeting", id, "updated", `${u.name} attended "${m.title}" (${name})`, end);
         const owner = invited[invited.length - 1];
         const due = addDays(day, 7);
-        const isDone = due < addDays(today, -3) || pr.status !== "active";
+        const isDone = due < addDays(today, -3) || pr.kind !== "ongoing";
         P.actionItems.push({
-          id: uuid(), firmId, projectId, meetingId: id, title: pick(["Share revised plan with client", "Update drawings with agreed changes", "Send BOQ to the client", "Collect consultant inputs"]),
+          id: uuid(), firmId, projectId, meetingId: id, title: pick(["Share the revised plan with the client", "Update drawings with the agreed changes", "Send the BOQ to the client", "Collect consultant inputs"]),
           ownerKind: "staff", ownerId: owner.id, ownerName: null, dueDate: due, status: isDone ? "done" : "open",
-          doneAt: isDone ? at(minDay(addDays(day, rint(2, 6)), lastWorkDay < today ? lastWorkDay : today), "15:30") : null, doneById: isDone ? owner.id : null,
+          doneAt: isDone ? at(minDay(addDays(day, rint(2, 6)), minDay(lastWorkDay, yesterday)), "15:30") : null, doneById: isDone ? owner.id : null,
           createdById: lead.id, createdAt: end,
         });
+        if (m.client && chance(0.5)) P.actionItems.push({ id: uuid(), firmId, projectId, meetingId: id, title: "Client to confirm the finishes", ownerKind: "client", ownerId: null, ownerName: null,
+          dueDate: addDays(day, 10), status: isDone ? "done" : "open", doneAt: isDone ? at(minDay(addDays(day, rint(3, 9)), minDay(lastWorkDay, yesterday)), "16:00") : null,
+          doneById: isDone ? lead.id : null, createdById: lead.id, createdAt: end });
       } else if (m.cancel) {
         const cancelledOn = maxDay(createdOn, addDays(day, -1));
-        P.meetingUpdates.push({ id, data: { status: "cancelled", cancelledAt: at(cancelledOn, "17:00"), cancelledById: lead.id, cancelReason: "Client asked to postpone; will set a new date after the bank meeting." } });
-        log(lead.id, projectId, "meeting", id, "cancelled", `Meeting "${m.title}" was cancelled`, at(cancelledOn, "17:00"));
+        P.meetingUpdates.push({ id, data: { status: "cancelled", cancelledAt: at(cancelledOn, "17:00"), cancelledById: lead.id, cancelReason: "Client asked to postpone; a new date will be set after the bank meeting." } });
+        log(lead.id, projectId, "meeting", id, "cancelled", `Meeting "${m.title}" for ${name} was cancelled`, at(cancelledOn, "17:00"));
       }
     }
 
-    // Site visits: survey at the start, regular checks during construction, handover walkthrough
-    const visitPlan = [];
-    visitPlan.push({ purpose: "Site survey and measurements", day: officeDay(addDays(start, 5)), type: null, report: false });
-    if (pr.cat !== "Interior" && (finished(4) || sCur === 4)) {
-      const cStart = stageStart[4];
-      const cEnd = finished(4) ? stageEnd[4] : lastWorkDay;
-      const span = daysBetween(cStart, cEnd);
+    // Site visits: survey at the start, checks during approvals, tendering and site work, handover walkthrough
+    const site = team.find((p) => p.role2 === "site");
+    const vplan = [];
+    vplan.push({ purpose: "Site measurement and survey", type: "Measurement & survey", day: upcoming ? officeDay(addDays(start, 3)) : officeDay(addDays(start, 5)), future: upcoming });
+    if (reached("authority")) vplan.push({ purpose: "Site inspection for the permit drawings", type: "Site inspection", day: mid(idx("authority")) });
+    if (reached("boq")) vplan.push({ purpose: "Contractor walkthrough for the tender", type: "Contractor coordination", day: mid(idx("boq")) });
+    if (reached("execution")) {
+      const i = idx("execution");
+      const until = finished(i) ? actualStageEnd[i] : lastWorkDay;
+      const span = daysBetween(stageStart[i], until);
       const count = Math.min(8, Math.max(1, Math.floor(span / 21)));
+      const types = ["Site inspection", "Progress monitoring", "Material inspection", "Contractor coordination", "Quality check", "Client site meeting"];
       for (let v = 0; v < count; v++) {
-        const day = officeDay(addDays(cStart, Math.round(((v + 0.5) * span) / count)));
-        const totalFrac = daysBetween(cStart, day) / dur[4];
-        const type = VISIT_TYPES[Math.min(8, Math.floor(totalFrac * 9))];
-        visitPlan.push({ purpose: type, day, type, report: true });
+        const type = types[(v + pr.n) % types.length];
+        vplan.push({ purpose: `${type} visit ${v + 1}`, type, day: officeDay(addDays(stageStart[i], Math.round(((v + 0.5) * span) / count))), report: true });
       }
-      if (pr.status === "active" && sCur === 4) {
-        visitPlan.push({ purpose: "Weekly site inspection", day: officeDay(addDays(today, rint(1, 9))), type: VISIT_TYPES[Math.min(8, Math.floor((daysBetween(cStart, today) / dur[4]) * 9) + 1)], future: true });
-        if (pi % 3 === 0) visitPlan.push({ purpose: "Concrete cube test witnessing", day: officeDay(addDays(today, -rint(2, 6))), type: null, pending: true });
-        if (pi % 2 === 0) visitPlan.push({ purpose: "Slab reinforcement check", day: officeDay(addDays(today, -rint(12, 30))), type: "Slab & shuttering check", cancel: true });
+      if (isCurrent(i) && pr.kind !== "on_hold") {
+        vplan.push({ purpose: "Weekly site inspection", type: "Site inspection", day: officeDay(addDays(today, rint(1, 9))), future: true });
+        if (pr.n % 3 === 0) vplan.push({ purpose: "Concrete cube test witnessing", type: "Quality check", day: officeDay(addDays(today, -rint(2, 6))), pending: true });
+        if (pr.n % 2 === 0) vplan.push({ purpose: "Slab reinforcement check", type: "Quality check", day: officeDay(addDays(today, -rint(12, 30))), cancel: true });
       }
     }
-    if (pr.cat === "Interior" && (finished(4) || sCur >= 4)) visitPlan.push({ purpose: "Fit-out progress check", day: officeDay(addDays(stageStart[4], Math.round(dur[4] / 2))), type: "Finishing check", report: true });
-    if (finished(5) || sCur === 5) visitPlan.push({ purpose: "Final handover walkthrough", day: officeDay(minDay(addDays(stageStart[5], Math.round(dur[5] * 0.6)), lastWorkDay)), type: "Final handover", report: true });
-
-    let lastReportDay = null;
-    const visitRows = [];
-    for (const v of visitPlan) {
-      if (v.day > lastWorkDay && !v.future) continue;
+    if (finished(last) || isCurrent(last)) vplan.push({ purpose: "Final handover walkthrough", type: "Final handover", day: officeDay(minDay(addDays(stageStart[last], Math.round(dur[last] * 0.6)), lastWorkDay)), report: true });
+    const visitDays = new Set();
+    const heldVisits = [];
+    for (const v of vplan) {
+      if (!v.future && v.day > lastWorkDay) continue;
       if (v.pending && v.day >= today) continue;
+      let day = v.day;
+      while (visitDays.has(day)) day = officeDay(addDays(day, 1));
+      if (!v.future && day > lastWorkDay) continue;
+      if (v.cancel && day >= today) continue;
+      visitDays.add(day);
       const time = pick(["09:30", "10:00", "10:30", "14:00", "15:00"]);
-      const createdOn = minDay(maxDay(start, addDays(v.day, -rint(2, 6))), addDays(today, -1));
-      const cy = Number(createdOn.slice(0, 4));
+      const createdOn = minDay(maxDay(createdDay, addDays(day, -rint(2, 6))), yesterday);
       const id = uuid();
-      const assignee = site && site.joined <= v.day ? site : lead;
-      const startsAt = at(v.day, time);
-      const row = {
-        id, firmId, projectId, purpose: v.purpose, date: v.day, time, startsAt, durationMinutes: 120, location: pr.loc, clientAttending: chance(0.3),
-        agenda: `Check ${v.purpose.toLowerCase()} against GFC drawings.`, status: "scheduled", createdById: lead.id,
-        code: `SV-${cy}-${String(nextCode(visitCodeSeq, cy)).padStart(3, "0")}`, visitTypeId: v.type ? visitTypeId[v.type] : null, assigneeId: assignee.id, createdAt: at(createdOn, "11:00"),
-      };
-      P.visits.push(row);
-      const attendees = assignee.id === lead.id ? [lead] : [assignee, ...(chance(0.5) ? [lead] : [])];
+      const assignee = site && site.joined <= day ? site : lead;
+      const startsAt = at(day, time);
+      P.visits.push({
+        id, firmId, projectId, purpose: v.purpose, date: day, time, startsAt, durationMinutes: 120, location: loc, clientAttending: v.type === "Client site meeting" || chance(0.2),
+        agenda: `${v.purpose} on ${name}; check the work against the GFC drawings.`, status: "scheduled", createdById: lead.id,
+        code: null, visitTypeId: visitTypeId[v.type], assigneeId: assignee.id, createdAt: at(createdOn, "11:00"),
+      });
       const held = !v.future && !v.cancel && !v.pending;
+      const attendees = assignee.id === lead.id ? [lead] : [assignee, ...(chance(0.5) ? [lead] : [])];
       attendees.forEach((u) => P.visitAttendees.push({ siteVisitId: id, userId: u.id, attended: held ? true : null, createdAt: at(createdOn, "11:00") }));
-      log(lead.id, projectId, "site_visit", id, "created", `Site visit "${v.purpose}" planned for ${v.day}`, at(createdOn, "11:00"));
+      log(lead.id, projectId, "site_visit", id, "created", `Site visit "${v.purpose}" on ${name} planned for ${day}`, at(createdOn, "11:00"));
       if (held) {
         const end = new Date(startsAt.getTime() + 120 * 60000);
-        const obs = v.report ? pick(MOOD.work) : "Site measured and levels taken; existing trees and the drain on the east side noted.";
+        const obs = v.report ? `${pick(MOOD.work)} Follow-up: ${pick(MOOD.followUps)}` : v.type === "Measurement & survey"
+          ? "Site measured and levels taken; existing trees and the drain on the east side noted. Follow-up: share the survey drawing with the team."
+          : `Checked as planned; no major issues. Follow-up: ${pick(MOOD.followUps)}`;
         P.visitUpdates.push({ id, data: { status: "held", heldAt: end, heldById: assignee.id, observations: obs } });
-        log(assignee.id, projectId, "site_visit", id, "updated", `Site visit "${v.purpose}" was held`, end);
-        visitRows.push({ id, day: v.day, time, assignee, report: v.report });
+        for (const u of attendees) log(u.id, projectId, "site_visit", id, "updated", `${u.name} visited the site of ${name}: ${v.purpose}`, end);
+        heldVisits.push({ id, day, time, assignee, report: v.report });
       } else if (v.cancel) {
-        P.visitUpdates.push({ id, data: { status: "cancelled", cancelledAt: at(addDays(v.day, -1), "18:00"), cancelledById: lead.id, cancelReason: "Heavy rain forecast; contractor postponed the slab work." } });
-        log(lead.id, projectId, "site_visit", id, "cancelled", `Site visit "${v.purpose}" was cancelled`, at(addDays(v.day, -1), "18:00"));
+        P.visitUpdates.push({ id, data: { status: "cancelled", cancelledAt: at(addDays(day, -1), "18:00"), cancelledById: lead.id, cancelReason: "Heavy rain forecast; the contractor postponed the slab work." } });
+        log(lead.id, projectId, "site_visit", id, "cancelled", `Site visit "${v.purpose}" on ${name} was cancelled`, at(addDays(day, -1), "18:00"));
       }
     }
-    visitRows.forEach((v, vi) => {
+    heldVisits.forEach((v, vi) => {
       if (!v.report) return;
-      const next = visitRows[vi + 1];
-      const arrived = v.time;
-      const left = hhmm(Math.min(toMins(arrived) + rint(90, 180), 23 * 60));
+      const next = heldVisits[vi + 1];
+      const left = hhmm(Math.min(toMins(v.time) + rint(90, 180), 23 * 60));
       const hasIssue = vi % 3 === 1;
       const reportId = uuid();
       P.siteReports.push({
         id: reportId, firmId, projectId, siteVisitId: v.id, date: v.day, reportedById: v.assignee.id, weather: pick(MOOD.weather), workCompleted: pick(MOOD.work),
-        mistakesOrIssues: hasIssue ? pick(MOOD.issues) : null, materialsReceived: pick(MOOD.materials), workersPresent: rint(6, 28), arrivedTime: arrived, leftTime: left,
+        mistakesOrIssues: hasIssue ? pick(MOOD.issues) : null, materialsReceived: pick(MOOD.materials), workersPresent: rint(6, 28), arrivedTime: v.time, leftTime: left,
         decisions: pick(MOOD.decisions), followUpPriority: hasIssue ? "high" : pick(["low", "medium"]), nextVisitDate: next ? next.day : null, createdAt: at(v.day, left),
       });
-      log(v.assignee.id, projectId, "site_report", reportId, "created", `Site report filed for ${v.day}`, at(v.day, left));
-      lastReportDay = v.day;
+      log(v.assignee.id, projectId, "site_report", reportId, "created", `Site report for ${name} filed for ${v.day}`, at(v.day, left));
       if (hasIssue) {
         const resolved = daysBetween(v.day, today) > 14;
         const issueId = uuid();
+        const title = pick(["Cover to reinforcement short", "Wall alignment off drawing", "Water logging near sump", "Uneven tile joints", "Opening size mismatch"]);
         P.siteIssues.push({
-          id: issueId, firmId, projectId, raisedOnVisitId: v.id, title: pick(["Cover to reinforcement short", "Wall alignment off drawing", "Water logging near sump", "Uneven tile joints", "Opening size mismatch"]),
-          description: pick(MOOD.issues), priority: pick(["high", "medium"]), status: resolved ? "resolved" : "open", assigneeId: v.assignee.id, dueDate: addDays(v.day, 7), raisedById: v.assignee.id,
-          resolvedAt: resolved ? at(addDays(v.day, rint(3, 10)), "16:00") : null, resolvedById: resolved ? v.assignee.id : null, resolutionNote: resolved ? "Contractor corrected it; checked on the next visit." : null,
-          createdAt: at(v.day, left),
+          id: issueId, firmId, projectId, raisedOnVisitId: v.id, title, description: pick(MOOD.issues), priority: pick(["high", "medium"]), status: resolved ? "resolved" : "open",
+          assigneeId: v.assignee.id, dueDate: addDays(v.day, 7), raisedById: v.assignee.id, resolvedAt: resolved ? at(minDay(addDays(v.day, rint(3, 10)), yesterday), "16:00") : null,
+          resolvedById: resolved ? v.assignee.id : null, resolutionNote: resolved ? "Contractor corrected it; checked on the next visit." : null, createdAt: at(v.day, left),
         });
-        log(v.assignee.id, projectId, "site_issue", issueId, "raised", `Site issue raised: ${P.siteIssues[P.siteIssues.length - 1].title}`, at(v.day, left));
+        log(v.assignee.id, projectId, "site_issue", issueId, "raised", `Site issue on ${name}: ${title}`, at(v.day, left));
       }
     });
-    void lastReportDay;
 
-    // CRM: the won lead behind this project
-    leadCount += 1;
+    // CRM: the won lead behind this project, with its quotation
     const leadId = uuid();
-    const leadOpened = addDays(start, -rint(20, 60));
     const owner = pr.t === 0 ? admin : lead;
+    const opened = addDays(createdDay, -rint(20, 60));
+    const wonOn = addDays(createdDay, -1);
+    const qNo = `QT-${start.slice(2, 4)}-${pnum(pr.n)}`;
     P.leads.push({
-      id: leadId, firmId, name: pr.client[0], company: pr.client[1] || "", phone: client.phone, email: client.email, projectType: pr.cat, location: pr.loc, expectedFee: pr.fee,
-      source: pick(["referral", "referral", "walk_in", "website", "social_media"]), stage: "won", ownerId: owner.id, followUpDate: null, followUpNote: "", lostReason: "",
-      closedAt: at(addDays(start, -1), "17:00"), clientId: client.id, projectId, createdById: owner.id, createdAt: at(leadOpened, "11:00"),
+      id: leadId, firmId, name: client.name, company: client.company || "", phone: client.phone, email: client.email, projectType: catName, location: loc, expectedFee: fee,
+      source: ["referral", "walk_in", "website", "social_media", "cold_call", "other"][pr.n % 6], stage: "won", ownerId: owner.id, followUpDate: null, followUpNote: "", lostReason: "",
+      closedAt: at(wonOn, "17:00"), clientId: client.id, projectId, createdById: owner.id, createdAt: at(opened, "11:00"),
     });
-    P.leadNotes.push({ id: uuid(), firmId, leadId, kind: "call", text: `First call with ${pr.client[0]}; wants a ${pr.cat.toLowerCase()} project at ${pr.loc}.`, createdById: owner.id, createdAt: at(leadOpened, "11:10") });
-    P.leadNotes.push({ id: uuid(), firmId, leadId, kind: "meeting", text: "Met at the studio, shared past work and the fee proposal.", createdById: owner.id, createdAt: at(addDays(leadOpened, 7), "15:00") });
-    P.leadNotes.push({ id: uuid(), firmId, leadId, kind: "change", text: "Stage changed to Won", createdById: owner.id, createdAt: at(addDays(start, -1), "17:00") });
-    log(owner.id, null, "lead", leadId, "updated", `Lead ${pr.client[0]} was won`, at(addDays(start, -1), "17:00"));
-  });
+    P.leadNotes.push({ id: uuid(), firmId, leadId, kind: "call", text: `First call with ${client.name}: wants a ${catName.toLowerCase()} project at ${loc}.`, createdById: owner.id, createdAt: at(opened, "11:10") });
+    P.leadNotes.push({ id: uuid(), firmId, leadId, kind: "meeting", text: "Met at the studio; shared past work and discussed the scope.", createdById: owner.id, createdAt: at(addDays(opened, 7), "15:00") });
+    P.leadNotes.push({ id: uuid(), firmId, leadId, kind: "message", text: `Quotation ${qNo} sent: design fee ${inr(firstFee)} on a stage-wise payment schedule.`, createdById: owner.id, createdAt: at(addDays(opened, 12), "18:00") });
+    P.leadNotes.push({ id: uuid(), firmId, leadId, kind: "change", text: "Stage changed to Won", createdById: owner.id, createdAt: at(wonOn, "17:00") });
+    log(owner.id, null, "lead", leadId, "created", `Lead ${client.name} was added`, at(opened, "11:00"));
+    log(owner.id, null, "lead", leadId, "updated", `Lead ${client.name} was won (${name})`, at(wonOn, "17:00"));
+  }
 
-  // Open and lost leads (the pipeline)
+  // The pipeline: prospective clients at every stage, and a repeat enquiry from an existing client
   const PIPELINE = [
-    ["Deepak Warrier", "", "Residential", "Tripunithura, Kochi", 1350000, "new", "website"],
-    ["Ancy Mathew", "", "Interior", "Panampilly Nagar, Kochi", 480000, "new", "social_media"],
-    ["Hari Shankar", "Shankar Textiles", "Commercial", "Thrissur Round, Thrissur", 2200000, "contacted", "referral"],
-    ["Liya Francis", "", "Residential", "Kottayam Town, Kottayam", 1150000, "contacted", "walk_in"],
-    ["Nandakumar P", "Hill View Resorts", "Hospitality", "Munnar, Idukki", 3400000, "proposal_sent", "referral"],
-    ["Sabitha Rajan", "", "Residential", "Kannur Town, Kannur", 990000, "proposal_sent", "website"],
-    ["Jose Antony", "Antony Jewellers", "Commercial", "MG Road, Kochi", 1650000, "negotiation", "cold_call"],
-    ["Sreeja Unnikrishnan", "", "Interior", "Calicut Beach, Kozhikode", 620000, "negotiation", "social_media"],
-    ["Mohammed Ashraf", "", "Residential", "Ponnani, Malappuram", 1050000, "lost", "walk_in", "Went with a local contractor who offered design and build together"],
-    ["Bindu Raghavan", "Little Steps Play School", "Institutional", "Kalpetta, Wayanad", 1450000, "lost", "referral", "Project postponed for a year; budget not approved"],
-    ["Vivek Chandran", "", "Residential", "Kollam Town, Kollam", 1200000, "lost", "website", "Fee higher than the client's budget"],
+    [1, false, "R", "Tripunithura, Kochi", 1350000, "new", "website"],
+    [2, false, "IN", "Panampilly Nagar, Kochi", 480000, "new", "social_media"],
+    [3, true, "C", "Thrissur Round, Thrissur", 2200000, "contacted", "referral"],
+    [4, false, "R", "Kottayam Town, Kottayam", 1150000, "contacted", "walk_in"],
+    [5, true, "HC", "Perinthalmanna, Malappuram", 2600000, "contacted", "cold_call"],
+    [6, true, "H", "Munnar, Idukki", 3400000, "proposal_sent", "referral"],
+    [7, false, "RN", "Kannur Town, Kannur", 690000, "proposal_sent", "website"],
+    [8, true, "ID", "Kanjikode, Palakkad", 2900000, "proposal_sent", "other"],
+    [9, true, "C", "MG Road, Kochi", 1650000, "negotiation", "cold_call"],
+    [10, false, "L", "Calicut Beach, Kozhikode", 520000, "negotiation", "social_media"],
+    [11, false, "R", "Ponnani, Malappuram", 1050000, "lost", "walk_in", "Went with a contractor who offered design and build together"],
+    [12, true, "I", "Kalpetta, Wayanad", 1450000, "lost", "referral", "Project postponed for a year; budget not approved"],
+    [13, false, "R", "Kollam Town, Kollam", 1200000, "lost", "website", "Fee higher than the client's budget"],
+    [14, true, "M", "Vyttila, Kochi", 3800000, "lost", "other", "Client chose an architect based in Bengaluru"],
   ];
-  PIPELINE.forEach(([name, company, type, loc, fee, stage, source, lostReason], i) => {
+  const ownerOf = (i) => (i % 4 === 0 ? admin : leads[i % 3]);
+  PIPELINE.forEach(([no, co, cat, loc, fee, stage, source, lostReason], i) => {
     const id = uuid();
-    const owner = i % 3 === 0 ? admin : leads[i % 3];
-    const opened = addDays(today, -rint(5, stage === "lost" ? 160 : 70));
-    const closed = stage === "lost" ? minDay(addDays(opened, rint(15, 40)), addDays(today, -1)) : null;
-    const slugName = name.toLowerCase().replace(/[^a-z ]/g, "").trim().replace(/\s+/g, ".");
+    const owner = ownerOf(i);
+    const name = `Prospect ${pnum(no)}`;
+    const opened = addDays(today, -rint(5, stage === "lost" ? 200 : 70));
+    const closed = stage === "lost" ? minDay(addDays(opened, rint(15, 40)), yesterday) : null;
     P.leads.push({
-      id, firmId, name, company, phone: `+91 90000 ${String(40400 + i * 61).slice(-5)}`, email: `${slugName}@example.com`, projectType: type, location: loc, expectedFee: fee,
-      source, stage, ownerId: owner.id, followUpDate: stage === "lost" ? null : addDays(today, i % 4 === 0 ? -2 : rint(1, 12)),
-      followUpNote: stage === "lost" ? "" : pick(["Call to check on site documents", "Send revised fee proposal", "Fix a site visit date", "Share sample projects"]),
+      id, firmId, name, company: co ? `${name} Pvt Ltd` : "", phone: `+91 90000 ${String(40400 + no * 61).slice(-5)}`, email: `prospect${pnum(no)}@example.com`,
+      projectType: CATEGORIES[cat], location: loc, expectedFee: fee, source, stage, ownerId: owner.id,
+      followUpDate: stage === "lost" ? null : addDays(today, i % 4 === 0 ? -2 : rint(1, 12)),
+      followUpNote: stage === "lost" ? "" : pick(["Call to check on site documents", "Send the revised fee proposal", "Fix a site visit date", "Share sample projects"]),
       lostReason: stage === "lost" ? lostReason : "", closedAt: closed ? at(closed, "17:30") : null, clientId: null, projectId: null, createdById: owner.id, createdAt: at(opened, "10:30"),
     });
-    P.leadNotes.push({ id: uuid(), firmId, leadId: id, kind: "call", text: `Enquiry for a ${type.toLowerCase()} project at ${loc}.`, createdById: owner.id, createdAt: at(opened, "10:40") });
-    if (stage !== "new") P.leadNotes.push({ id: uuid(), firmId, leadId: id, kind: pick(["meeting", "message"]), text: pick(["Shared portfolio and discussed scope.", "Client sent plot sketch and photos.", "Visited the plot with the client."]), createdById: owner.id, createdAt: at(minDay(addDays(opened, 4), today), "16:00") });
+    P.leadNotes.push({ id: uuid(), firmId, leadId: id, kind: "call", text: `Enquiry for a ${CATEGORIES[cat].toLowerCase()} project at ${loc}.`, createdById: owner.id, createdAt: at(opened, "10:40") });
+    if (stage !== "new") P.leadNotes.push({ id: uuid(), firmId, leadId: id, kind: pick(["meeting", "message"]), text: pick(["Shared the portfolio and discussed scope.", "Client sent the plot sketch and photos.", "Visited the plot with the client."]), createdById: owner.id, createdAt: at(minDay(addDays(opened, 4), yesterday), "16:00") });
+    if (["proposal_sent", "negotiation", "lost"].includes(stage)) P.leadNotes.push({ id: uuid(), firmId, leadId: id, kind: "message", text: `Quotation QT-P${pnum(no)} sent for ${inr(fee)}.`, createdById: owner.id, createdAt: at(minDay(addDays(opened, 6), yesterday), "18:00") });
+    if (stage === "negotiation") P.leadNotes.push({ id: uuid(), firmId, leadId: id, kind: "meeting", text: "Client asked for a 10% discount; discussing a reduced scope instead.", createdById: owner.id, createdAt: at(minDay(addDays(opened, 9), yesterday), "15:30") });
     if (stage === "lost") P.leadNotes.push({ id: uuid(), firmId, leadId: id, kind: "change", text: "Stage changed to Lost", createdById: owner.id, createdAt: at(closed, "17:30") });
     log(owner.id, null, "lead", id, "created", `Lead ${name} was added`, at(opened, "10:30"));
+    if (stage === "lost") log(owner.id, null, "lead", id, "updated", `Lead ${name} was lost: ${lostReason}`, at(closed, "17:30"));
   });
-  void leadCount;
+  {
+    const c9 = P.clients.find((c) => c.name === "Client 09");
+    const id = uuid();
+    const opened = addDays(today, -rint(10, 25));
+    P.leads.push({
+      id, firmId, name: c9.name, company: c9.company || "", phone: c9.phone, email: c9.email, projectType: "Interior", location: "Ottapalam, Palakkad", expectedFee: 450000,
+      source: "referral", stage: "proposal_sent", ownerId: leads[1].id, followUpDate: addDays(today, 4), followUpNote: "Call about the interior proposal", lostReason: "",
+      closedAt: null, clientId: c9.id, projectId: null, createdById: leads[1].id, createdAt: at(opened, "11:30"),
+    });
+    P.leadNotes.push({ id: uuid(), firmId, leadId: id, kind: "call", text: "Existing client (Project 09) wants interiors for the same house.", createdById: leads[1].id, createdAt: at(opened, "11:40") });
+    P.leadNotes.push({ id: uuid(), firmId, leadId: id, kind: "message", text: `Quotation QT-${today.slice(2, 4)}-R09 sent for ${inr(450000)}.`, createdById: leads[1].id, createdAt: at(minDay(addDays(opened, 5), yesterday), "17:00") });
+    log(leads[1].id, null, "lead", id, "created", "Lead Client 09 (repeat client) was added", at(opened, "11:30"));
+  }
 
-  // Invoices and receipts, numbered in date order after the firm's existing ones
+  // Invoices and receipts, numbered in date order. pay profile: paid | partial (last invoice 60% paid) | unpaid | overdue (last ones unpaid)
   const seller = env.seller;
   const gstRate = seller.gstin ? env.gstRate : 0;
   const prefix = env.invoicePrefix;
-  const invSeq = { ...existing.invoiceSeqMax };
-  const rcSeq = { ...existing.receiptSeqMax };
-  invoiceQueue.sort((a, b) => (a.invDay < b.invDay ? -1 : a.invDay > b.invDay ? 1 : a.pi - b.pi));
-  const lastIssuedPerProject = {};
-  for (const q of invoiceQueue) if (!q.draft) lastIssuedPerProject[q.projectId] = q.milestoneId;
+  const invSeq = {};
+  const rcSeq = {};
+  invoiceQueue.sort((a, b) => (a.invDay < b.invDay ? -1 : a.invDay > b.invDay ? 1 : a.pr.n - b.pr.n));
+  const issuedOf = {};
+  for (const q of invoiceQueue) if (!q.draft) (issuedOf[q.projectId] ||= []).push(q.milestoneId);
   const receiptQueue = [];
   for (const q of invoiceQueue) {
     const id = uuid();
@@ -713,113 +885,124 @@ function buildPlan(env) {
     const dueDate = addDays(q.invDay, env.dueDays);
     P.invoices.push({
       id, firmId, projectId: q.projectId, clientId: q.client.id, status: "draft", invoiceDate: q.invDay, dueDate, buyerName: q.client.company || q.client.name,
-      buyerAddress: q.client.address, buyerGstin: "", buyerState: KERALA, taxable: 0, gstRate: 0, cgst: 0, sgst: 0, igst: 0, total: 0, notes: "",
+      buyerAddress: q.client.address, buyerGstin: "", buyerState: KERALA, taxable: 0, gstRate: 0, cgst: 0, sgst: 0, igst: 0, total: 0, notes: `${q.name}: ${q.desc}`,
       createdById: admin.id, createdAt: at(q.invDay, "11:00"),
     });
-    P.invoiceLines.push({ id: uuid(), firmId, invoiceId: id, milestoneId: q.milestoneId, order: 1, description: q.desc, amount: taxable });
-    if (q.draft) {
-      P.invoiceUpdates.push({ id, data: { taxable, gstRate, cgst, sgst, igst, total } });
-      continue;
-    }
+    P.invoiceLines.push({ id: uuid(), firmId, invoiceId: id, milestoneId: q.milestoneId, order: 1, description: `${q.name}: ${q.desc}`, amount: taxable });
+    if (q.draft) { P.invoiceUpdates.push({ id, data: { taxable, gstRate, cgst, sgst, igst, total } }); continue; }
     const fy = financialYear(q.invDay);
-    const seq = nextCode(invSeq, fy);
+    const seq = (invSeq[fy] = (invSeq[fy] || 0) + 1);
     const number = docNumber(prefix, fy, seq);
     P.invoiceUpdates.push({ id, data: { status: "issued", number, financialYear: fy, sequence: seq, seller, issuedAt: at(q.invDay, "11:30"), issuedById: admin.id, taxable, gstRate, cgst, sgst, igst, total } });
-    log(admin.id, q.projectId, "project", q.projectId, "updated", `Invoice ${number} was issued`, at(q.invDay, "11:30"));
-    // Paid, except the latest invoice of a live project (left outstanding, some past due)
-    const outstanding = lastIssuedPerProject[q.projectId] === q.milestoneId && q.project.status === "active" && q.pi % 3 !== 0;
-    if (outstanding) continue;
-    const paidOn = minDay(addDays(q.invDay, rint(3, 24)), addDays(today, -1));
+    log(admin.id, q.projectId, "invoice", id, "created", `Invoice ${number} for ${inr(total)} issued on ${q.name}`, at(q.invDay, "11:30"));
+    const list = issuedOf[q.projectId];
+    const pos = list.indexOf(q.milestoneId);
+    const fromEnd = list.length - 1 - pos;
+    let share = 1;
+    if (q.pr.kind !== "completed") {
+      if (q.pr.pay === "partial" && fromEnd === 0) share = 0.6;
+      if (q.pr.pay === "unpaid" && (fromEnd === 0 || (fromEnd === 1 && list.length > 3))) share = 0;
+      if (q.pr.pay === "overdue" && fromEnd === 0) share = 0;
+    }
+    if (!share) continue;
+    const paidOn = q.pr.pay === "overdue" || q.pr.pay === "partial" ? minDay(addDays(q.invDay, rint(10, 30)), yesterday) : minDay(addDays(q.invDay, rint(3, 24)), yesterday);
     if (paidOn < q.invDay) continue;
-    receiptQueue.push({ invoiceId: id, q, total, taxable, paidOn });
+    receiptQueue.push({ invoiceId: id, q, total, taxable, paidOn, share, number });
   }
   receiptQueue.sort((a, b) => (a.paidOn < b.paidOn ? -1 : a.paidOn > b.paidOn ? 1 : 0));
   for (const r of receiptQueue) {
     const fy = financialYear(r.paidOn);
-    const seq = nextCode(rcSeq, fy);
+    const seq = (rcSeq[fy] = (rcSeq[fy] || 0) + 1);
     const id = uuid();
-    const withTds = r.q.client.company && r.taxable >= 30000;
+    const full = r.share === 1;
+    const withTds = full && !!r.q.client.company && r.taxable >= 30000;
     const tds = withTds ? money(r.taxable * 0.1) : 0;
-    const amount = money(r.total - tds);
+    const amount = full ? money(r.total - tds) : money(r.total * r.share);
+    const number = docNumber("RC", fy, seq);
     P.receipts.push({
-      id, firmId, projectId: r.q.projectId, clientId: r.q.client.id, status: "issued", number: docNumber("RC", fy, seq), financialYear: fy, sequence: seq, receivedOn: r.paidOn,
-      payerName: r.q.client.company || r.q.client.name, amount, tds, method: pick(["bank", "bank", "upi", "cheque"]), reference: `TXN${String(100000 + seq * 37 + fy).slice(-6)}`,
-      note: "", seller, tdsCertificate: withTds && chance(0.5), createdById: admin.id, createdAt: at(r.paidOn, "15:00"),
+      id, firmId, projectId: r.q.projectId, clientId: r.q.client.id, status: "issued", number, financialYear: fy, sequence: seq, receivedOn: r.paidOn,
+      payerName: r.q.client.company || r.q.client.name, amount, tds, method: ["bank", "upi", "bank", "cheque"][seq % 4], reference: `TXN${String(100000 + seq * 37 + fy).slice(-6)}`,
+      note: full ? "" : `Part payment against ${r.number}; balance promised next month.`, seller, tdsCertificate: withTds && seq % 2 === 0, createdById: admin.id, createdAt: at(r.paidOn, "15:00"),
     });
     P.allocations.push({ id: uuid(), firmId, receiptId: id, invoiceId: r.invoiceId, amount: money(amount + tds), createdById: admin.id, createdAt: at(r.paidOn, "15:00") });
-    log(admin.id, r.q.projectId, "project", r.q.projectId, "updated", `Payment ${docNumber("RC", fy, seq)} received`, at(r.paidOn, "15:00"));
+    log(admin.id, r.q.projectId, "receipt", id, "created", `Payment ${number} of ${inr(amount)} received on ${r.q.name}${full ? "" : " (part payment)"}`, at(r.paidOn, "15:00"));
   }
 
-  // Leave: 3 to 5 requests per person on different dates, never overlapping
-  const LEAVE_TYPES = ["annual", "sick", "casual", "annual", "casual", "sick", "unpaid"];
-  const leaveDays = new Map(); // userId -> Set of approved leave days (no attendance then)
-  const busyRanges = new Map();
+  // Leave: several requests a year per person on different dates; approved and pending days stay within 15 a year
+  const TYPES = ["annual", "casual", "sick", "annual", "casual", "unpaid", "sick"];
+  const leaveDays = new Map();
   const reviewerOf = (p) => (p.role === "team_lead" ? admin : leads[p.team]);
-  people.forEach((p, idx) => {
+  const lastYear = Number(addDays(today, 40).slice(0, 4));
+  people.forEach((p, pi) => {
     const set = new Set();
     leaveDays.set(p.id, set);
     const ranges = [];
-    busyRanges.set(p.id, ranges);
-    const from = maxDay("2026-01-05", addDays(p.joined, 30));
-    const span = daysBetween(from, addDays(today, 30));
-    if (span < 20) return;
-    const count = 3 + (idx % 3);
-    let attempts = 0;
-    while (ranges.length < count && attempts < 60) {
-      attempts += 1;
-      const type = LEAVE_TYPES[(idx + ranges.length + attempts) % LEAVE_TYPES.length];
-      const startD = officeDay(addDays(from, rint(0, span)));
-      const len = type === "sick" ? rint(1, 2) : type === "annual" ? rint(2, 4) : type === "unpaid" ? rint(2, 3) : 1;
-      let endD = startD; let counted = 1;
-      while (counted < len) { endD = addDays(endD, 1); if (isWorkingDay(endD)) counted += 1; }
-      if (ranges.some((r) => !(endD < r[0] || startD > r[1]))) continue;
-      let days = 0; for (let d = startD; d <= endD; d = addDays(d, 1)) if (isWorkingDay(d)) days += 1;
-      if (!days) continue;
-      const requestedOn = maxDay(minDay(addDays(startD, -rint(3, 20)), addDays(today, -1)), p.joined);
-      let status;
-      if (startD > today) status = chance(0.5) ? "pending" : "approved";
-      else status = chance(0.12) ? "rejected" : "approved";
-      if (type === "sick" && startD <= today) status = "approved";
-      const reviewer = reviewerOf(p);
-      const reviewedOn = maxDay(requestedOn, minDay(addDays(requestedOn, 1), addDays(today, -1)));
-      ranges.push([startD, endD]);
-      const row = {
-        id: uuid(), firmId, userId: p.id, type, startDate: startD, endDate: endD, days, reason: pick(LEAVE_REASONS[type]), status,
-        reviewedById: status === "pending" ? null : reviewer.id, reviewedAt: status === "pending" ? null : at(reviewedOn, "12:30"),
-        rejectionNote: status === "rejected" ? "Project submission due that week; please pick another date." : null, createdAt: at(requestedOn, "09:45"),
-      };
-      P.leaves.push(row);
-      log(p.id, null, "leave", row.id, "requested", `${p.name} requested ${type} leave from ${startD} to ${endD}`, at(requestedOn, "09:45"));
-      if (status !== "pending") log(reviewer.id, null, "leave", row.id, status, `${status === "approved" ? "Approved" : "Rejected"} leave for ${p.name} (${startD} to ${endD})`, at(reviewedOn, "12:30"));
-      if (status === "approved") for (let d = startD; d <= endD; d = addDays(d, 1)) set.add(d);
+    for (let y = Number(p.joined.slice(0, 4)); y <= lastYear; y++) {
+      const from = maxDay(`${y}-01-02`, addDays(p.joined, 21));
+      const to = minDay(`${y}-12-31`, addDays(today, 40));
+      const span = daysBetween(from, to);
+      if (span < 20) continue;
+      const budget = Math.max(2, Math.min(LEAVE_CAP_PER_YEAR, Math.round((LEAVE_CAP_PER_YEAR * span) / 365) - rint(0, 4)));
+      let used = 0; let made = 0; let tries = 0; let rejected = 0;
+      while (made < 6 && tries < 80 && used < budget) {
+        tries += 1;
+        const type = TYPES[(pi + made + tries) % TYPES.length];
+        const s = officeDay(addDays(from, rint(0, span)));
+        if (s > to || !isWorkingDay(s)) continue;
+        const len = type === "sick" ? rint(1, 2) : type === "annual" ? rint(2, 4) : type === "unpaid" ? rint(1, 3) : 1;
+        let e = s; let counted = 1;
+        while (counted < len) { e = addDays(e, 1); if (isWorkingDay(e)) counted += 1; }
+        if (ranges.some((r) => !(e < r[0] || s > r[1]))) continue;
+        let days = 0; for (let d = s; d <= e; d = addDays(d, 1)) if (isWorkingDay(d)) days += 1;
+        if (!days) continue;
+        let status = s > today ? (chance(0.6) ? "pending" : "approved") : (type !== "sick" && rejected === 0 && chance(0.25) ? "rejected" : "approved");
+        if (status !== "rejected" && used + days > budget) continue;
+        const requestedOn = maxDay(minDay(addDays(s, type === "sick" ? 0 : -rint(3, 20)), yesterday), p.joined);
+        const reviewer = reviewerOf(p);
+        const reviewedOn = minDay(maxDay(requestedOn, addDays(requestedOn, 1)), yesterday);
+        ranges.push([s, e]);
+        made += 1;
+        if (status === "rejected") rejected += 1; else used += days;
+        const row = {
+          id: uuid(), firmId, userId: p.id, type, startDate: s, endDate: e, days, reason: pick(LEAVE_REASONS[type]), status,
+          reviewedById: status === "pending" ? null : reviewer.id, reviewedAt: status === "pending" ? null : at(maxDay(reviewedOn, requestedOn), "12:30"),
+          rejectionNote: status === "rejected" ? "Project submission due that week; please pick another date." : null, createdAt: at(requestedOn, "09:45"),
+        };
+        P.leaves.push(row);
+        log(p.id, null, "leave", row.id, "requested", `${p.name} applied for ${type} leave, ${s} to ${e}`, at(requestedOn, "09:45"));
+        if (status !== "pending") log(reviewer.id, null, "leave", row.id, status, `${reviewer.name} ${status} ${p.name}'s leave (${s} to ${e})`, row.reviewedAt);
+        if (status === "approved") for (let d = s; d <= e; d = addDays(d, 1)) set.add(d);
+      }
     }
   });
 
-  // Attendance: every working day from ATTENDANCE_FROM (or the joining day) up to today
+  // Attendance: every working day from the joining day up to today. Each person has their own habits.
   const officeStart = firm.officeStartTime || "09:15";
   const grace = firm.lateGraceMinutes || 0;
   const startM = toMins(officeStart);
-  people.forEach((p, idx) => {
-    const habit = idx % 5; // some people are usually early, some often late
-    for (let d = maxDay(ATTENDANCE_FROM, p.joined); d <= today; d = addDays(d, 1)) {
+  people.forEach((p, pi) => {
+    const absentP = 0.01 + (pi % 5) * 0.01;
+    const lateP = [0.04, 0.22, 0.1, 0.15, 0.06][pi % 5];
+    const halfP = [0.01, 0.03, 0.02, 0.04, 0.015][(pi + 2) % 5];
+    const missP = [0, 0.01, 0.005, 0.015, 0.008][(pi + 1) % 5];
+    for (let d = p.joined; d <= today; d = addDays(d, 1)) {
       if (!isWorkingDay(d)) continue;
       if (leaveDays.get(p.id).has(d)) continue;
-      if (chance(0.015)) continue; // an occasional unmarked day
+      if (d !== today && chance(absentP)) continue; // absent, no check-in
       const isToday = d === today;
-      let inM = startM - rint(5, 25) + (habit === 0 ? rint(0, 35) : habit === 1 ? rint(-5, 12) : rint(0, 20));
-      if (chance(0.08)) inM += rint(20, 50);
+      let inM = startM - rint(2, 30); // usually a little early; late only on their late days
+      if (chance(lateP)) inM = startM + grace + rint(3, 45);
       inM = Math.max(8 * 60, inM);
       if (isToday && nowMinutes < inM + 15) continue; // not in yet
       const lunchOut = 13 * 60 + rint(0, 20);
       const lunchIn = lunchOut + rint(30, 50);
       let outM = 18 * 60 + rint(-20, 70);
+      if (chance(0.03)) outM = Math.max(outM, 20 * 60 + rint(0, 40)); // a late evening
       const checkIn = at(d, hhmm(inM));
       const late = inM > startM + grace;
       const lateFields = { lateStatus: late ? "late" : "on_time", lateMinutes: late ? inM - startM : 0, lateReason: null, lateOfficeStartTime: officeStart, lateGraceMinutesApplied: grace };
       const sessionId = uuid();
-      const working = isToday && nowMinutes < outM;
-      if (working) {
-        // Checked in today and still working: the morning block closed at lunch if lunch is over, an open block now
+      if (isToday && nowMinutes < outM) {
         const intervals = [];
         if (nowMinutes > lunchIn) {
           intervals.push({ id: uuid(), sessionId, intervalIndex: 1, checkInTime: checkIn, checkOutTime: at(d, hhmm(lunchOut)), durationMinutes: lunchOut - inM, status: "completed", createdAt: checkIn });
@@ -832,108 +1015,412 @@ function buildPlan(env) {
         P.intervals.push(...intervals);
         continue;
       }
-      if (chance(0.03)) outM = Math.max(outM, 20 * 60 + rint(0, 40)); // a late evening
+      if (!isToday && chance(missP)) {
+        // Forgot to check out: the app closes such a day as a missed checkout for review
+        P.sessions.push({ id: sessionId, firmId, userId: p.id, date: d, checkInTime: checkIn, checkOutTime: null, status: "missed_checkout", totalWorkMinutes: 0, totalBreakMinutes: 0, totalElapsedMinutes: 0,
+          isFlagged: true, flaggedReason: "UNCLOSED_PAST_SESSION", ...lateFields, createdAt: checkIn });
+        P.intervals.push({ id: uuid(), sessionId, intervalIndex: 1, checkInTime: checkIn, checkOutTime: null, durationMinutes: null, status: "abandoned", createdAt: checkIn });
+        continue;
+      }
+      if (!isToday && chance(halfP)) {
+        // Half day: one block of about four hours
+        const outH = inM + rint(225, 260);
+        P.sessions.push({ id: sessionId, firmId, userId: p.id, date: d, checkInTime: checkIn, checkOutTime: at(d, hhmm(outH)), status: "checked_out", totalWorkMinutes: outH - inM, totalBreakMinutes: 0, totalElapsedMinutes: outH - inM, ...lateFields, createdAt: checkIn });
+        P.intervals.push({ id: uuid(), sessionId, intervalIndex: 1, checkInTime: checkIn, checkOutTime: at(d, hhmm(outH)), durationMinutes: outH - inM, status: "completed", createdAt: checkIn });
+        continue;
+      }
       const morning = lunchOut - inM;
       const afternoon = outM - lunchIn;
-      P.sessions.push({
-        id: sessionId, firmId, userId: p.id, date: d, checkInTime: checkIn, checkOutTime: at(d, hhmm(outM)), status: "checked_out", totalWorkMinutes: morning + afternoon,
-        totalBreakMinutes: 0, totalElapsedMinutes: outM - inM, ...lateFields, createdAt: checkIn,
-      });
+      P.sessions.push({ id: sessionId, firmId, userId: p.id, date: d, checkInTime: checkIn, checkOutTime: at(d, hhmm(outM)), status: "checked_out", totalWorkMinutes: morning + afternoon, totalBreakMinutes: 0, totalElapsedMinutes: outM - inM, ...lateFields, createdAt: checkIn });
       P.intervals.push({ id: uuid(), sessionId, intervalIndex: 1, checkInTime: checkIn, checkOutTime: at(d, hhmm(lunchOut)), durationMinutes: morning, status: "completed", createdAt: checkIn });
       P.intervals.push({ id: uuid(), sessionId, intervalIndex: 2, checkInTime: at(d, hhmm(lunchIn)), checkOutTime: at(d, hhmm(outM)), durationMinutes: afternoon, status: "completed", createdAt: at(d, hhmm(lunchIn)) });
-      if (idx % 4 === 0 && rnd() < 0.08) log(p.id, null, "attendance", sessionId, "checked_out", `${p.name} checked out`, at(d, hhmm(outM)));
     }
   });
 
+  // Nothing is stamped later than the moment the script runs (today's planned work happens at fixed hours)
+  const nowTs = at(today, hhmm(Math.min(nowMinutes, 23 * 60 + 59)));
+  const cap = (dt) => (dt && dt > nowTs ? new Date(nowTs.getTime() - 60000) : dt);
+  for (const l of P.logs) l.createdAt = cap(l.createdAt);
+  for (const i of P.invoices) i.createdAt = cap(i.createdAt);
+  for (const u of P.invoiceUpdates) if (u.data.issuedAt) u.data.issuedAt = cap(u.data.issuedAt);
+  for (const r of P.receipts) if (r.createdAt) r.createdAt = cap(r.createdAt);
+
+  // Numbers the app gives on create: projects, meetings and site visits in creation order, per year
+  const numberRows = (rows, prefixCode, digits) => {
+    const seq = {};
+    [...rows].sort((a, b) => a.createdAt - b.createdAt).forEach((r) => {
+      const y = r.createdAt.toISOString().slice(0, 4);
+      seq[y] = (seq[y] || 0) + 1;
+      r.code = `${prefixCode}-${y}-${String(seq[y]).padStart(digits, "0")}`;
+    });
+  };
+  numberRows(P.projects, "ARC", 3);
+  numberRows(P.meetings, "MT", 3);
+  numberRows(P.visits, "SV", 3);
+
+  void byLogin;
   return { P, people };
 }
-// The first submission day of a task row (string), used when it was sent back for rework.
-function sub0(row) { return row.firstSubmittedAt ? row.firstSubmittedAt.toISOString().slice(0, 10) : "1970-01-01"; }
 
 // ─── Checks on the plan, before anything is written ──────────────────────────────────────────────────────────────────────
-function checkPlan(P, today) {
+function checkPlan(P, today, firmId) {
   const problems = [];
+  const day = (dt) => dt.toISOString().slice(0, 10);
   const dayRe = /^\d{4}-\d{2}-\d{2}$/; const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
-  const emails = new Set(P.users.map((u) => u.email));
-  if (emails.size !== 15) problems.push("logins are not 15 distinct values");
-  if (new Set(P.users.map((u) => u.name)).size !== 15) problems.push("names are not distinct");
-  if (new Set(P.users.map((u) => u.joinedAt.toISOString().slice(0, 10))).size !== 15) problems.push("joining dates are not distinct");
+  const people = P.people;
+  if (people.length !== 15) problems.push("not 15 people");
+  if (new Set(people.map((p) => p.email)).size !== 15) problems.push("logins are not 15 distinct values");
+  if (people.some((p) => !/^(tl|staff)\d{2}@123$/.test(p.email))) problems.push("login format");
+  if (new Set(people.map((p) => p.name)).size !== 15) problems.push("names are not distinct");
+  if (new Set(people.map((p) => p.joined)).size !== 15) problems.push("joining dates are not distinct");
+  if (people.filter((p) => p.role === "team_lead").length !== 3) problems.push("not 3 team leads");
+  for (let t = 0; t < 3; t++) if (people.filter((p) => p.team === t && p.role === "staff").length !== 4) problems.push(`team ${t + 1} does not have 4 staff`);
+  if (people.some((p) => p.joined > today)) problems.push("someone joins after today");
+
+  // Every row of the plan belongs to this firm
+  for (const [key, rows] of Object.entries(P)) {
+    if (!Array.isArray(rows)) continue;
+    for (const r of rows) if (r && typeof r === "object" && "firmId" in r && r.firmId !== firmId) { problems.push(`${key}: a row for another firm`); break; }
+  }
+  for (const u of P.profileUpserts) if (u.create.firmId !== firmId) problems.push("profile for another firm");
+  const ids = (rows) => new Set(rows.map((r) => r.id));
+  const projectIds = ids(P.projects); const taskIds = ids(P.tasks); const meetingIds = ids(P.meetings); const visitIds = ids(P.visits); const sessionIds = ids(P.sessions);
+  const userIds = new Set(people.map((p) => p.id));
+  for (const r of [...P.projectStaff, ...P.stages]) if (!projectIds.has(r.projectId)) problems.push("team or stage row of an unknown project");
+  for (const r of P.subtasks) if (!taskIds.has(r.taskId)) problems.push("subtask of an unknown task");
+  for (const r of P.meetingAttendees) if (!meetingIds.has(r.meetingId)) problems.push("attendee of an unknown meeting");
+  for (const r of P.visitAttendees) if (!visitIds.has(r.siteVisitId)) problems.push("attendee of an unknown visit");
+  for (const r of P.intervals) if (!sessionIds.has(r.sessionId)) problems.push("check-in of an unknown day");
+  for (const r of P.sessions) if (!userIds.has(r.userId)) problems.push("attendance for someone outside the demo team");
+
+  // Projects
   if (P.projects.length !== 24) problems.push("not 24 projects");
-  if (new Set(P.projects.map((p) => p.startDate.toISOString().slice(0, 10))).size !== 24) problems.push("project start dates are not distinct");
+  const names = P.projects.map((p) => p.name).sort();
+  if (names.join() !== Array.from({ length: 24 }, (_, i) => `Project ${pad2(i + 1)}`).join()) problems.push("project names are not Project 01 to Project 24");
+  if (new Set(P.projects.map((p) => day(p.startDate))).size !== 24) problems.push("project start dates are not distinct");
   if (new Set(P.projects.map((p) => p.code)).size !== 24) problems.push("project codes repeat");
-  for (const m of P.meetings) if (!dayRe.test(m.date) || !timeRe.test(m.time)) problems.push(`meeting ${m.code} date/time`);
-  for (const v of P.visits) if (!dayRe.test(v.date) || !timeRe.test(v.time)) problems.push(`visit ${v.code} date/time`);
+  if (new Set(P.projects.map((p) => p.categoryId)).size < 8) problems.push("fewer than 8 categories");
+  const joinedOf = Object.fromEntries(people.map((p) => [p.id, p.joined]));
+  for (const p of P.projects) if (day(p.startDate) < joinedOf[p.teamLeadId]) problems.push(`${p.name} starts before its team lead joined`);
+  for (const ps of P.projectStaff) if (day(ps.assignedAt) < joinedOf[ps.userId]) problems.push("added to a project before joining");
+  for (const t of P.tasks) if (t.status !== "future" && t.assigneeId && day(t.startDate) < joinedOf[t.assigneeId] && t.status === "completed") problems.push(`${t.title} done before the assignee joined`);
+  const kinds = new Set(P.projectInfo.map((x) => x.kind));
+  for (const k of ["completed", "ongoing", "delayed", "new", "on_hold", "upcoming"]) if (!kinds.has(k)) problems.push(`no ${k} project`);
+
+  // Tasks: one open task per project (the app's sequence rule), nothing finished in the future
+  const openBy = {};
+  for (const t of P.tasks) if (!["completed", "cancelled", "future"].includes(t.status)) openBy[t.projectId] = (openBy[t.projectId] || 0) + 1;
+  for (const p of P.projects) {
+    const done = P.completeLater.includes(p.id);
+    if (done && openBy[p.id]) problems.push(`${p.name} is completed but has open tasks`);
+    if (!done && openBy[p.id] !== 1) problems.push(`${p.name} has ${openBy[p.id] || 0} open tasks`);
+  }
+  for (const t of P.tasks) if (t.completedAt && day(t.completedAt) > today) problems.push("task completed in the future");
+  for (const s of ["completed", "in_progress", "active", "future", "submitted_for_review", "revision_requested"]) if (!P.tasks.some((t) => t.status === s)) problems.push(`no task with status ${s}`);
+  if (!P.tasks.some((t) => t.isBlocked)) problems.push("no blocked task");
+  if (!P.tasks.some((t) => t.status !== "completed" && t.status !== "future" && t.dueDate && day(t.dueDate) < today)) problems.push("no overdue task");
+
+  // Meetings and visits
+  for (const m of P.meetings) if (!dayRe.test(m.date) || !timeRe.test(m.time) || !/^MT-\d{4}-\d{3,}$/.test(m.code)) problems.push(`meeting ${m.code} date/time/code`);
+  for (const v of P.visits) if (!dayRe.test(v.date) || !timeRe.test(v.time) || !/^SV-\d{4}-\d{3,}$/.test(v.code)) problems.push(`visit ${v.code} date/time/code`);
   if (new Set(P.meetings.map((m) => m.code)).size !== P.meetings.length) problems.push("meeting codes repeat");
   if (new Set(P.visits.map((m) => m.code)).size !== P.visits.length) problems.push("visit codes repeat");
-  for (const u of P.meetingUpdates) if (u.data.status === "cancelled" && u.data.cancelReason.replace(/\s/g, "").length < 10) problems.push("cancel reason too short");
+  for (const u of [...P.meetingUpdates, ...P.visitUpdates]) if (u.data.status === "cancelled" && u.data.cancelReason.replace(/\s/g, "").length < 10) problems.push("cancel reason too short");
+  const meetingDay = Object.fromEntries(P.meetings.map((m) => [m.id, m.date]));
+  const visitDay = Object.fromEntries(P.visits.map((v) => [v.id, v.date]));
+  for (const a of P.meetingAttendees) if (joinedOf[a.userId] > meetingDay[a.meetingId]) problems.push("meeting attendee had not joined");
+  for (const a of P.visitAttendees) if (joinedOf[a.userId] > visitDay[a.siteVisitId]) problems.push("visit attendee had not joined");
+  for (const u of P.meetingUpdates) if (u.data.status === "held" && meetingDay[u.id] > today) problems.push("meeting held in the future");
+  for (const u of P.visitUpdates) if (u.data.status === "held" && visitDay[u.id] > today) problems.push("visit held in the future");
   for (const r of P.siteReports) if (r.leftTime <= r.arrivedTime) problems.push(`site report ${r.date} times`);
-  const byUser = {};
-  for (const l of P.leaves) {
-    if (l.status !== "pending" && l.status !== "approved") continue;
-    (byUser[l.userId] ||= []).push(l);
+  for (const a of P.actionItems) {
+    if (a.ownerKind === "staff" && (!a.ownerId || a.ownerName)) problems.push("staff action item owner");
+    if (a.ownerKind === "client" && (a.ownerId || a.ownerName)) problems.push("client action item owner");
+    if (a.status === "done" && (!a.doneAt || !a.doneById)) problems.push("action item done without who and when");
   }
-  for (const list of Object.values(byUser)) {
+
+  // Leave: no overlaps, within 15 days a year (approved and pending), every status present, after joining
+  const byUser = {};
+  for (const l of P.leaves) (byUser[l.userId] ||= []).push(l);
+  for (const [uid, list] of Object.entries(byUser)) {
     list.sort((a, b) => (a.startDate < b.startDate ? -1 : 1));
     for (let i = 1; i < list.length; i++) if (list[i].startDate <= list[i - 1].endDate) problems.push("overlapping leave");
+    const perYear = {};
+    for (const l of list) {
+      if (l.startDate < joinedOf[uid]) problems.push("leave before joining");
+      if (l.status === "approved" || l.status === "pending") perYear[l.startDate.slice(0, 4)] = (perYear[l.startDate.slice(0, 4)] || 0) + l.days;
+    }
+    for (const [y, n] of Object.entries(perYear)) if (n > LEAVE_CAP_PER_YEAR) problems.push(`more than ${LEAVE_CAP_PER_YEAR} leave days in ${y}`);
   }
+  for (const s of ["approved", "pending", "rejected"]) if (!P.leaves.some((l) => l.status === s)) problems.push(`no ${s} leave`);
+  if (Object.keys(byUser).length !== 15) problems.push("someone has no leave");
+
+  // Attendance
   const sessKeys = new Set();
   for (const s of P.sessions) {
     const k = `${s.userId}|${s.date}`;
     if (sessKeys.has(k)) problems.push(`two sessions ${k}`);
     sessKeys.add(k);
     if (s.date > today) problems.push("attendance in the future");
+    if (s.date < joinedOf[s.userId]) problems.push("attendance before joining");
     if (s.lateStatus === "late" && !(s.lateMinutes >= 1)) problems.push("late minutes");
   }
-  for (const r of P.receipts) if (!(r.amount + r.tds > 0)) problems.push("empty receipt");
-  for (const u of P.invoiceUpdates) if (u.data.status === "issued" && !(u.data.taxable > 0)) problems.push("issued invoice with no amount");
+  for (const s of ["checked_out", "missed_checkout"]) if (!P.sessions.some((x) => x.status === s)) problems.push(`no attendance day with status ${s}`);
+
+  // Money: milestones add up to the fee, fee history ends at the fee, receipts never exceed the invoice
+  const feeOf = Object.fromEntries(P.projects.map((p) => [p.id, p.feeAgreed]));
+  const msSum = {};
+  for (const m of P.milestones) msSum[m.projectId] = (msSum[m.projectId] || 0) + m.amount;
+  for (const [pid, sum] of Object.entries(msSum)) if (Math.abs(sum - feeOf[pid]) > 0.001) problems.push("payment schedule does not add up to the fee");
+  const lastFee = {};
+  for (const c of [...P.feeChanges].sort((a, b) => a.createdAt - b.createdAt)) lastFee[c.projectId] = c.newFee;
+  for (const p of P.projects) if (lastFee[p.id] !== p.feeAgreed) problems.push(`${p.name} fee history does not end at the fee`);
+  for (const r of P.receipts) if (!(r.amount > 0)) problems.push("empty receipt");
   const inv = new Map(P.invoiceUpdates.map((u) => [u.id, u.data]));
+  for (const [, d] of inv) if (Math.abs(money(d.taxable + d.cgst + d.sgst + d.igst) - d.total) > 0.001) problems.push("invoice total does not add up");
   const paid = {};
-  for (const a of P.allocations) { paid[a.invoiceId] = money((paid[a.invoiceId] || 0) + a.amount); }
-  for (const [id, amt] of Object.entries(paid)) if (amt > inv.get(id).total) problems.push("receipt more than invoice");
-  for (const t of P.tasks) if (t.completedAt && t.completedAt.toISOString().slice(0, 10) > today) problems.push("task completed in the future");
+  const rcAmt = Object.fromEntries(P.receipts.map((r) => [r.id, money(r.amount + r.tds)]));
+  const rcAlloc = {};
+  for (const a of P.allocations) { paid[a.invoiceId] = money((paid[a.invoiceId] || 0) + a.amount); rcAlloc[a.receiptId] = money((rcAlloc[a.receiptId] || 0) + a.amount); }
+  for (const [id, amt] of Object.entries(paid)) { const d = inv.get(id); if (!d || d.status !== "issued" || amt > d.total + 0.001) problems.push("receipt more than the invoice, or against a draft"); }
+  for (const [id, amt] of Object.entries(rcAlloc)) if (Math.abs(amt - rcAmt[id]) > 0.001) problems.push("receipt not fully allocated");
+  const issued = P.invoiceUpdates.filter((u) => u.data.status === "issued");
+  const settled = issued.filter((u) => Math.abs((paid[u.id] || 0) - u.data.total) < 0.01).length;
+  const part = issued.filter((u) => paid[u.id] && Math.abs(paid[u.id] - u.data.total) >= 0.01).length;
+  const unpaidInv = issued.filter((u) => !paid[u.id]);
+  if (!settled || !part || !unpaidInv.length) problems.push("invoices are not a mix of paid, part paid and unpaid");
+  const invDue = Object.fromEntries(P.invoices.map((i) => [i.id, i.dueDate]));
+  if (!unpaidInv.some((u) => invDue[u.id] < today)) problems.push("no overdue invoice");
+  if (!P.invoiceUpdates.some((u) => !u.data.status)) problems.push("no draft invoice");
+
+  // CRM
   for (const l of P.leads) {
     if (l.stage === "won" && (!l.closedAt || l.followUpDate)) problems.push("won lead");
-    if (l.stage === "lost" && (!l.closedAt || !l.lostReason || l.followUpDate)) problems.push("lost lead");
-    if (!["won", "lost"].includes(l.stage) && (l.closedAt || l.projectId)) problems.push("open lead");
+    if (l.stage === "lost" && (!l.closedAt || !l.lostReason.trim() || l.followUpDate || l.projectId)) problems.push("lost lead");
+    if (!["won", "lost"].includes(l.stage) && (l.closedAt || l.projectId || l.lostReason)) problems.push("open lead");
   }
-  for (const a of P.actionItems) if (a.status === "done" && (!a.doneAt || !a.doneById)) problems.push("action item");
-  return problems;
+  for (const s of ["new", "contacted", "proposal_sent", "negotiation", "won", "lost"]) if (!P.leads.some((l) => l.stage === s)) problems.push(`no ${s} lead`);
+  const wonFor = {};
+  for (const l of P.leads) if (l.projectId) wonFor[l.projectId] = (wonFor[l.projectId] || 0) + 1;
+  for (const p of P.projects) if (wonFor[p.id] !== 1) problems.push(`${p.name} does not have exactly one won lead`);
+
+  // Activity log: nothing in the future, nothing repeated word for word at the same moment
+  const seen = new Set();
+  for (const l of P.logs) {
+    if (day(l.createdAt) > today) problems.push(`activity in the future: ${l.description}`);
+    const k = `${l.entityId}|${l.action}|${l.description}|${l.createdAt.toISOString()}`;
+    if (seen.has(k)) problems.push(`repeated activity: ${l.description}`);
+    seen.add(k);
+  }
+  return [...new Set(problems)];
 }
 
-function summary(P) {
-  const count = (arr, key) => arr.reduce((m, x) => ((m[x[key]] = (m[x[key]] || 0) + 1), m), {});
+function summary(P, today) {
+  const count = (arr, f) => arr.reduce((m, x) => { const k = f(x); m[k] = (m[k] || 0) + 1; return m; }, {});
+  const issued = P.invoiceUpdates.filter((u) => u.data.status === "issued");
+  const paid = {};
+  for (const a of P.allocations) paid[a.invoiceId] = money((paid[a.invoiceId] || 0) + a.amount);
+  const due = Object.fromEntries(P.invoices.map((i) => [i.id, i.dueDate]));
+  const billed = money(issued.reduce((a, u) => a + u.data.total, 0));
+  const settled = money(Object.values(paid).reduce((a, b) => a + b, 0));
+  const overdue = money(issued.filter((u) => due[u.id] < today).reduce((a, u) => a + u.data.total - (paid[u.id] || 0), 0));
   return {
-    people: P.users.length, projects: P.projects.length, projectStatus: count(P.projects.map((p) => ({ s: P.completeLater.includes(p.id) ? "completed" : p.status })), "s"),
-    stages: P.stages.length, tasks: P.tasks.length, taskStatus: count(P.tasks, "status"), subtasks: P.subtasks.length, comments: P.comments.length,
-    meetings: P.meetings.length, siteVisits: P.visits.length, siteReports: P.siteReports.length, siteIssues: P.siteIssues.length, actionItems: P.actionItems.length,
-    clients: P.clients.length, leads: P.leads.length, leadStages: count(P.leads, "stage"), paymentMilestones: P.milestones.length,
-    invoices: P.invoices.length, issuedInvoices: P.invoiceUpdates.filter((u) => u.data.status === "issued").length, receipts: P.receipts.length,
-    leaves: P.leaves.length, leaveStatus: count(P.leaves, "status"), holidays: P.holidays.length, attendanceDays: P.sessions.length, activityLogs: P.logs.length,
+    people: P.people.length, newLogins: P.users.length, updatedLogins: P.userUpdates.length,
+    projects: P.projects.length, projectKinds: count(P.projectInfo, (x) => x.kind), categories: new Set(P.projectInfo.map((x) => x.cat)).size,
+    stages: P.stages.length, tasks: P.tasks.length, taskStatus: count(P.tasks, (t) => (t.isBlocked ? "blocked" : t.status)), subtasks: P.subtasks.length, comments: P.comments.length,
+    meetings: P.meetings.length, meetingStatus: count(P.meetings, (m) => (P.meetingUpdates.find((u) => u.id === m.id) || { data: { status: m.date > today ? "upcoming" : "scheduled" } }).data.status),
+    siteVisits: P.visits.length, siteReports: P.siteReports.length, siteIssues: P.siteIssues.length, actionItems: P.actionItems.length,
+    clients: P.clients.length, leads: P.leads.length, leadStages: count(P.leads, (l) => l.stage), paymentMilestones: P.milestones.length,
+    invoices: P.invoices.length, issuedInvoices: issued.length, receipts: P.receipts.length,
+    billed: inr(billed), received: inr(settled), outstanding: inr(billed - settled), overdue: inr(overdue),
+    leaves: P.leaves.length, leaveStatus: count(P.leaves, (l) => l.status), holidaysAdded: P.holidays.length,
+    attendanceDays: P.sessions.length, attendanceStatus: count(P.sessions, (s) => (s.status === "checked_out" && P.intervals.filter((x) => x.sessionId === s.id).length === 1 ? "half_day" : s.status)),
+    lateDays: P.sessions.filter((s) => s.lateStatus === "late").length, activityLogs: P.logs.length,
   };
 }
 
-// ─── Writing ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// ─── The reset: what goes, in an order the foreign keys allow (same order as the app's own firm delete) ─────────────────
+// scope "firm": WHERE firmId = DUMMY 1. "demo": also only the 15 demo people. "segments": time per task on DUMMY 1's attendance days.
+// Rows without a firm column (stages, project team, subtasks, reviews, attendees, check-ins, breaks) go with their parent row.
+const RESET_STEPS = [
+  ["TaskWorkSessionAdjustment", "firm"], ["TaskWorkSessionDeclaration", "firm"], ["TaskWorkSession", "firm"],
+  ["MeetingActionItemReview", "firm"], ["MeetingActionItem", "firm"], ["MeetingMinutesRevision", "firm"], ["MeetingScheduleChange", "firm"],
+  ["SiteIssueCheck", "firm"], ["SiteIssue", "firm"], ["SiteReport", "firm"], ["SiteVisitScheduleChange", "firm"], ["SiteVisit", "firm"], ["Meeting", "firm"],
+  ["TaskAssignmentOverride", "firm"], ["TaskRevision", "firm"], ["TaskClientRevisionEvent", "firm"], ["TaskClientRevision", "firm"], ["TaskComment", "firm"],
+  ["TaskTimeSegment", "segments"], ["Task", "firm"], ["TimeLog", "firm"], ["ActivityLog", "firm"], ["ProjectContractor", "firm"],
+  ["ReceiptAllocation", "firm"], ["CreditNote", "firm"], ["Receipt", "firm"], ["InvoiceLine", "firm"], ["Invoice", "firm"],
+  ["PaymentMilestone", "firm"], ["ProjectFeeChange", "firm"], ["ProjectDraft", "firm"], ["LeadNote", "firm"], ["Lead", "firm"], ["Project", "firm"], ["Client", "firm"],
+  ["AttendanceCorrectionRequest", "demo"], ["AttendanceSession", "demo"], ["LeaveRequest", "demo"],
+];
+// Removed together with their parent (counted, never deleted directly)
+const CASCADED = [
+  ["ProjectStage", "projectId", "Project"], ["ProjectStaff", "projectId", "Project"], ["Subtask", "taskId", "Task"], ["TaskReviewCycle", "taskId", "Task"],
+  ["MeetingAttendee", "meetingId", "Meeting"], ["SiteVisitAttendee", "siteVisitId", "SiteVisit"],
+];
+// Need the platform login (protected history, issued documents) whenever they hold rows
+const PLATFORM_ONLY = new Set(["TaskWorkSessionAdjustment", "TaskWorkSessionDeclaration", "TaskWorkSession", "AttendanceCorrectionRequest", "MeetingActionItemReview",
+  "MeetingMinutesRevision", "MeetingScheduleChange", "SiteVisitScheduleChange", "SiteIssueCheck", "TaskRevision", "TaskClientRevisionEvent", "TaskClientRevision",
+  "ReceiptAllocation", "CreditNote", "Receipt"]);
+// Every table that holds firm data (as src/services/firm-data.ts), for the before/after counts of the OTHER firms
+const ALL_FIRM_TABLES = [
+  ["TaskWorkSessionAdjustment"], ["TaskWorkSessionDeclaration"], ["TaskWorkSession"], ["AttendanceCorrectionRequest"], ["MeetingActionItemReview"], ["MeetingActionItem"],
+  ["MeetingMinutesRevision"], ["MeetingScheduleChange"], ["MeetingAttendee", "meetingId", "Meeting"], ["SiteIssueCheck"], ["SiteIssue"], ["SiteReport"],
+  ["SiteVisitScheduleChange"], ["SiteVisitAttendee", "siteVisitId", "SiteVisit"], ["SiteVisit"], ["Meeting"], ["SiteVisitType"], ["MeetingType"], ["TaskAssignmentOverride"],
+  ["TaskReviewCycle", "taskId", "Task"], ["TaskRevision"], ["TaskClientRevisionEvent"], ["TaskClientRevision"], ["TaskComment"], ["Subtask", "taskId", "Task"], ["Task"],
+  ["TimeLog"], ["TaskTimeSegment", "sessionId", "AttendanceSession"], ["BreakRecord", "sessionId", "AttendanceSession"],
+  ["AttendanceWorkInterval", "sessionId", "AttendanceSession"], ["AttendanceSession"], ["ActivityLog"], ["AlertState"], ["AlertRule"], ["LeaveRequest"], ["FirmHoliday"],
+  ["ProjectContractor"], ["ProjectStaff", "projectId", "Project"], ["ReceiptAllocation"], ["CreditNote"], ["Receipt"], ["InvoiceLine"], ["Invoice"], ["InvoiceSettings"],
+  ["PaymentMilestone"], ["ProjectFeeChange"], ["ProjectStage", "projectId", "Project"], ["ProjectDraft"], ["LeadNote"], ["Lead"], ["Project"], ["ProjectCategory"],
+  ["ProjectTemplate"], ["Client"], ["UserProfile"], ["User"], ["FirmNote"], ["Subscription"], ["BillingInvoice"], ["PlatformAuditLog"],
+];
+
+function deleteSql(table, scope) {
+  const tail = `SELECT count(*)::int AS n, count(*) FILTER (WHERE f IS DISTINCT FROM $1)::int AS bad FROM d`;
+  if (scope === "segments") return `WITH d AS (DELETE FROM "TaskTimeSegment" s USING "AttendanceSession" a WHERE s."sessionId" = a."id" AND a."firmId" = $1 RETURNING a."firmId" AS f) ${tail}`;
+  if (scope === "demo") return `WITH d AS (DELETE FROM "${table}" WHERE "firmId" = $1 AND "userId" = ANY($2::text[]) RETURNING "firmId" AS f) ${tail}`;
+  return `WITH d AS (DELETE FROM "${table}" WHERE "firmId" = $1 RETURNING "firmId" AS f) ${tail}`;
+}
+
+/** Rows of DUMMY 1 the reset would remove, per table (read only). */
+async function countInFirm(db, firmId, demoIds) {
+  const parts = RESET_STEPS.map(([t, scope]) => (scope === "segments"
+    ? `SELECT '${t}' AS t, count(*)::int AS n FROM "TaskTimeSegment" s JOIN "AttendanceSession" a ON a."id" = s."sessionId" WHERE a."firmId" = $1`
+    : `SELECT '${t}' AS t, count(*)::int AS n FROM "${t}" WHERE "firmId" = $1${scope === "demo" ? ` AND "userId" = ANY($2::text[])` : ""}`));
+  for (const [t, col, parent] of CASCADED) parts.push(`SELECT '${t}' AS t, count(*)::int AS n FROM "${t}" c JOIN "${parent}" p ON p."id" = c."${col}" WHERE p."firmId" = $1`);
+  parts.push(`SELECT 'Meeting not scheduled' AS t, count(*)::int AS n FROM "Meeting" WHERE "firmId" = $1 AND "status" <> 'scheduled'`);
+  parts.push(`SELECT 'SiteVisit not scheduled' AS t, count(*)::int AS n FROM "SiteVisit" WHERE "firmId" = $1 AND "status" <> 'scheduled'`);
+  parts.push(`SELECT 'Invoice not draft' AS t, count(*)::int AS n FROM "Invoice" WHERE "firmId" = $1 AND "status" <> 'draft'`);
+  parts.push(`SELECT 'Project completed' AS t, count(*)::int AS n FROM "Project" WHERE "firmId" = $1 AND "status" = 'completed'`);
+  parts.push(`SELECT 'AttendanceSession pointing at a project' AS t, count(*)::int AS n FROM "AttendanceSession" WHERE "firmId" = $1 AND ("currentProjectId" IS NOT NULL OR "currentTaskId" IS NOT NULL)`);
+  const rows = await db.$queryRawUnsafe(parts.join(" UNION ALL "), firmId, demoIds);
+  return Object.fromEntries(rows.map((r) => [r.t, r.n]));
+}
+
+/** Row counts of every firm-held table for all firms except DUMMY 1. */
+async function countOthers(db, firmId) {
+  const parts = ALL_FIRM_TABLES.map(([t, col, parent]) => (col
+    ? `SELECT '${t}' AS t, count(*)::bigint AS n FROM "${t}" c JOIN "${parent}" p ON p."id" = c."${col}" WHERE p."firmId" IS DISTINCT FROM $1`
+    : `SELECT '${t}' AS t, count(*)::bigint AS n FROM "${t}" WHERE "firmId" IS DISTINCT FROM $1`));
+  parts.push(`SELECT 'Firm' AS t, count(*)::bigint AS n FROM "Firm" WHERE "id" <> $1`);
+  const rows = await db.$queryRawUnsafe(parts.join(" UNION ALL "), firmId);
+  return Object.fromEntries(rows.map((r) => [r.t, Number(r.n)]));
+}
+function sameCounts(before, after) {
+  return Object.keys(before).filter((t) => before[t] !== after[t]).map((t) => `${t}: ${before[t]} -> ${after[t]}`);
+}
+
+/** Deletes DUMMY 1's project data. Every statement names the firm and reports the firm of each removed row. */
+async function resetFirm(tx, firmId, demoIds, purge) {
+  if (purge) await tx.$queryRawUnsafe(`SELECT set_config('archos.tenant_purge', 'on', true)`);
+  const removed = {};
+  for (const [table, scope] of RESET_STEPS) {
+    const sql = deleteSql(table, scope);
+    const rows = scope === "demo" ? await tx.$queryRawUnsafe(sql, firmId, demoIds) : await tx.$queryRawUnsafe(sql, firmId);
+    const { n, bad } = rows[0];
+    if (bad) throw new Error(`Stopped: removing from ${table} touched ${bad} row(s) outside the firm. Nothing was changed.`);
+    if (n) removed[table] = n;
+  }
+  if (purge) await tx.$queryRawUnsafe(`SELECT set_config('archos.tenant_purge', 'off', true)`);
+  return removed;
+}
+
+async function switchToAppRole(tx, adminId, firmId) {
+  const rows = await tx.$queryRaw`WITH s AS (SELECT set_config('role', 'archos_app_role', true) AS r, set_config('app.current_user_id', ${adminId}, true) AS u, set_config('app.current_firm_id', ${firmId}, true) AS f) SELECT current_user::text AS role, current_setting('app.current_firm_id', true) AS firm FROM s`;
+  if (!rows[0] || rows[0].role !== "archos_app_role" || rows[0].firm !== firmId) throw new Error("Could not switch to archos_app_role for the firm. Nothing was changed.");
+}
+
 async function createMany(delegate, rows, size = 500) {
   for (let i = 0; i < rows.length; i += size) await delegate.createMany({ data: rows.slice(i, i + size) });
 }
 
+/** Writes the plan, as archos_app_role inside the firm. */
+async function seedFirm(tx, ctx) {
+  const { firm, P, hash, company, features, prefix, settingsExist, settingsDefaults } = ctx;
+  const left = await tx.project.count({ where: { firmId: firm.id } });
+  if (left) throw new Error(`The firm still has ${left} project(s) after the reset. Nothing more was written.`);
+  await tx.firm.update({ where: { id: firm.id }, data: { ...company, enabledFeatures: features } });
+  if (!settingsExist) await tx.invoiceSettings.create({ data: { firmId: firm.id, prefix, ...settingsDefaults } });
+  else if (ctx.prefixWasEmpty) await tx.invoiceSettings.update({ where: { firmId: firm.id }, data: { prefix } });
+  // Other people's attendance days that pointed at removed projects or tasks
+  await tx.$executeRawUnsafe(`UPDATE "AttendanceSession" SET "currentProjectId" = NULL, "currentTaskId" = NULL WHERE "firmId" = $1 AND ("currentProjectId" IS NOT NULL OR "currentTaskId" IS NOT NULL)`, firm.id);
+
+  // People
+  await createMany(tx.user, P.users.map((u) => ({ ...u, passwordHash: hash })));
+  for (const u of P.userUpdates) await tx.user.update({ where: { id: u.id }, data: { ...u.data, passwordHash: hash } });
+  await createMany(tx.userProfile, P.profiles);
+  for (const u of P.profileUpserts) await tx.userProfile.upsert({ where: { userId: u.userId }, create: u.create, update: u.update });
+  await createMany(tx.firmHoliday, P.holidays);
+  await createMany(tx.projectCategory, P.categories);
+  await createMany(tx.meetingType, P.meetingTypes);
+  await createMany(tx.siteVisitType, P.visitTypes);
+  // Projects and their work
+  await createMany(tx.client, P.clients);
+  await createMany(tx.project, P.projects);
+  await createMany(tx.projectStaff, P.projectStaff);
+  await createMany(tx.projectContractor, P.contractors);
+  await createMany(tx.projectStage, P.stages);
+  await createMany(tx.task, P.tasks);
+  await createMany(tx.subtask, P.subtasks);
+  await createMany(tx.taskComment, P.comments);
+  // Money
+  await createMany(tx.projectFeeChange, P.feeChanges);
+  await createMany(tx.paymentMilestone, P.milestones);
+  await createMany(tx.invoice, P.invoices);
+  await createMany(tx.invoiceLine, P.invoiceLines);
+  for (const u of P.invoiceUpdates) await tx.invoice.update({ where: { id: u.id }, data: u.data });
+  await createMany(tx.receipt, P.receipts);
+  for (const a of P.allocations) await tx.receiptAllocation.create({ data: a });
+  // Meetings and site visits: created scheduled with their people, then marked held or cancelled
+  await createMany(tx.meeting, P.meetings);
+  await createMany(tx.meetingAttendee, P.meetingAttendees);
+  for (const u of P.meetingUpdates) await tx.meeting.update({ where: { id: u.id }, data: u.data });
+  await createMany(tx.meetingActionItem, P.actionItems);
+  await createMany(tx.siteVisit, P.visits);
+  await createMany(tx.siteVisitAttendee, P.visitAttendees);
+  for (const u of P.visitUpdates) await tx.siteVisit.update({ where: { id: u.id }, data: u.data });
+  await createMany(tx.siteReport, P.siteReports);
+  await createMany(tx.siteIssue, P.siteIssues);
+  // CRM, leave, attendance, activity
+  await createMany(tx.lead, P.leads);
+  await createMany(tx.leadNote, P.leadNotes);
+  await createMany(tx.leaveRequest, P.leaves);
+  await createMany(tx.attendanceSession, P.sessions);
+  await createMany(tx.attendanceWorkInterval, P.intervals, 1000);
+  await createMany(tx.activityLog, P.logs, 1000);
+  // Completed projects last: the database locks a completed project's work
+  if (P.completeLater.length) await tx.project.updateMany({ where: { firmId: firm.id, id: { in: P.completeLater } }, data: { status: "completed" } });
+  const made = await tx.project.count({ where: { firmId: firm.id } });
+  if (made !== 24) throw new Error(`Expected 24 projects in the firm after the seed, found ${made}. Rolled back.`);
+}
+
+// ─── Running it ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+const SETTINGS_DEFAULTS = { sacCode: "", gstRate: 18, dueDays: 15, paymentNote: "Bank transfer or UPI to the firm's account. Please quote the invoice number.", terms: "Payment due within 15 days of the invoice date." };
+const PLACEHOLDER_FIRM = { id: "plan-only-firm", name: "DUMMY 1", timezone: "Asia/Kolkata", officeStartTime: "09:15", lateGraceMinutes: 0, workweekDays: [1, 2, 3, 4, 5], saturdayPolicy: "all_off" };
+
+function printPlan(P, today, problems) {
+  console.log(JSON.stringify({ today, ...summary(P, today) }, null, 2));
+  console.log(problems.length ? `PROBLEMS:\n- ${problems.join("\n- ")}` : "Plan checks passed.");
+  for (const p of P.people) console.log(`  ${(p.role === "team_lead" ? "Team Lead" : "Staff").padEnd(9)} ${p.name.padEnd(9)} ${p.email.padEnd(14)} ${p.designation.padEnd(20)} joined ${p.joined}`);
+}
+
+function invoicePrefixFor(legalName) {
+  const words = (legalName || "INV").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter((w) => w && !["THE", "AND", "OF", "PVT", "LTD", "LLP"].includes(w));
+  return (words.length > 1 ? words.map((w) => w[0]).join("") : words[0] || "").slice(0, 4) || "INV";
+}
+
 async function main() {
-  const firmPlaceholder = { id: "plan-only-firm", timezone: "Asia/Kolkata", officeStartTime: "09:15", lateGraceMinutes: 0, workweekDays: [1, 2, 3, 4, 5], saturdayPolicy: "all_off", name: "DUMMY 1" };
   if (PLAN_ONLY) {
     const now = todayIn("Asia/Kolkata");
     const today = process.env.SEED_TODAY || now.day;
     const env = {
-      firm: firmPlaceholder, admin: { id: "plan-only-admin", name: "Admin" }, today, nowMinutes: process.env.SEED_TODAY ? 24 * 60 : now.minutes,
-      typeKey: (n) => n.toLowerCase().replace(/\s+/g, " ").trim(),
-      existing: { maxEmployeeNo: 0, holidayDates: new Set(), categories: {}, meetingTypes: {}, visitTypes: {}, projectCodeMax: {}, meetingCodeMax: {}, visitCodeMax: {}, invoiceSeqMax: {}, receiptSeqMax: {} },
-      seller: { legalName: "DUMMY 1", address: "Kochi, Kerala", stateCode: KERALA, gstin: "", pan: "", email: "", phone: "", sacCode: "", paymentNote: "", terms: "" },
+      firm: PLACEHOLDER_FIRM, admin: { id: "plan-only-admin", name: "Admin" }, today, nowMinutes: process.env.SEED_TODAY ? 24 * 60 : now.minutes,
+      existing: { maxEmployeeNo: 100, demoUsers: {}, holidays: [], categories: {}, meetingTypes: {}, visitTypes: {} },
+      seller: { legalName: "DUMMY 1", address: "Kochi, Kerala", stateCode: KERALA, gstin: "", pan: "", email: "", phone: "", ...SETTINGS_DEFAULTS },
       gstRate: 18, dueDays: 15, invoicePrefix: "D1",
     };
     const { P } = buildPlan(env);
-    const problems = checkPlan(P, today);
-    console.log(JSON.stringify({ today, ...summary(P) }, null, 2));
-    console.log(problems.length ? `PROBLEMS:\n- ${[...new Set(problems)].join("\n- ")}` : "Plan checks passed.");
-    for (const u of P.users) console.log(`  ${u.role.padEnd(9)} ${u.name.padEnd(18)} ${u.email.padEnd(16)} joined ${u.joinedAt.toISOString().slice(0, 10)}`);
+    const problems = checkPlan(P, today, PLACEHOLDER_FIRM.id);
+    printPlan(P, today, problems);
     process.exit(problems.length ? 1 : 0);
   }
 
@@ -943,138 +1430,134 @@ async function main() {
   const platform = new PrismaClient({ datasources: { db: { url: process.env.PLATFORM_DATABASE_URL } } });
   const prisma = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
   try {
-    // 1. Read-only checks with the platform connection
+    // 1. Read only, with explicit firm filters
     const firm = await platform.firm.findUnique({ where: { slug: SLUG } });
     if (!firm) throw new Error(`No firm with slug "${SLUG}". Nothing was changed.`);
-    const people = TEAMS.flatMap((t) => [t.lead, ...t.staff]);
-    const logins = people.map((p) => loginOf(p.name));
-    const taken = await platform.user.findMany({ where: { email: { in: logins } }, select: { email: true, firmId: true } });
+    if (!/dummy/i.test(firm.name) && process.env.DEMO_FIRM_SLUG === undefined) throw new Error(`The firm with slug "${SLUG}" is called "${firm.name}", not DUMMY 1. Nothing was changed.`);
+    const taken = await platform.user.findMany({ where: { email: { in: DEMO_LOGINS } }, select: { id: true, email: true, firmId: true } });
     const elsewhere = taken.filter((u) => u.firmId !== firm.id);
     if (elsewhere.length) throw new Error(`These logins belong to another firm: ${elsewhere.map((u) => u.email).join(", ")}. Nothing was changed.`);
-    if (taken.length === logins.length) { console.log(`${firm.name} (${SLUG}) already has the demo data. Nothing was changed.`); return; }
-    if (taken.length) throw new Error(`Only some demo logins exist in ${firm.name}: ${taken.map((u) => u.email).join(", ")}. Nothing was changed.`);
-    const admin = await platform.user.findFirst({ where: { firmId: firm.id, role: "admin", status: "active" }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } });
+    const demoIds = taken.map((u) => u.id);
+    const admin = await platform.user.findFirst({ where: { firmId: firm.id, role: "admin", status: "active", id: { notIn: demoIds } }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } });
     if (!admin) throw new Error(`${firm.name} has no active admin to record as the creator. Nothing was changed.`);
-
+    const [profiles, holidays, categories, mTypes, vTypes, settings, otherUsers] = await Promise.all([
+      platform.userProfile.findMany({ where: { firmId: firm.id }, select: { userId: true, employeeId: true } }),
+      platform.firmHoliday.findMany({ where: { firmId: firm.id }, select: { date: true, isRecurring: true } }),
+      platform.projectCategory.findMany({ where: { firmId: firm.id }, select: { id: true, name: true, slug: true } }),
+      platform.meetingType.findMany({ where: { firmId: firm.id }, select: { id: true, nameKey: true } }),
+      platform.siteVisitType.findMany({ where: { firmId: firm.id }, select: { id: true, nameKey: true } }),
+      platform.invoiceSettings.findUnique({ where: { firmId: firm.id } }),
+      platform.user.findMany({ where: { firmId: firm.id, id: { notIn: demoIds } }, select: { name: true, email: true, role: true, status: true } }),
+    ]);
+    for (const n of [...MEETING_TYPES, ...VISIT_TYPES]) {
+      const r = await platform.$queryRaw`SELECT fn_site_visit_type_key(${n}) AS k`;
+      if (r[0].k !== typeKey(n)) throw new Error(`The type name key for "${n}" differs from the database (${r[0].k}). Nothing was changed.`);
+    }
+    const profileOf = Object.fromEntries(profiles.map((p) => [p.userId, p.employeeId]));
+    const catMap = {};
+    for (const c of categories) { catMap[c.slug] = c.id; catMap[slugifyCategory(c.name)] ||= c.id; }
+    const existing = {
+      maxEmployeeNo: profiles.reduce((m, p) => { const x = /^EMP-(\d+)$/.exec(p.employeeId || ""); return x ? Math.max(m, +x[1]) : m; }, 100),
+      demoUsers: Object.fromEntries(taken.map((u) => [u.email, { id: u.id, employeeId: profileOf[u.id] || null }])),
+      holidays, categories: catMap,
+      meetingTypes: Object.fromEntries(mTypes.map((t) => [t.nameKey, t.id])),
+      visitTypes: Object.fromEntries(vTypes.map((t) => [t.nameKey, t.id])),
+    };
+    const company = { legalName: firm.legalName || firm.name, registeredAddress: firm.registeredAddress || "2nd Floor, Pioneer Towers, MG Road, Ernakulam, Kochi, Kerala 682016", stateCode: firm.stateCode || KERALA };
+    const features = [...new Set([...(firm.enabledFeatures || []), ...MODULES_NEEDED])];
+    const prefix = (settings && settings.prefix) || invoicePrefixFor(company.legalName);
+    const s = settings || SETTINGS_DEFAULTS;
+    const seller = {
+      legalName: company.legalName, address: company.registeredAddress, stateCode: company.stateCode, gstin: firm.gstin || "", pan: firm.pan || "",
+      email: firm.billingEmail || firm.email || "", phone: firm.phone || "", sacCode: s.sacCode || "", paymentNote: s.paymentNote || "", terms: s.terms || "",
+    };
     const tz = firm.timezone || "Asia/Kolkata";
     const now = todayIn(tz);
     const today = process.env.SEED_TODAY || now.day;
+    const { P } = buildPlan({ firm, admin, today, nowMinutes: process.env.SEED_TODAY ? 24 * 60 : now.minutes, existing, seller, gstRate: Number(s.gstRate), dueDays: s.dueDays || 15, invoicePrefix: prefix });
+    const problems = checkPlan(P, today, firm.id);
+
+    // What the reset would remove, and which logins can do it
+    const inFirm = await countInFirm(platform, firm.id, demoIds);
+    const roles = (await platform.$queryRawUnsafe(`SELECT r.rolname AS name FROM pg_roles r WHERE pg_has_role(current_user, r.oid, 'MEMBER')`)).map((r) => r.name);
+    const me = await platform.$queryRawUnsafe(`SELECT current_user::text AS name, rolbypassrls AS bypass FROM pg_roles WHERE rolname = current_user`);
+    const platformCanPurge = roles.includes("archos_platform") || roles.includes("archos_staging_platform");
+    const platformCanSeed = roles.includes("archos_app_role") && me[0].bypass;
+    const withRows = RESET_STEPS.map(([t]) => t).filter((t) => inFirm[t] > 0);
+    const privs = await platform.$queryRawUnsafe(
+      `SELECT t AS name, has_table_privilege('archos_app_role', format('%I', t), 'DELETE') AS ok FROM unnest($1::text[]) AS t`, withRows);
+    const tenantCanDelete = privs.every((r) => r.ok);
+    const needsPurge = withRows.some((t) => PLATFORM_ONLY.has(t)) || ["Meeting not scheduled", "SiteVisit not scheduled", "Invoice not draft", "Project completed"].some((k) => inFirm[k] > 0);
+    const route = platformCanPurge && platformCanSeed ? "one" : !needsPurge && tenantCanDelete ? "tenant" : platformCanPurge ? "two" : "none";
+    const routeText = {
+      one: "one all-or-nothing transaction with the platform login (reset with the app's purge switch, then the seed as archos_app_role)",
+      tenant: "one all-or-nothing transaction with the app's own login (nothing in DUMMY 1 needs the purge switch)",
+      two: "two steps: the reset with the platform login, then the seed with the app's login (needs --reset-then-seed)",
+      none: "none: neither login can remove DUMMY 1's protected records",
+    }[route];
+
+    const report = () => {
+      console.log(`Firm: ${firm.name} (slug ${SLUG}, id ${firm.id}). Admin recorded as creator: ${admin.name}.`);
+      console.log(`Demo logins already in this firm: ${taken.length} of 15.`);
+      const others = otherUsers.filter((u) => u.status === "active");
+      console.log(`Other users in ${firm.name} (kept, with their attendance and leave): ${others.map((u) => `${u.name} (${u.role})`).join(", ") || "none"}.`);
+      console.log(`The reset would remove from ${firm.name} only:`);
+      for (const [t, n] of Object.entries(inFirm)) if (n) console.log(`  ${t.padEnd(40)} ${n}`);
+      console.log(`Route: ${routeText}.`);
+    };
+    report();
+    if (problems.length) throw new Error(`The generated data failed its checks: ${problems.join("; ")}. Nothing was changed.`);
+    if (CHECK_ONLY) { printPlan(P, today, problems); console.log("Check only. Nothing was changed."); return; }
+    if (route === "none") throw new Error("Neither database login can remove DUMMY 1's protected records (they need the platform login's purge switch). Nothing was changed.");
+    if (route === "two" && !TWO_STEP) throw new Error("This needs two steps (reset, then seed), so it can't be all-or-nothing. Run again with --reset-then-seed after taking the backup. Nothing was changed.");
+
     const hash = await bcrypt.hash(PASSWORD, 10);
+    const ctx = { firm, P, hash, company, features, prefix, settingsExist: !!settings, prefixWasEmpty: !!settings && !settings.prefix, settingsDefaults: SETTINGS_DEFAULTS };
+    const TX = { maxWait: 20000, timeout: 20 * 60 * 1000 };
+    let removed;
 
-    // 2. One transaction as the tenant role, like the app
-    const result = await prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw`WITH s AS (SELECT set_config('role', 'archos_app_role', true) AS r, set_config('app.current_user_id', ${admin.id}, true) AS u, set_config('app.current_firm_id', ${firm.id}, true) AS f) SELECT current_user::text AS role FROM s`;
-      if (!rows[0] || rows[0].role !== "archos_app_role") throw new Error("Could not switch to archos_app_role. Nothing was changed.");
-
-      // What the firm already has
-      const [profiles, holidays, categories, mTypes, vTypes, projCodes, meetCodes, visitCodes, invSeqs, rcSeqs, settings] = await Promise.all([
-        tx.userProfile.findMany({ where: { firmId: firm.id }, select: { employeeId: true } }),
-        tx.firmHoliday.findMany({ where: { firmId: firm.id }, select: { date: true } }),
-        tx.projectCategory.findMany({ where: { firmId: firm.id }, select: { id: true, name: true } }),
-        tx.meetingType.findMany({ where: { firmId: firm.id }, select: { id: true, nameKey: true } }),
-        tx.siteVisitType.findMany({ where: { firmId: firm.id }, select: { id: true, nameKey: true } }),
-        tx.project.findMany({ where: { firmId: firm.id, code: { not: null } }, select: { code: true } }),
-        tx.meeting.findMany({ where: { firmId: firm.id, code: { not: null } }, select: { code: true } }),
-        tx.siteVisit.findMany({ where: { firmId: firm.id, code: { not: null } }, select: { code: true } }),
-        tx.invoice.groupBy({ by: ["financialYear"], where: { firmId: firm.id, financialYear: { not: null } }, _max: { sequence: true } }),
-        tx.receipt.groupBy({ by: ["financialYear"], where: { firmId: firm.id }, _max: { sequence: true } }),
-        tx.invoiceSettings.findUnique({ where: { firmId: firm.id } }),
-      ]);
-      const maxBy = (codes, re) => codes.reduce((m, { code }) => { const x = re.exec(code || ""); if (x) m[+x[1]] = Math.max(m[+x[1]] || 0, +x[2]); return m; }, {});
-      const keys = {};
-      for (const n of [...MEETING_TYPES, ...VISIT_TYPES]) { const r = await tx.$queryRaw`SELECT fn_site_visit_type_key(${n}) AS k`; keys[n] = r[0].k; }
-      const existing = {
-        maxEmployeeNo: profiles.reduce((m, p) => { const x = /^EMP-(\d+)$/.exec(p.employeeId || ""); return x ? Math.max(m, +x[1]) : m; }, 100),
-        holidayDates: new Set(holidays.map((h) => h.date)),
-        categories: Object.fromEntries(categories.map((c) => [c.name, c.id])),
-        meetingTypes: Object.fromEntries(mTypes.map((t) => [t.nameKey, t.id])),
-        visitTypes: Object.fromEntries(vTypes.map((t) => [t.nameKey, t.id])),
-        projectCodeMax: maxBy(projCodes, /^ARC-(\d{4})-(\d+)$/), meetingCodeMax: maxBy(meetCodes, /^MT-(\d{4})-(\d+)$/), visitCodeMax: maxBy(visitCodes, /^SV-(\d{4})-(\d+)$/),
-        invoiceSeqMax: Object.fromEntries(invSeqs.map((r) => [r.financialYear, r._max.sequence || 0])),
-        receiptSeqMax: Object.fromEntries(rcSeqs.map((r) => [r.financialYear, r._max.sequence || 0])),
-      };
-
-      // Company details and invoice settings: fill in only what is empty
-      const company = {
-        legalName: firm.legalName || firm.name, registeredAddress: firm.registeredAddress || "2nd Floor, Pioneer Towers, MG Road, Ernakulam, Kochi, Kerala 682016",
-        stateCode: firm.stateCode || KERALA,
-      };
-      const features = [...new Set([...(firm.enabledFeatures || []), ...MODULES_NEEDED])];
-      await tx.firm.update({ where: { id: firm.id }, data: { ...company, enabledFeatures: features } });
-      let prefix = settings && settings.prefix;
-      if (!prefix) {
-        const words = (company.legalName || "INV").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter((w) => w && !["THE", "AND", "OF", "PVT", "LTD", "LLP"].includes(w));
-        prefix = (words.length > 1 ? words.map((w) => w[0]).join("") : words[0] || "").slice(0, 4) || "INV";
-        if (settings) await tx.invoiceSettings.update({ where: { firmId: firm.id }, data: { prefix } });
-        else await tx.invoiceSettings.create({ data: { firmId: firm.id, prefix, sacCode: "", gstRate: 18, dueDays: 15, paymentNote: "Bank transfer or UPI to the firm's account. Please quote the invoice number.", terms: "Payment due within 15 days of the invoice date." } });
+    if (route === "one") {
+      removed = await platform.$transaction(async (tx) => {
+        const before = await countOthers(tx, firm.id);
+        const r = await resetFirm(tx, firm.id, demoIds, true);
+        await switchToAppRole(tx, admin.id, firm.id);
+        await seedFirm(tx, ctx);
+        await tx.$executeRawUnsafe("RESET ROLE");
+        const diff = sameCounts(before, await countOthers(tx, firm.id));
+        if (diff.length) throw new Error(`Stopped: rows of other firms would change (${diff.join(", ")}). Rolled back, nothing was changed.`);
+        return r;
+      }, { ...TX, isolationLevel: "RepeatableRead" });
+    } else if (route === "tenant") {
+      removed = await prisma.$transaction(async (tx) => {
+        await switchToAppRole(tx, admin.id, firm.id);
+        const r = await resetFirm(tx, firm.id, demoIds, false);
+        await seedFirm(tx, ctx);
+        return r;
+      }, TX);
+    } else {
+      removed = await platform.$transaction(async (tx) => {
+        const before = await countOthers(tx, firm.id);
+        const r = await resetFirm(tx, firm.id, demoIds, true);
+        const diff = sameCounts(before, await countOthers(tx, firm.id));
+        if (diff.length) throw new Error(`Stopped: rows of other firms would change (${diff.join(", ")}). Rolled back, nothing was changed.`);
+        return r;
+      }, { ...TX, isolationLevel: "RepeatableRead" });
+      console.log(`Step 1 done: ${firm.name}'s project data was removed.`);
+      try {
+        await prisma.$transaction(async (tx) => { await switchToAppRole(tx, admin.id, firm.id); await seedFirm(tx, ctx); }, TX);
+      } catch (err) {
+        throw new Error(`Step 2 (adding the demo data) failed and was rolled back: ${err.message}. ${firm.name} is now empty of projects; restore the backup or run the script again.`);
       }
-      const s = settings || { sacCode: "", gstRate: 18, dueDays: 15, paymentNote: "Bank transfer or UPI to the firm's account. Please quote the invoice number.", terms: "Payment due within 15 days of the invoice date." };
-      const seller = {
-        legalName: company.legalName, address: company.registeredAddress, stateCode: company.stateCode, gstin: firm.gstin || "", pan: firm.pan || "",
-        email: firm.billingEmail || firm.email || "", phone: firm.phone || "", sacCode: s.sacCode || "", paymentNote: s.paymentNote || "", terms: s.terms || "",
-      };
+    }
 
-      const { P } = buildPlan({
-        firm, admin, today, nowMinutes: process.env.SEED_TODAY ? 24 * 60 : now.minutes, typeKey: (n) => keys[n], existing,
-        seller, gstRate: Number(s.gstRate), dueDays: s.dueDays || 15, invoicePrefix: prefix,
-      });
-      const problems = checkPlan(P, today);
-      if (problems.length) throw new Error(`The generated data failed its checks: ${[...new Set(problems)].join("; ")}. Nothing was changed.`);
-
-      // People
-      await createMany(tx.user, P.users.map((u) => ({ ...u, passwordHash: hash })));
-      await createMany(tx.userProfile, P.profiles);
-      await createMany(tx.firmHoliday, P.holidays);
-      await createMany(tx.projectCategory, P.categories);
-      await createMany(tx.meetingType, P.meetingTypes);
-      await createMany(tx.siteVisitType, P.visitTypes);
-      // Projects and their work
-      await createMany(tx.client, P.clients);
-      await createMany(tx.project, P.projects);
-      await createMany(tx.projectStaff, P.projectStaff);
-      await createMany(tx.projectContractor, P.contractors);
-      await createMany(tx.projectStage, P.stages);
-      await createMany(tx.task, P.tasks);
-      await createMany(tx.subtask, P.subtasks);
-      await createMany(tx.taskComment, P.comments);
-      // Money
-      await createMany(tx.projectFeeChange, P.feeChanges);
-      await createMany(tx.paymentMilestone, P.milestones);
-      await createMany(tx.invoice, P.invoices);
-      await createMany(tx.invoiceLine, P.invoiceLines);
-      for (const u of P.invoiceUpdates) await tx.invoice.update({ where: { id: u.id }, data: u.data });
-      await createMany(tx.receipt, P.receipts);
-      for (const a of P.allocations) await tx.receiptAllocation.create({ data: a });
-      // Meetings and site visits: created scheduled with their people, then marked held or cancelled
-      await createMany(tx.meeting, P.meetings);
-      await createMany(tx.meetingAttendee, P.meetingAttendees);
-      for (const u of P.meetingUpdates) await tx.meeting.update({ where: { id: u.id }, data: u.data });
-      await createMany(tx.meetingActionItem, P.actionItems);
-      await createMany(tx.siteVisit, P.visits);
-      await createMany(tx.siteVisitAttendee, P.visitAttendees);
-      for (const u of P.visitUpdates) await tx.siteVisit.update({ where: { id: u.id }, data: u.data });
-      await createMany(tx.siteReport, P.siteReports);
-      await createMany(tx.siteIssue, P.siteIssues);
-      // CRM, leave, attendance, activity
-      await createMany(tx.lead, P.leads);
-      await createMany(tx.leadNote, P.leadNotes);
-      await createMany(tx.leaveRequest, P.leaves);
-      await createMany(tx.attendanceSession, P.sessions);
-      await createMany(tx.attendanceWorkInterval, P.intervals, 1000);
-      await createMany(tx.activityLog, P.logs, 1000);
-      // Completed projects last: the database locks a completed project's work
-      if (P.completeLater.length) await tx.project.updateMany({ where: { firmId: firm.id, id: { in: P.completeLater } }, data: { status: "completed" } });
-      return { P, prefix };
-    }, { maxWait: 20000, timeout: 15 * 60 * 1000 });
-
-    const { P, prefix } = result;
-    console.log(`Done. Demo data added to ${firm.name} (${SLUG}).`);
-    console.log(JSON.stringify(summary(P), null, 2));
+    console.log(`Done. ${firm.name} (${SLUG}) was reset and filled with demo data. No other firm was touched.`);
+    console.log("Removed:", JSON.stringify(removed));
+    console.log(JSON.stringify(summary(P, today), null, 2));
     console.log(`Invoice prefix: ${prefix}. Modules on: ${MODULES_NEEDED.join(", ")} (plus what the firm had).`);
     console.log(`Logins (password ${PASSWORD}):`);
-    for (const u of P.users) console.log(`  ${u.email.padEnd(16)} ${u.name} (${u.role === "team_lead" ? "Team Lead" : "Staff"})`);
+    for (const p of P.people) console.log(`  ${p.email.padEnd(14)} ${p.name} (${p.role === "team_lead" ? "Team Lead" : "Staff"}, ${p.designation})`);
     const plan = await platform.firm.findUnique({ where: { id: firm.id }, select: { projectLimitOverride: true, plan: { select: { name: true, projectLimit: true } } } });
-    const limit = plan.projectLimitOverride ?? plan.plan.projectLimit;
+    const limit = plan.projectLimitOverride ?? (plan.plan && plan.plan.projectLimit);
     if (limit) {
       const live = await platform.project.count({ where: { firmId: firm.id, status: { notIn: ["completed", "cancelled", "on_hold"] } } });
       if (live > limit) console.log(`Note: the firm's plan (${plan.plan.name}) allows ${limit} live projects and it now has ${live}. New projects will be refused until the limit is raised.`);
@@ -1092,4 +1575,4 @@ if (require.main === module) {
     process.exit(1);
   });
 }
-module.exports = { buildPlan, checkPlan };
+module.exports = { buildPlan, checkPlan, summary, RESET_STEPS, CASCADED, ALL_FIRM_TABLES, PLATFORM_ONLY, deleteSql, countInFirm, countOthers, resetFirm, switchToAppRole };
