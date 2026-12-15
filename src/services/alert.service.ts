@@ -279,11 +279,31 @@ export async function getAlertCentre(ctx: AuthContext, now = new Date()): Promis
 }
 
 /** The header bell: unread alerts addressed to me (not snoozed). */
+/**
+ * The header bell asks for this on every page, and working it out means building the whole Alert Centre (about ten queries). The
+ * browser refreshes it every minute anyway, so each person's number is kept for COUNT_TTL_MS in this (single) Node process.
+ * Marking alerts read / snoozed and changing the rules clear it at once. ARCHOS_ALERT_COUNT_TTL_MS=0 turns the cache off.
+ */
+const COUNT_TTL_MS = Number(process.env.ARCHOS_ALERT_COUNT_TTL_MS ?? 45_000);
+const g = globalThis as unknown as { __archosAlertCount?: Map<string, { unread: number; firmId: string; expires: number }> };
+const countCache = (g.__archosAlertCount ??= new Map());
+
+function forgetAlertCounts(match: { userId?: string; firmId?: string }) {
+  for (const [key, v] of countCache) if ((match.userId && key === match.userId) || (match.firmId && v.firmId === match.firmId)) countCache.delete(key);
+}
+
 export async function getUnreadAlertCount(ctx: AuthContext, now = new Date()): Promise<{ unread: number }> {
-  return withAuthTx(ctx, async (tx) => {
+  const hit = countCache.get(ctx.userId);
+  if (COUNT_TTL_MS > 0 && hit && hit.firmId === ctx.firmId && hit.expires > Date.now()) return { unread: hit.unread };
+  const result = await withAuthTx(ctx, async (tx) => {
     const { alerts } = await compute(tx, ctx, now);
     return { unread: alerts.filter((a) => a.toMe && !a.read && !a.snoozed).length };
   });
+  if (COUNT_TTL_MS > 0) {
+    if (countCache.size > 5000) countCache.clear();
+    countCache.set(ctx.userId, { unread: result.unread, firmId: ctx.firmId, expires: Date.now() + COUNT_TTL_MS });
+  }
+  return result;
 }
 
 const KEY_RE = /^[a-z_]{3,40}:[A-Za-z0-9_:.\-]{1,250}$/;
@@ -295,6 +315,14 @@ type StateAction = (typeof ACTIONS)[number];
  * me, optionally one area. Only my own rows are ever written (and RLS own_rows enforces it).
  */
 export async function setAlertState(ctx: AuthContext, body: unknown, now = new Date()): Promise<{ updated: number }> {
+  try {
+    return await setAlertStateNow(ctx, body, now);
+  } finally {
+    forgetAlertCounts({ userId: ctx.userId });
+  }
+}
+
+async function setAlertStateNow(ctx: AuthContext, body: unknown, now: Date): Promise<{ updated: number }> {
   const b = (body ?? {}) as { action?: unknown; keys?: unknown; area?: unknown };
   if (!(ACTIONS as readonly unknown[]).includes(b.action)) throw httpError("action must be read, unread, snooze, unsnooze or read_all", 422);
   const action = b.action as StateAction;
@@ -361,6 +389,14 @@ export async function getAlertRules(ctx: AuthContext): Promise<AlertRulesResult>
 
 /** Admin only. Body: { rules: [{ key, enabled?, days?, threshold?, severity?, sentTo? }] }. Unchanged fields keep their value. */
 export async function updateAlertRules(ctx: AuthContext, body: unknown): Promise<AlertRulesResult> {
+  try {
+    return await updateAlertRulesNow(ctx, body);
+  } finally {
+    forgetAlertCounts({ firmId: ctx.firmId });
+  }
+}
+
+async function updateAlertRulesNow(ctx: AuthContext, body: unknown): Promise<AlertRulesResult> {
   if (!isAdmin(ctx)) throw httpError("Only an Admin can change alert rules", 403);
   const list = (body as { rules?: unknown })?.rules;
   if (!Array.isArray(list) || list.length === 0 || list.length > ALERT_RULE_KEYS.length) throw httpError("rules must be a non-empty list", 422);
@@ -418,6 +454,14 @@ export const PROJECT_INACTIVE_RANGE: [number, number] = [1, 365];
 
 /** Admin only: { projectId, days } sets a project's own inactivity limit; days null returns it to the firm default. */
 export async function setProjectInactiveDays(ctx: AuthContext, body: unknown): Promise<ProjectInactivityLimit> {
+  try {
+    return await setProjectInactiveDaysNow(ctx, body);
+  } finally {
+    forgetAlertCounts({ firmId: ctx.firmId });
+  }
+}
+
+async function setProjectInactiveDaysNow(ctx: AuthContext, body: unknown): Promise<ProjectInactivityLimit> {
   if (!isAdmin(ctx)) throw httpError("Only an Admin can change alert rules", 403);
   const b = (body ?? {}) as { projectId?: unknown; days?: unknown };
   if (typeof b.projectId !== "string" || !b.projectId) throw httpError("projectId is required", 422);
