@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useRouter } from "next/navigation";
+import { AuthCard, AuthError, authButtonStyle, authInputStyle, authLabelStyle } from "@/components/auth/AuthCard";
 
 export default function SuperAdminLogin() {
   const [email, setEmail] = useState("");
@@ -49,30 +50,28 @@ export default function SuperAdminLogin() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-canvas font-sans">
-      <form onSubmit={handleLogin} className="w-full max-w-sm bg-surface p-8 rounded-lg shadow-sm border border-border flex flex-col gap-4">
-        <div className="text-center mb-4">
-          <h1 className="text-xl font-bold text-accent tracking-widest">PLATFORM ADMIN</h1>
-        </div>
-        {error && <div className="text-danger text-sm text-center bg-danger/10 p-2 rounded">{error}</div>}
+    <AuthCard title="Platform Admin" eyebrow="Arch OS">
+      {error && <AuthError>{error}</AuthError>}
+      <form onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         {codeStep ? (
-          <label className="flex flex-col gap-1 text-xs text-muted font-medium">Code from your authenticator app, or a recovery code
-            <input required autoFocus autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value)} className="p-2 border border-border rounded bg-canvas text-primary text-sm" />
-          </label>
-        ) : (<>
-        <div className="flex flex-col gap-1">
-          <label className="text-xs text-muted font-medium">Email</label>
-          <input type="email" required autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} className="p-2 border border-border rounded bg-canvas text-primary" />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-xs text-muted font-medium">Password</label>
-          <PasswordInput required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} className="p-2 border border-border rounded bg-canvas text-primary pr-10" />
-        </div>
-        </>)}
-        <button type="submit" className="mt-4 w-full p-2 bg-accent text-white rounded font-medium hover:bg-accent-muted transition-colors">
-          {codeStep ? "Continue" : "Sign In"}
-        </button>
+          <div>
+            <label htmlFor="code" style={authLabelStyle}>Code from your authenticator app, or a recovery code</label>
+            <input id="code" required autoFocus autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} style={authInputStyle} />
+          </div>
+        ) : (
+          <>
+            <div>
+              <label htmlFor="email" style={authLabelStyle}>Email</label>
+              <input id="email" type="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} style={authInputStyle} />
+            </div>
+            <div>
+              <label htmlFor="password" style={authLabelStyle}>Password</label>
+              <PasswordInput id="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} style={{ ...authInputStyle, paddingRight: 40 }} />
+            </div>
+          </>
+        )}
+        <button type="submit" style={authButtonStyle(false)}>{codeStep ? "Continue" : "Sign in"}</button>
       </form>
-    </div>
+    </AuthCard>
   );
 }

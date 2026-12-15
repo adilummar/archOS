@@ -66,7 +66,7 @@ export function FirmPlanCard({ firm, onSaved }: { firm: FirmPlanInfo; onSaved: (
     <section className="bg-surface border border-border p-6 rounded-lg mb-6">
       <h2 className="text-lg font-bold mb-4">Plan and modules</h2>
       <div className="grid grid-cols-2 gap-4 mb-2 m-stack">
-        <label className="flex flex-col gap-1 text-xs text-muted font-medium">Plan
+        <label className="flex flex-col gap-1 text-sm text-secondary font-medium">Plan
           <select value={planType} onChange={(e) => setPlanType(e.target.value)} className="p-2 border border-border rounded bg-canvas text-primary text-sm">
             {!chosen && <option value={planType}>{planType}</option>}
             {plans.filter((p) => p.isActive || p.key === firm.planType).map((p) => (
@@ -74,7 +74,7 @@ export function FirmPlanCard({ firm, onSaved }: { firm: FirmPlanInfo; onSaved: (
             ))}
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-xs text-muted font-medium">Own project limit (empty = plan limit)
+        <label className="flex flex-col gap-1 text-sm text-secondary font-medium">Own project limit (empty = plan limit)
           <input type="number" min={1} step={1} value={override} onChange={(e) => setOverride(e.target.value)} className="p-2 border border-border rounded bg-canvas text-primary text-sm" />
         </label>
       </div>
@@ -85,7 +85,7 @@ export function FirmPlanCard({ firm, onSaved }: { firm: FirmPlanInfo; onSaved: (
       )}
 
       <fieldset className="mt-5">
-        <legend className="text-xs text-muted font-medium mb-2">Modules</legend>
+        <legend className="text-sm text-secondary font-medium mb-2">Modules</legend>
         <div className="grid grid-cols-3 gap-2 m-stack">
           {shown.map((m) => (
             <label key={m.key} className="flex items-center gap-2">

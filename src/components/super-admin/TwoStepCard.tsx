@@ -55,12 +55,12 @@ export function TwoStepCard() {
   };
 
   const passwordField = (
-    <label className="flex flex-col gap-1 text-xs text-muted font-medium">Your password
+    <label className="flex flex-col gap-1 text-sm text-secondary font-medium">Your password
       <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className={input} />
     </label>
   );
   const codeField = (label: string) => (
-    <label className="flex flex-col gap-1 text-xs text-muted font-medium">{label}
+    <label className="flex flex-col gap-1 text-sm text-secondary font-medium">{label}
       <input required autoComplete="one-time-code" inputMode={view === "confirm" ? "numeric" : "text"} value={code} onChange={(e) => setCode(e.target.value)} className={input} />
     </label>
   );

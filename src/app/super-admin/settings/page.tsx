@@ -57,7 +57,7 @@ export default function SettingsPage() {
         
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
-            <label className="text-xs text-muted font-medium">Current Password</label>
+            <label className="text-sm text-secondary font-medium">Current Password</label>
             <input 
               type="password" 
               required 
@@ -67,7 +67,7 @@ export default function SettingsPage() {
             />
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-xs text-muted font-medium">New Password</label>
+            <label className="text-sm text-secondary font-medium">New Password</label>
             <input 
               type="password" 
               required 
@@ -77,7 +77,7 @@ export default function SettingsPage() {
             />
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-xs text-muted font-medium">Confirm New Password</label>
+            <label className="text-sm text-secondary font-medium">Confirm New Password</label>
             <input 
               type="password" 
               required 

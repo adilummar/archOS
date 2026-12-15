@@ -141,7 +141,7 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
         {isEditing ? (
           <div className="col-span-2 grid grid-cols-2 gap-6 m-stack">
             <div>
-              <label className="text-xs text-muted font-medium block mb-1">Firm Name</label>
+              <label className="text-sm text-secondary font-medium block mb-1">Firm Name</label>
               <input 
                 type="text" 
                 value={editData.name} 
@@ -150,7 +150,7 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
               />
             </div>
             <div>
-              <label className="text-xs text-muted font-medium block mb-1">Contact Email</label>
+              <label className="text-sm text-secondary font-medium block mb-1">Contact Email</label>
               <input 
                 type="email" 
                 value={editData.email} 
@@ -159,7 +159,7 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
               />
             </div>
             <div>
-              <label className="text-xs text-muted font-medium block mb-1">Contact Phone</label>
+              <label className="text-sm text-secondary font-medium block mb-1">Contact Phone</label>
               <input 
                 type="text" 
                 value={editData.phone} 
@@ -168,7 +168,7 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
               />
             </div>
             <div>
-              <label className="text-xs text-muted font-medium block mb-1">Address</label>
+              <label className="text-sm text-secondary font-medium block mb-1">Address</label>
               <input 
                 type="text" 
                 value={editData.address} 
@@ -195,33 +195,33 @@ export default function FirmDetailPage({ params }: { params: Promise<{ firmId: s
         ) : (
           <>
             <div>
-              <label className="text-xs text-muted font-medium block mb-1">Sign-in</label>
+              <label className="text-sm text-secondary font-medium block mb-1">Sign-in</label>
               <span className={`px-2 py-1 text-xs rounded-full font-medium ${firm.status === 'ACTIVE' ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
                 {firm.status === 'ACTIVE' ? 'Allowed' : firm.archivedAt ? 'Archived' : 'Suspended by you'}
               </span>
             </div>
             <div>
-              <label className="text-xs text-muted font-medium block mb-1">Workspace Slug</label>
+              <label className="text-sm text-secondary font-medium block mb-1">Workspace Slug</label>
               <div className="text-primary font-medium">{firm.slug}</div>
             </div>
             <div>
-              <label className="text-xs text-muted font-medium block mb-1">Onboarding State</label>
+              <label className="text-sm text-secondary font-medium block mb-1">Onboarding State</label>
               <div className="text-primary font-medium">{firm.onboardingState}</div>
             </div>
             <div>
-              <label className="text-xs text-muted font-medium block mb-1">Created At</label>
+              <label className="text-sm text-secondary font-medium block mb-1">Created At</label>
               <div className="text-primary font-medium">{new Date(firm.createdAt).toLocaleString()}</div>
             </div>
             <div>
-              <label className="text-xs text-muted font-medium block mb-1">Address</label>
+              <label className="text-sm text-secondary font-medium block mb-1">Address</label>
               <div className="text-primary font-medium">{firm.address || "N/A"}</div>
             </div>
             <div>
-              <label className="text-xs text-muted font-medium block mb-1">Contact Email</label>
+              <label className="text-sm text-secondary font-medium block mb-1">Contact Email</label>
               <div className="text-primary font-medium">{firm.email}</div>
             </div>
             <div>
-              <label className="text-xs text-muted font-medium block mb-1">Contact Phone</label>
+              <label className="text-sm text-secondary font-medium block mb-1">Contact Phone</label>
               <div className="text-primary font-medium">{firm.phone || "N/A"}</div>
             </div>
           </>

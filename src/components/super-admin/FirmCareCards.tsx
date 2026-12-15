@@ -12,7 +12,7 @@ const dangerButton = "px-4 py-2 rounded font-medium bg-danger text-white hover:b
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Please try again.");
 
 function Item({ label, children }: { label: string; children: ReactNode }) {
-  return <div><div className="text-xs text-muted font-medium mb-1">{label}</div><div className="text-primary font-medium">{children}</div></div>;
+  return <div><div className="text-sm text-secondary font-medium mb-1">{label}</div><div className="text-primary font-medium">{children}</div></div>;
 }
 
 /** Usage, and the Super Admin's own notes. */

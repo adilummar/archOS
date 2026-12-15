@@ -19,7 +19,7 @@ export const plainButton = "px-4 py-2 border border-border rounded font-medium t
 export const inputClass = "p-2 border border-border rounded bg-canvas text-primary text-sm font-normal w-full";
 
 export function Field({ label, wide, children }: { label: string; wide?: boolean; children: ReactNode }) {
-  return <label className={`flex flex-col gap-1 text-xs text-muted font-medium ${wide ? "col-span-2" : ""}`}>{label}{children}</label>;
+  return <label className={`flex flex-col gap-1 text-sm text-secondary font-medium ${wide ? "col-span-2" : ""}`}>{label}{children}</label>;
 }
 
 export function ErrorBox({ text }: { text: string }) {

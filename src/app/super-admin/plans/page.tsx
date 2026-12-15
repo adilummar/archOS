@@ -71,16 +71,16 @@ export default function PlansPage() {
       {editing !== null && (
         <form onSubmit={save} className="bg-surface border border-border p-6 rounded-lg mb-6 grid grid-cols-2 gap-4 m-stack">
           <h2 className="text-lg font-medium col-span-2">{editing === NEW ? "New plan" : `Edit ${editedPlan?.name ?? "plan"}`}</h2>
-          <label className="flex flex-col gap-1 text-xs text-muted font-medium">Name
+          <label className="flex flex-col gap-1 text-sm text-secondary font-medium">Name
             <input required maxLength={60} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={`${input} text-sm font-normal`} />
           </label>
-          <label className="flex flex-col gap-1 text-xs text-muted font-medium">Note (optional)
+          <label className="flex flex-col gap-1 text-sm text-secondary font-medium">Note (optional)
             <input maxLength={200} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className={`${input} text-sm font-normal`} />
           </label>
-          <label className="flex flex-col gap-1 text-xs text-muted font-medium">Live projects (empty = no limit)
+          <label className="flex flex-col gap-1 text-sm text-secondary font-medium">Live projects (empty = no limit)
             <input type="number" min={1} step={1} value={form.projectLimit} onChange={(e) => setForm({ ...form, projectLimit: e.target.value })} className={`${input} text-sm font-normal`} />
           </label>
-          <label className="flex flex-col gap-1 text-xs text-muted font-medium">Price per month in ₹, before GST (optional)
+          <label className="flex flex-col gap-1 text-sm text-secondary font-medium">Price per month in ₹, before GST (optional)
             <input type="number" min={0} step="0.01" value={form.monthlyPrice} onChange={(e) => setForm({ ...form, monthlyPrice: e.target.value })} className={`${input} text-sm font-normal`} />
           </label>
           <label className="flex items-center gap-2 col-span-2">

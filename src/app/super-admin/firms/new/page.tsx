@@ -81,11 +81,11 @@ export default function NewFirmPage() {
           <h2 className="text-lg font-medium mb-4 pb-2 border-b border-border">Firm Details</h2>
           <div className="grid grid-cols-2 gap-4 m-stack">
             <div className="flex flex-col gap-1">
-              <label className="text-xs text-muted font-medium">Firm Name *</label>
+              <label className="text-sm text-secondary font-medium">Firm Name *</label>
               <input name="name" required className="p-2 border border-border rounded bg-canvas text-primary" />
             </div>
             <div className="flex flex-col gap-1 col-span-2">
-              <label className="text-xs text-muted font-medium">Subscription Plan *</label>
+              <label className="text-sm text-secondary font-medium">Subscription Plan *</label>
               <select name="planType" required className="p-2 border border-border rounded bg-canvas text-primary">
                 {plans.filter((p) => p.isActive).map((p) => (
                   <option key={p.key} value={p.key}>{p.name} ({p.projectLimit === null ? "no limit" : liveProjectsText(p.projectLimit)})</option>
@@ -94,15 +94,15 @@ export default function NewFirmPage() {
               <p className="text-xs text-muted">The free trial lasts {TRIAL_DAYS} days. A firm on any other plan has {GRACE_DAYS} days to make its first payment.</p>
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-xs text-muted font-medium">Firm Email *</label>
+              <label className="text-sm text-secondary font-medium">Firm Email *</label>
               <input name="email" type="email" required className="p-2 border border-border rounded bg-canvas text-primary" />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-xs text-muted font-medium">Firm Phone</label>
+              <label className="text-sm text-secondary font-medium">Firm Phone</label>
               <input name="phone" type="tel" inputMode="tel" pattern="\+?[0-9 ()\-.]{7,40}" title="A phone number, for example +91 98765 43210" className="p-2 border border-border rounded bg-canvas text-primary" />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-xs text-muted font-medium">Firm Address</label>
+              <label className="text-sm text-secondary font-medium">Firm Address</label>
               <input name="address" className="p-2 border border-border rounded bg-canvas text-primary" />
             </div>
           </div>
@@ -113,11 +113,11 @@ export default function NewFirmPage() {
           <p className="text-xs text-muted mb-4">This creates the first admin user with a temporary password, shown once on the next screen. Nothing is emailed: you pass it on, and they must change it at first sign-in.</p>
           <div className="grid grid-cols-2 gap-4 m-stack">
             <div className="flex flex-col gap-1">
-              <label className="text-xs text-muted font-medium">Admin Name *</label>
+              <label className="text-sm text-secondary font-medium">Admin Name *</label>
               <input name="adminName" required className="p-2 border border-border rounded bg-canvas text-primary" />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-xs text-muted font-medium">Admin Email *</label>
+              <label className="text-sm text-secondary font-medium">Admin Email *</label>
               <input name="adminEmail" type="email" required className="p-2 border border-border rounded bg-canvas text-primary" />
             </div>
           </div>

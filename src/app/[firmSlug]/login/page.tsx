@@ -1,10 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useRouter, useParams } from "next/navigation";
-import { motion } from "framer-motion";
-import { Building2, LogIn, Eye, EyeOff } from "lucide-react";
+import { LogIn, Eye, EyeOff } from "lucide-react";
+import { AuthCard, AuthError, authButtonStyle, authInputStyle, authLabelStyle } from "@/components/auth/AuthCard";
 import { ToastProvider } from "@/components/shared/Toast";
 import { toast } from "@/lib/store/toast.store";
 import { useAuthStore } from "@/lib/store/auth.store";
@@ -142,190 +141,36 @@ export default function LoginPage() {
   return (
     <>
       <ToastProvider />
-      <div
-        style={{
-          minHeight: "100vh",
-          background: "var(--color-bg-canvas)",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          padding: "24px",
-        }}
-      >
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-          style={{ width: "100%", maxWidth: 420 }}
-        >
-          {/* Card */}
-          <div
-            style={{
-              background: "var(--color-bg-card)",
-              border: "1px solid var(--color-border)",
-              borderRadius: "var(--radius-lg)",
-              padding: "36px 32px",
-            }}
-          >
-            {/* Header */}
-            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 32 }}>
-              <div
-                style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: "var(--radius-md)",
-                  background: "var(--color-accent-muted)",
-                  border: "1px solid var(--color-accent-strong)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  color: "var(--color-accent)",
-                  flexShrink: 0,
-                }}
-              >
-                <Building2 size={18} strokeWidth={1.5} />
-              </div>
-              <div>
-                <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: 0, textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                  Arch OS
-                </p>
-                <h1 style={{ fontSize: "var(--text-xl)", fontFamily: "var(--font-display)", fontWeight: 700, color: "var(--color-text-primary)", margin: 0, letterSpacing: "-0.02em" }}>
-                  Sign in
-                </h1>
-              </div>
-            </div>
-
-            {/* Error */}
-            {error && (
-              <div
-                style={{
-                  padding: "10px 14px",
-                  background: "rgba(239,68,68,0.1)",
-                  border: "1px solid rgba(239,68,68,0.3)",
-                  borderRadius: "var(--radius-sm)",
-                  color: "#ef4444",
-                  fontSize: "var(--text-sm)",
-                  marginBottom: 20,
-                }}
-              >
-                {error}
-              </div>
-            )}
-
-            {/* Form */}
-            <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              {/* Email */}
-              <div>
-                <label style={{ display: "block", fontSize: "var(--text-sm)", fontWeight: 500, color: "var(--color-text-secondary)", marginBottom: 6 }}>
-                  Email
-                </label>
-                <input name="email" type="text"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@123 or you@firm.com"
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  required
-                  disabled={loading}
-                  style={{
-                    width: "100%",
-                    padding: "9px 12px",
-                    borderRadius: "var(--radius-sm)",
-                    border: "1px solid var(--color-border)",
-                    background: "var(--color-bg-input)",
-                    color: "var(--color-text-primary)",
-                    fontSize: "var(--text-base)",
-                    outline: "none",
-                    boxSizing: "border-box",
-                  }}
-                />
-              </div>
-
-              {/* Password */}
-              <div>
-                <label style={{ display: "block", fontSize: "var(--text-sm)", fontWeight: 500, color: "var(--color-text-secondary)", marginBottom: 6 }}>
-                  Password
-                </label>
-                <div style={{ position: "relative" }}>
-                  <input name="password" type={showPassword ? "text" : "password"}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    autoComplete="current-password"
-                    required
-                    disabled={loading}
-                    style={{
-                      width: "100%",
-                      padding: "9px 40px 9px 12px",
-                      borderRadius: "var(--radius-sm)",
-                      border: "1px solid var(--color-border)",
-                      background: "var(--color-bg-input)",
-                      color: "var(--color-text-primary)",
-                      fontSize: "var(--text-base)",
-                      outline: "none",
-                      boxSizing: "border-box",
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    style={{
-                      position: "absolute",
-                      right: 10,
-                      top: "50%",
-                      transform: "translateY(-50%)",
-                      background: "none",
-                      border: "none",
-                      cursor: "pointer",
-                      color: "var(--color-text-muted)",
-                      padding: 0,
-                      display: "flex",
-                    }}
-                  >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Submit */}
-              <button
-                type="submit"
-                disabled={loading}
-                style={{
-                  marginTop: 4,
-                  width: "100%",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 8,
-                  padding: "11px 20px",
-                  borderRadius: "var(--radius-md)",
-                  background: loading ? "var(--color-bg-card-hover)" : "var(--color-accent)",
-                  color: loading ? "var(--color-text-muted)" : "white",
-                  border: "none",
-                  fontSize: "var(--text-base)",
-                  fontWeight: 600,
-                  cursor: loading ? "not-allowed" : "pointer",
-                  transition: "background var(--duration-fast)",
-                }}
-              >
-                {loading ? (
-                  <span style={{ width: 16, height: 16, border: "2px solid currentColor", borderTopColor: "transparent", borderRadius: "50%", animation: "spin 0.7s linear infinite", display: "inline-block" }} />
-                ) : (
-                  <LogIn size={16} strokeWidth={2} />
-                )}
-                {loading ? "Signing in…" : "Sign in"}
-              </button>
-            </form>
+      <AuthCard title="Sign in">
+        {error && <AuthError>{error}</AuthError>}
+        <form onSubmit={handleSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div>
+            <label htmlFor="email" style={authLabelStyle}>Email</label>
+            <input id="email" name="email" type="text" value={email} onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@firm.com" autoComplete="username" autoCapitalize="none" autoCorrect="off" required disabled={loading} style={authInputStyle} />
           </div>
-        </motion.div>
-
+          <div>
+            <label htmlFor="password" style={authLabelStyle}>Password</label>
+            <div style={{ position: "relative" }}>
+              <input id="password" name="password" type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••" autoComplete="current-password" required disabled={loading} style={{ ...authInputStyle, padding: "9px 40px 9px 12px" }} />
+              <button type="button" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword((v) => !v)}
+                style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "var(--color-text-secondary)", padding: 0, display: "flex" }}>
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+          </div>
+          <button type="submit" disabled={loading} style={authButtonStyle(loading)}>
+            {loading ? (
+              <span style={{ width: 16, height: 16, border: "2px solid currentColor", borderTopColor: "transparent", borderRadius: "50%", animation: "spin 0.7s linear infinite", display: "inline-block" }} />
+            ) : (
+              <LogIn size={16} strokeWidth={2} />
+            )}
+            {loading ? "Signing in…" : "Sign in"}
+          </button>
+        </form>
         <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-      </div>
+      </AuthCard>
     </>
   );
 }
-
-
