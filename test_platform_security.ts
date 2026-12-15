@@ -23,7 +23,7 @@ const newFirm = (name: string, extra: object = {}) => PlatformService.createFirm
 async function main() {
   console.log("\n[1] Creating a firm");
   const name = uid("SaaS Test");
-  const firm = await newFirm(name, { planType: "professional", phone: "123" });
+  const firm = await newFirm(name, { planType: "professional", phone: "+91 98765 43210" });
   const admin = await prisma.user.findFirstOrThrow({ where: { firmId: firm.id } });
   check(firm.planType === "professional", "the chosen plan is saved");
   check((await PlatformService.listFirms()).find((f) => f.id === firm.id)?.planType === "professional", "the firms list shows the plan");
@@ -58,7 +58,7 @@ async function main() {
   await getAuthContext(staff.id); // now cached
   await updateUser(ctx, staff.id, { password: "reset-by-admin" });
   await expectError(() => getAuthContext(staff.id), (e) => e.message === "PASSWORD_CHANGE_REQUIRED", "a reset by the firm's admin locks the open session at once");
-  await updateUser(ctx, staff.id, { phone: "999" });
+  await updateUser(ctx, staff.id, { phone: "9876543299" });
   check((await prisma.user.findUniqueOrThrow({ where: { id: staff.id } })).mustChangePassword, "an ordinary edit does not lift it");
   await updateUser(ctx, admin.id, { password: "admins-new-one" });
   check((await getAuthContext(admin.id)).userId === admin.id, "an admin changing their own password is not locked");
@@ -69,8 +69,8 @@ async function main() {
 
   console.log("\n[4] Changes and their record");
   await expectError(() => PlatformService.updateFirm(actor, firm.id, { status: "SUSPENDED" }), status(400), "an edit cannot change the status");
-  await PlatformService.updateFirm(actor, firm.id, { phone: "456", planType: "enterprise" });
-  await PlatformService.updateFirm(actor, firm.id, { phone: "456" });
+  await PlatformService.updateFirm(actor, firm.id, { phone: "+91 98765 45600", planType: "enterprise" });
+  await PlatformService.updateFirm(actor, firm.id, { phone: "+91 98765 45600" });
   await PlatformService.updateFirmFeatures(actor, firm.id, ["DASHBOARD", "PROJECTS", "TASKS", "STAFF", "ALERTS"]);
   await PlatformService.setFirmStatus(actor, firm.id, "SUSPENDED");
   await expectError(() => getAuthContext(admin.id), (e) => e.message === "FIRM_SUSPENDED", "suspending locks the firm at once");

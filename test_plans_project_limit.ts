@@ -37,7 +37,7 @@ async function main() {
   await expectError(() => PlatformService.createFirmWithAdmin(actor, parseNewFirm({ name: "x", adminName: "A", adminEmail: `${uid("a")}@t.local`, planType: "gold" })), status(400), "a firm cannot be put on a plan that does not exist");
   await PlanService.updatePlan(actor, plan.key, { isActive: false });
   await expectError(() => PlatformService.createFirmWithAdmin(actor, parseNewFirm({ name: "x", adminName: "A", adminEmail: `${uid("a")}@t.local`, planType: plan.key })), status(400), "nor on one that is no longer offered");
-  await PlatformService.updateFirm(actor, firm.id, { planType: plan.key, phone: "77" });
+  await PlatformService.updateFirm(actor, firm.id, { planType: plan.key, phone: "+91 98765 00077" });
   check(true, "a firm already on it can still be edited");
 
   const admin = await prisma.user.update({ where: { email: adminEmail }, data: { mustChangePassword: false } });
