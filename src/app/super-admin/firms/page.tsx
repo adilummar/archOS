@@ -6,6 +6,7 @@ import { statusLabel } from "@/lib/status-label";
 import { isAtLimit } from "@/lib/project-usage";
 import { STATE_LABELS, statusText, type SubscriptionStatus } from "@/lib/subscription";
 import { plainButton, stateBadge } from "@/components/super-admin/platform-ui";
+import { Pager, SearchBox } from "@/components/super-admin/ListControls";
 
 function SubscriptionCell({ status }: { status: SubscriptionStatus }) {
   return (
@@ -17,32 +18,42 @@ function SubscriptionCell({ status }: { status: SubscriptionStatus }) {
 }
 
 export default function FirmsPage() {
-  const [firms, setFirms] = useState<any[]>([]);
+  const [shown, setShown] = useState<any[]>([]);
+  const [meta, setMeta] = useState({ total: 0, archivedCount: 0, page: 1, pageSize: 25 });
   const [showArchived, setShowArchived] = useState(false);
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const router = useRouter();
 
   useEffect(() => {
-    fetch("/api/v1/platform/firms").then(r => {
+    let current = true;
+    const params = new URLSearchParams({ page: String(page), pageSize: "25", ...(q ? { q } : {}), ...(showArchived ? { archived: "1" } : {}) });
+    fetch(`/api/v1/platform/firms?${params}`).then(r => {
       if (r.status === 401 || r.status === 403) {
         router.push("/super-admin/login");
         return null;
       }
-      return r.json();
+      return r.ok ? r.json() : Promise.reject();
     }).then(d => {
-      if (d && d.data) setFirms(d.data);
-    });
-  }, [router]);
+      if (!current || !d) return;
+      setShown(d.data);
+      setMeta(d.meta);
+      setState("ready");
+    }).catch(() => { if (current) setState("error"); });
+    return () => { current = false; };
+  }, [router, q, page, showArchived]);
 
-  const archived = firms.filter((f) => f.archivedAt);
-  const shown = showArchived ? archived : firms.filter((f) => !f.archivedAt);
+  const archived = { length: meta.archivedCount };
 
   return (
     <div className="max-w-5xl">
       <div className="flex items-center justify-between mb-6 m-wrap">
         <h1 className="text-2xl font-bold">{showArchived ? "Archived firms" : "Firms"}</h1>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
+          <SearchBox value={q} onSearch={(v) => { setPage(1); setQ(v); }} placeholder="Search name, web address or admin email" />
           {(archived.length > 0 || showArchived) && (
-            <button type="button" onClick={() => setShowArchived(!showArchived)} className={plainButton}>{showArchived ? "Back to firms" : `Archived (${archived.length})`}</button>
+            <button type="button" onClick={() => { setPage(1); setShowArchived(!showArchived); }} className={plainButton}>{showArchived ? "Back to firms" : `Archived (${archived.length})`}</button>
           )}
           <Link href="/super-admin/firms/new" className="px-4 py-2 bg-accent text-white rounded font-medium hover:bg-accent-muted transition-colors">
             Create Firm
@@ -82,6 +93,9 @@ export default function FirmsPage() {
           </tbody>
         </table>
       </div>
+      {state === "error" && <p className="mt-4 text-danger">The firms could not be loaded. Try again.</p>}
+      {state === "ready" && shown.length === 0 && <p className="mt-4 text-muted">{q ? "No firm matches your search." : showArchived ? "No archived firms." : "No firms yet."}</p>}
+      <Pager page={meta.page} pageSize={meta.pageSize} total={meta.total} onPage={setPage} />
     </div>
   );
 }

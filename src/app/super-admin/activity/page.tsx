@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AUDIT_LABELS, AUDIT_WARN } from "@/lib/platform-audit-labels";
+import { Pager, SearchBox } from "@/components/super-admin/ListControls";
 
 interface AuditRow {
   id: string;
@@ -16,16 +17,20 @@ interface AuditRow {
 
 export default function ActivityPage() {
   const [rows, setRows] = useState<AuditRow[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [total, setTotal] = useState(0);
+  const [pageSize, setPageSize] = useState(50);
+  const [page, setPage] = useState(1);
+  const [q, setQ] = useState("");
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
 
-  const load = useCallback(async (after: string | null) => {
+  const load = useCallback(async (p: number, query: string) => {
     try {
-      const res = await fetch(`/api/v1/platform/audit${after ? `?cursor=${encodeURIComponent(after)}` : ""}`);
+      const res = await fetch(`/api/v1/platform/audit?page=${p}${query ? `&q=${encodeURIComponent(query)}` : ""}`);
       if (!res.ok) throw new Error();
       const { data } = await res.json();
-      setRows((prev) => (after ? [...prev, ...data.rows] : data.rows));
-      setCursor(data.nextCursor);
+      setRows(data.rows);
+      setTotal(data.total);
+      setPageSize(data.pageSize);
       setState("ready");
     } catch {
       setState("error");
@@ -33,16 +38,17 @@ export default function ActivityPage() {
   }, []);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- state is set after the request answers
-  useEffect(() => { void load(null); }, [load]);
+  useEffect(() => { void load(page, q); }, [load, page, q]);
 
   return (
     <div className="max-w-5xl">
       <h1 className="text-2xl font-bold mb-2">Activity</h1>
-      <p className="text-muted mb-6">Everything done in this portal. Entries cannot be edited or deleted, and stay after a firm is removed.</p>
+      <p className="text-muted mb-4">Everything done in this portal. Entries cannot be edited or deleted, and stay after a firm is removed.</p>
+      <div className="mb-4"><SearchBox value={q} onSearch={(v) => { setPage(1); setQ(v); }} placeholder="Search by what, firm, details or person" /></div>
 
-      {state === "error" && <div className="mb-4 p-3 bg-danger/10 text-danger rounded border border-danger/20">Could not load the activity. <button className="underline" onClick={() => load(null)}>Try again</button></div>}
-      {state === "loading" && <p className="text-muted">Loading...</p>}
-      {state === "ready" && rows.length === 0 && <p className="text-muted">Nothing recorded yet.</p>}
+      {state === "error" && <div className="mb-4 p-3 bg-danger/10 text-danger rounded border border-danger/20">Could not load the activity. <button className="underline" onClick={() => load(page, q)}>Try again</button></div>}
+      {state === "loading" && <p className="text-muted">Loading…</p>}
+      {state === "ready" && rows.length === 0 && <p className="text-muted">{q ? "Nothing matches your search." : "Nothing recorded yet."}</p>}
 
       {rows.length > 0 && (
         <div className="bg-surface border border-border rounded-lg overflow-x-auto">
@@ -72,9 +78,7 @@ export default function ActivityPage() {
           </table>
         </div>
       )}
-      {cursor && state === "ready" && (
-        <button onClick={() => load(cursor)} className="mt-4 px-4 py-2 border border-border rounded font-medium text-primary hover:bg-canvas transition-colors">Show older</button>
-      )}
+      {state === "ready" && <Pager page={page} pageSize={pageSize} total={total} onPage={setPage} />}
     </div>
   );
 }

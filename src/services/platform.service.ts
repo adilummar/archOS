@@ -134,9 +134,33 @@ export const PlatformService = {
     });
   },
 
+  /** Without `page`: every firm (older callers). With it: one page of `pageSize` firms, matching `q` (name, web address or admin email), archived or not. */
   async listFirms() {
+    return (await PlatformService.listFirmsPage()).rows;
+  },
+
+  async listFirmsPage(opts: { q?: string; archived?: boolean; page?: number; pageSize?: number } = {}) {
+    const paged = opts.page !== undefined;
+    const pageSize = Math.min(100, Math.max(1, Math.floor(opts.pageSize ?? 25) || 25));
+    const page = Math.max(1, Math.floor(opts.page ?? 1) || 1);
+    const q = opts.q?.trim().slice(0, 100);
+    const where: Prisma.FirmWhereInput | undefined = paged
+      ? {
+          archivedAt: opts.archived ? { not: null } : null,
+          ...(q ? { OR: [
+            { name: { contains: q, mode: "insensitive" } },
+            { slug: { contains: q, mode: "insensitive" } },
+            { users: { some: { role: "admin", email: { contains: q, mode: "insensitive" } } } },
+          ] } : {}),
+        }
+      : undefined;
+    const [total, archivedCount] = paged
+      ? await Promise.all([platformPrisma.firm.count({ where }), platformPrisma.firm.count({ where: { archivedAt: { not: null } } })])
+      : [0, 0];
     const firms = await platformPrisma.firm.findMany({
-      orderBy: { createdAt: 'desc' },
+      where,
+      ...(paged ? { skip: (page - 1) * pageSize, take: pageSize } : {}),
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: {
         id: true,
         name: true,
@@ -158,9 +182,10 @@ export const PlatformService = {
       }
     });
     const today = todayInIndia();
-    return firms.map(({ _count, plan, projectLimitOverride, subscription, ...f }) => ({
+    const rows = firms.map(({ _count, plan, projectLimitOverride, subscription, ...f }) => ({
       ...f, subscription: firmStatusOf({ status: f.status, subscription }, today), planName: plan.name, liveProjects: _count.projects, projectLimit: effectiveLimit(plan.projectLimit, projectLimitOverride),
     }));
+    return { rows, meta: { total, archivedCount, page, pageSize } };
   },
 
   async updateFirm(actor: PlatformActor, id: string, body: unknown) {

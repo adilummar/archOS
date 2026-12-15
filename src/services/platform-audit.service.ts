@@ -39,13 +39,32 @@ export async function recordPlatformAudit(
 const PAGE = 50;
 
 /** Newest first; pass the last row's id as `cursor` for the next page. */
-export async function listPlatformAudit(opts: { cursor?: string; firmId?: string } = {}) {
+export async function listPlatformAudit(opts: { cursor?: string; firmId?: string; q?: string; page?: number } = {}) {
+  const q = opts.q?.trim().slice(0, 100);
+  const where: Prisma.PlatformAuditLogWhereInput = {
+    ...(opts.firmId ? { firmId: opts.firmId } : {}),
+    ...(q ? { OR: [
+      { adminEmail: { contains: q, mode: "insensitive" } },
+      { firmName: { contains: q, mode: "insensitive" } },
+      { detail: { contains: q, mode: "insensitive" } },
+      { action: { contains: q.toLowerCase().replace(/\s+/g, "_") } },
+    ] } : {}),
+  };
+  // Numbered pages (the Activity screen): a page and the total. Without `page`, the cursor behaviour the firm screen uses.
+  if (opts.page !== undefined) {
+    const page = Math.max(1, Math.floor(opts.page) || 1);
+    const [rows, total] = await Promise.all([
+      platformPrisma.platformAuditLog.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: PAGE, skip: (page - 1) * PAGE }),
+      platformPrisma.platformAuditLog.count({ where }),
+    ]);
+    return { rows, nextCursor: null as string | null, total, page, pageSize: PAGE };
+  }
   const rows = await platformPrisma.platformAuditLog.findMany({
-    where: opts.firmId ? { firmId: opts.firmId } : undefined,
+    where,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: PAGE + 1,
     ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
   });
   const page = rows.slice(0, PAGE);
-  return { rows: page, nextCursor: rows.length > PAGE ? page[page.length - 1].id : null };
+  return { rows: page, nextCursor: rows.length > PAGE ? page[page.length - 1].id : null, total: undefined as number | undefined, page: undefined as number | undefined, pageSize: PAGE };
 }

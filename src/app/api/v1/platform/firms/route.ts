@@ -6,8 +6,10 @@ import { PlatformService, requirePlatformActor, requirePlatformAuth } from "@/se
 export async function GET(req: NextRequest) {
   try {
     await requirePlatformAuth();
-    const firms = await PlatformService.listFirms();
-    return NextResponse.json({ data: firms });
+    const p = req.nextUrl.searchParams;
+    const result = await PlatformService.listFirmsPage({ q: p.get("q") ?? undefined, archived: p.get("archived") === "1", page: p.get("page") ? Number(p.get("page")) : undefined, pageSize: p.get("pageSize") ? Number(p.get("pageSize")) : undefined });
+    // Without ?page= the answer is every firm, as before; with it, one page and the totals.
+    return NextResponse.json(p.get("page") ? { data: result.rows, meta: result.meta } : { data: result.rows });
   } catch (err) {
     return platformErrorResponse(err, "firms");
   }
