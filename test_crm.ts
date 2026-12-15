@@ -113,7 +113,9 @@ async function main() {
   await expectError(() => make(admin, l1.id, c1.id), says("lead's own client", 409), "the project must be for that client");
   const before = await prisma.project.count({ where: { firmId: firm.id } });
   const race = await Promise.allSettled([make(tl, l1.id, linked.clientId!), make(tl, l1.id, linked.clientId!)]);
-  check(race.filter((r) => r.status === "fulfilled").length === 1 && (await prisma.project.count({ where: { firmId: firm.id } })) === before + 1, "two clicks at the same moment make one project");
+  // Since the double-submit guard, the second click may also succeed: it then answers with the SAME project.
+  const madeIds = new Set(race.filter((r) => r.status === "fulfilled").map((r) => (r as PromiseFulfilledResult<{ id: string }>).value.id));
+  check(madeIds.size === 1 && (await prisma.project.count({ where: { firmId: firm.id } })) === before + 1, "two clicks at the same moment make one project");
   const done = await Leads.getLead(tl, l1.id);
   check(done.project?.name === "Menon Villa" && done.notes.some((n) => n.text === "Became the project Menon Villa"), "the lead shows its project");
   check(!JSON.stringify(await prisma.activityLog.findMany({ where: { firmId: firm.id } })).includes("450000"), "no amount in the activity log");
