@@ -90,6 +90,7 @@ export const PlatformService = {
       }
 
       await assertPlanOffered(tx, input.planType);
+      await assertFirmNameFree(tx, input.name);
 
       // 2. Create Firm
       const firm = await tx.firm.create({

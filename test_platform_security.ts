@@ -24,6 +24,9 @@ async function main() {
   console.log("\n[1] Creating a firm");
   const name = uid("SaaS Test");
   const firm = await newFirm(name, { planType: "professional", phone: "+91 98765 43210" });
+  const firmsBefore = await prisma.firm.count();
+  await expectError(() => newFirm(`  ${name.toUpperCase()}  `), status(409), "a second firm with the same name (other case and spacing) is refused");
+  check((await prisma.firm.count()) === firmsBefore, "and nothing is created");
   const admin = await prisma.user.findFirstOrThrow({ where: { firmId: firm.id } });
   check(firm.planType === "professional", "the chosen plan is saved");
   check((await PlatformService.listFirms()).find((f) => f.id === firm.id)?.planType === "professional", "the firms list shows the plan");
