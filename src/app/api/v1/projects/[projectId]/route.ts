@@ -16,7 +16,7 @@ function mapProject(p: any) {
 
   return {
     ...p,
-    description: cleanDescription !== undefined ? cleanDescription : p.description,
+    description: cleanDescription !== undefined ? cleanDescription : ProjectService.briefWhenNoClean(p.description),
     plotArea: p.plotArea || plotArea || undefined,
     projectArea: p.projectArea || projectArea || undefined,
     keyConstraints: p.keyConstraints || keyConstraints || undefined,

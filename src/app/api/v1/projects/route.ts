@@ -13,7 +13,7 @@ export const GET = withAuth(async (ctx, req) => {
     const { cleanDescription, plotArea, projectArea, keyConstraints, cancellationReason, cancelledAt, cancelledById } = ProjectService.extractProjectMeta(p.description);
     return {
       ...p,
-      description: cleanDescription !== undefined ? cleanDescription : p.description,
+      description: cleanDescription !== undefined ? cleanDescription : ProjectService.briefWhenNoClean(p.description),
       plotArea: p.plotArea || plotArea || undefined,
       projectArea: p.projectArea || projectArea || undefined,
       keyConstraints: p.keyConstraints || keyConstraints || undefined,
@@ -65,7 +65,7 @@ export const POST = withAuth(async (ctx, req) => {
   return NextResponse.json(
     {
       ...project,
-      description: cleanDescription !== undefined ? cleanDescription : project.description,
+      description: cleanDescription !== undefined ? cleanDescription : ProjectService.briefWhenNoClean(project.description),
       plotArea: (project as any).plotArea || plotArea || undefined,
       projectArea: (project as any).projectArea || projectArea || undefined,
       keyConstraints: (project as any).keyConstraints || keyConstraints || undefined,

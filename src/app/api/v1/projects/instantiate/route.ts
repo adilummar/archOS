@@ -17,7 +17,7 @@ export const POST = withAuth(async (ctx, req) => {
   return NextResponse.json(
     {
       ...project,
-      description: cleanDescription !== undefined ? cleanDescription : project.description,
+      description: cleanDescription !== undefined ? cleanDescription : ProjectService.briefWhenNoClean(project.description),
       plotArea: (project as any).plotArea || plotArea || undefined,
       projectArea: (project as any).projectArea || projectArea || undefined,
       keyConstraints: (project as any).keyConstraints || keyConstraints || undefined,
