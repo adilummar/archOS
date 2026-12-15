@@ -287,6 +287,8 @@ export function extractProjectMeta(desc: string | null | undefined): {
   }
 }
 
+export { briefWhenNoClean } from "@/lib/project-brief";
+
 export function embedProjectMeta(
   desc: string | null | undefined,
   metaUpdates: {
@@ -1402,6 +1404,9 @@ export async function deleteProjectDraft(ctx: AuthContext) {
   });
 }
 
+/** Two creates with the same name, client and template inside this window are one project (a double submit), not two. */
+const DUPLICATE_PROJECT_WINDOW_MS = 20_000;
+
 export async function instantiateProjectFromTemplate(ctx: AuthContext, data: {
   templateId: string;
   name: string;
@@ -1513,6 +1518,27 @@ export async function instantiateProjectFromTemplate(ctx: AuthContext, data: {
 
     const staffIds = data.staffIds ?? [];
     if (staffIds.length > 0) { await validateStaffIds(tx, ctx.firmId, staffIds); }
+
+    // A double click or a retry must not make a second identical project. Requests from one person for one firm queue up here, so the
+    // second one sees the first one's project (committed) and answers with it instead of creating another.
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${"project_create:" + ctx.firmId + ":" + ctx.userId}))::text AS locked`;
+    const duplicate = await tx.project.findFirst({
+      where: {
+        firmId: ctx.firmId,
+        name: { equals: data.name.trim(), mode: "insensitive" },
+        clientId: data.clientId ?? null,
+        templateId: template.id,
+        createdAt: { gt: new Date(Date.now() - DUPLICATE_PROJECT_WINDOW_MS) },
+      },
+      select: { id: true },
+    });
+    if (duplicate) {
+      const existing = await tx.project.findFirst({
+        where: { id: duplicate.id, firmId: ctx.firmId },
+        include: { stages: { orderBy: { order: "asc" }, include: { tasks: { orderBy: { order: "asc" } } } } },
+      });
+      if (existing) return redactProjectFinance(ctx.role, existing);
+    }
 
     const linkLead = data.leadId ? await claimLeadTx(tx, ctx, String(data.leadId), data.clientId) : null;
     await assertProjectSlotTx(tx, ctx.firmId); // every new project is live (active or on hold)

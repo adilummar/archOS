@@ -365,8 +365,11 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
     }
   };
 
+  const submittingRef = useRef(false);
   const handleSubmit = async () => {
     if (!firm || !user) return;
+    // A second click before the first answer (state has not re-rendered yet) must do nothing: a ref changes at once.
+    if (submittingRef.current) return;
     setError("");
     if (missing.length > 0) {
       setShowMissing(true);
@@ -387,6 +390,7 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
       return setError("Expected completion cannot be before the start date.");
     }
 
+    submittingRef.current = true;
     try {
       let finalClientId = form.clientId;
       let finalClientName = selectedClient?.name ?? "Client";
@@ -443,6 +447,7 @@ export function NewProjectDrawer({ open, onClose, lead }: Props) {
       onClose();
       window.location.assign(`/${firmSlug}/projects/${project.id}`);
     } catch (err) {
+      submittingRef.current = false; // a failed attempt may be tried again; a successful one navigates away
       const message = errMsg(err, "Failed to create project");
       setError(message);
       // The template may have been archived/edited since the list was loaded: refresh and clear the selection.
