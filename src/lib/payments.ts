@@ -5,9 +5,23 @@
 import { inputError, parseText } from "./platform-firm-input";
 import { parseAmount, parseDay } from "./billing";
 
-/** Amounts: Admin and Accounts (owner, 2026-12-11). A Team Lead sees the schedule of their own projects without amounts; Staff see nothing. */
+/** Amounts: Admin and Accounts (owner, 2026-12-11). */
 export const canSeeMoney = (role: string | null | undefined): boolean => role === "admin" || role === "super_admin" || role === "accounts";
-export const canSeeSchedule = (role: string | null | undefined): boolean => canSeeMoney(role) || role === "team_lead";
+/**
+ * The payment schedule itself: Admin and Accounts only (owner, 2026-12-15; before, a Team Lead saw their projects' schedule without amounts).
+ * Team Leads and Staff only learn that a stage is "Waiting for payment" (stageHold below), never which payment or how much.
+ */
+export const canSeeSchedule = (role: string | null | undefined): boolean => canSeeMoney(role);
+/** Marking a payment paid (or undoing that): Admin and Accounts. Releasing a held stage before payment: Admin only. */
+export const canMarkPaid = canSeeMoney;
+export const canReleaseHold = (role: string | null | undefined): boolean => role === "admin" || role === "super_admin";
+
+// ── Payment hold ────────────────────────────────────────────────────────────────────────────────
+
+/** A payment holds its released stage until it is paid (by receipts or marked by hand), or until an Admin releases the stage. */
+export function holdsStage(m: { releasesStageId: string | null; paid: boolean; holdReleased: boolean }): boolean {
+  return !!m.releasesStageId && !m.paid && !m.holdReleased;
+}
 /** Accounts divide the fee; only an Admin agrees or changes it. */
 export const canChangeFee = (role: string | null | undefined): boolean => role === "admin" || role === "super_admin";
 
@@ -60,7 +74,24 @@ export function splitFee(fee: number, percents: readonly number[]): number[] {
   return amounts;
 }
 
-export interface MilestoneInput { id: string | null; name: string; amount: number; stageId: string | null; expectedDate: string | null }
+export type PaymentAction =
+  | { action: "mark_paid"; on: string; note: string }
+  | { action: "unmark_paid"; reason: string }
+  | { action: "release_hold"; reason: string };
+
+/** Body of POST /projects/{id}/payments/{paymentId}. */
+export function parsePaymentAction(body: unknown): PaymentAction {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw inputError("Invalid request");
+  const b = body as Record<string, unknown>;
+  switch (b.action) {
+    case "mark_paid": return { action: "mark_paid", on: parseDay(b.on, "The day it was paid"), note: parseText(b.note, "The note", 300, false) };
+    case "unmark_paid": return { action: "unmark_paid", reason: parseText(b.reason, "The reason", 300, true) };
+    case "release_hold": return { action: "release_hold", reason: parseText(b.reason, "The reason", 300, true) };
+    default: throw inputError("Unknown action");
+  }
+}
+
+export interface MilestoneInput { id: string | null; name: string; amount: number; stageId: string | null; expectedDate: string | null; releasesStageId: string | null }
 export interface ScheduleInput { fee: number; reason: string; milestones: MilestoneInput[]; version: string }
 
 export function parseSchedule(body: unknown): ScheduleInput {
@@ -77,7 +108,10 @@ export function parseSchedule(body: unknown): ScheduleInput {
     const stageId = id(m.stageId);
     const expectedDate = m.expectedDate ? parseDay(m.expectedDate, `The date of "${name}"`) : null;
     if (!stageId && !expectedDate) throw inputError(`Choose a stage or a date for "${name}", so that ARCH OS knows when it can be billed`);
-    return { id: id(m.id), name, amount, stageId, expectedDate };
+    const releasesStageId = id(m.releasesStageId);
+    // It becomes billable when that stage is finished, so it cannot also hold that very stage back: nothing could ever move.
+    if (releasesStageId && releasesStageId === stageId) throw inputError(`"${name}" is billed when its stage is finished, so it cannot also hold that stage back. Choose a later stage to release.`);
+    return { id: id(m.id), name, amount, stageId, expectedDate, releasesStageId };
   });
   const ids = milestones.flatMap((m) => m.id ?? []);
   if (new Set(ids).size !== ids.length) throw inputError("Invalid request");

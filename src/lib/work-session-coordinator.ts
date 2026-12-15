@@ -25,6 +25,7 @@ import type { AuthContext } from "@/services/auth.service";
 import { classifyWorkSession, type ClassificationResult } from "./work-session-classifier";
 import { getDateInTimezone } from "./timezone";
 import { projectCompletedError } from "./project-completed-error";
+import { heldStageIdsTx, PAYMENT_HOLD_MESSAGE } from "@/services/payment.service";
 
 export type WorkSessionEvent = "start" | "resume" | "checkin" | "switch";
 
@@ -416,6 +417,13 @@ export async function openWorkSessionTx(
     }
     const closed = await closeOpenSessionsTx(tx, ctx, { userId: workerId }, { endReason: "switch", toStatus: null, now, unsafe: "block" });
     previousClosedSessionId = closed.closedIds[0] ?? null;
+  }
+
+  // Payment hold (owner, 2026-12-15): a stage held back by an unpaid payment cannot be worked on, on any start path (start, resume, switch,
+  // check-in, Client Revision, direct API). A timer that is already running is not stopped (the idempotent resume above returns first).
+  const held = await tx.task.findFirst({ where: { id: input.taskId, firmId: ctx.firmId }, select: { stageId: true } });
+  if (held?.stageId && (await heldStageIdsTx(tx, ctx.firmId, { stageIds: [held.stageId] })).has(held.stageId)) {
+    throw new WorkSessionConflictError(PAYMENT_HOLD_MESSAGE, "PAYMENT_HOLD", 409);
   }
 
   const priorCount = await tx.taskWorkSession.count({

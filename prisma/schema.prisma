@@ -207,6 +207,8 @@ model User {
   leads Lead[] @relation("LeadOwner")
   leadNotes LeadNote[] @relation("LeadNoteAuthor")
   paymentMilestones PaymentMilestone[]
+  paymentsMarkedPaid   PaymentMilestone[] @relation("PaymentPaidMarkedBy")
+  paymentHoldsReleased PaymentMilestone[] @relation("PaymentHoldReleasedBy")
   feeChanges ProjectFeeChange[]
   invoicesCreated   Invoice[] @relation("InvoiceCreatedBy")
   invoicesIssued    Invoice[] @relation("InvoiceIssuedBy")
@@ -393,6 +395,20 @@ model PaymentMilestone {
   stageId      String?
   stage        ProjectStage? @relation(fields: [stageId], references: [id], onDelete: SetNull)
   expectedDate String? // YYYY-MM-DD
+  /// The stage this payment holds back: its tasks cannot be started until the payment is paid (or an Admin releases it). Migration 20261226.
+  releasesStageId   String?
+  releasesStage     ProjectStage? @relation("PaymentReleasesStage", fields: [releasesStageId], references: [id], onDelete: SetNull)
+  /// Marked paid by hand by Admin / Accounts (receipts that settle its invoice also make it paid).
+  paidMarkedOn      String? // YYYY-MM-DD
+  paidMarkedAt      DateTime?
+  paidMarkedById    String?
+  paidMarkedBy      User?     @relation("PaymentPaidMarkedBy", fields: [paidMarkedById], references: [id], onDelete: Restrict)
+  paidMarkNote      String    @default("")
+  /// Released by an Admin before payment.
+  holdReleasedAt    DateTime?
+  holdReleasedById  String?
+  holdReleasedBy    User?     @relation("PaymentHoldReleasedBy", fields: [holdReleasedById], references: [id], onDelete: Restrict)
+  holdReleaseReason String    @default("")
   createdById  String
   createdBy    User          @relation(fields: [createdById], references: [id], onDelete: Restrict)
   createdAt    DateTime      @default(now())
@@ -404,6 +420,7 @@ model PaymentMilestone {
   invoiceLines InvoiceLine[]
 
   @@index([stageId])
+  @@index([releasesStageId])
 }
 
 /// Every change of a project's agreed fee, with the reason (append-only).
@@ -676,6 +693,7 @@ model ProjectStage {
 
   tasks Task[]
   paymentMilestones PaymentMilestone[]
+  paymentsReleasing PaymentMilestone[] @relation("PaymentReleasesStage")
 
   @@index([projectId])
   @@index([projectId, isArchived])

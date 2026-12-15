@@ -9,21 +9,27 @@ import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { httpError } from "./event.service";
 import { addDays } from "@/lib/staff-calendar";
 import { getDateInTimezone, getTodayInTimezone } from "@/lib/timezone";
-import { canChangeFee, canSeeMoney, canSeeSchedule, milestoneState, parseSchedule, sumAmounts, type MilestoneState } from "@/lib/payments";
+import { canChangeFee, canMarkPaid, canReleaseHold, canSeeMoney, canSeeSchedule, holdsStage, milestoneState, parsePaymentAction, parseSchedule, sumAmounts, type MilestoneState } from "@/lib/payments";
 import { addMoney, invoiceBalance } from "@/lib/receipts";
 
 export interface PaymentRow extends MilestoneState {
   id: string; name: string; stageId: string | null; stageName: string | null; expectedDate: string | null;
   /** On an issued invoice ("billed"), on a draft, or on none (cancelled invoices do not count). */
   billing: "billed" | "draft" | null;
-  /** Billed and its invoice fully settled (money received, TDS and credit notes; step 3b). Shown without amounts to Team Leads too. */
+  /** Paid: its invoice is fully settled by receipts (money received, TDS and credit notes; step 3b), or Admin / Accounts marked it paid. */
   paid: boolean;
+  /** How it became paid. */
+  paidBy: "receipts" | "marked" | null;
+  paidMark: { on: string; by: string; note: string } | null;
+  /** The stage this payment holds back until it is paid, and whether it is holding it now. */
+  releasesStageId: string | null; releasesStageName: string | null; holding: boolean;
+  holdRelease: { at: string; by: string; reason: string } | null;
   /** Absent for people who may not see money. */
   amount?: number;
   invoice?: { id: string; number: string | null };
 }
 export interface ProjectPayments {
-  today: string; canEdit: boolean; canChangeFee: boolean; payments: PaymentRow[];
+  today: string; canEdit: boolean; canChangeFee: boolean; canReleaseHold: boolean; payments: PaymentRow[];
   /** Only for people who may see money. */
   money?: {
     version: string; fee: number | null;
@@ -43,26 +49,38 @@ export interface PaymentsOverview {
   projects: Array<{ id: string; name: string; code: string | null; clientName: string | null; status: string; fee: number | null; payments: number; ready: number; needsPlan: number }>;
 }
 
-const scheduleSelect = {
-  id: true, name: true, status: true,
-  stages: { orderBy: { order: "asc" }, select: { id: true, name: true, order: true, status: true, isArchived: true, actualEndDate: true, _count: { select: { tasks: { where: { isArchived: false } } } } } },
-  paymentMilestones: {
-    orderBy: [{ order: "asc" }, { id: "asc" }],
+const milestoneSelect = {
+  id: true, name: true, amount: true, stageId: true, expectedDate: true, updatedAt: true, releasesStageId: true,
+  paidMarkedOn: true, paidMarkedAt: true, paidMarkNote: true, paidMarkedBy: { select: { name: true } },
+  holdReleasedAt: true, holdReleaseReason: true, holdReleasedBy: { select: { name: true } },
+  invoiceLines: {
+    where: { invoice: { status: { not: "cancelled" } } }, take: 1,
     select: {
-      id: true, name: true, amount: true, stageId: true, expectedDate: true, updatedAt: true,
-      invoiceLines: {
-        where: { invoice: { status: { not: "cancelled" } } }, take: 1,
+      invoice: {
         select: {
-          invoice: {
-            select: {
-              id: true, number: true, status: true, total: true,
-              allocations: { where: { receipt: { status: "issued" } }, select: { amount: true } }, creditNotes: { select: { total: true } },
-            },
-          },
+          id: true, number: true, status: true, total: true,
+          allocations: { where: { receipt: { status: "issued" } }, select: { amount: true } }, creditNotes: { select: { total: true } },
         },
       },
     },
   },
+} satisfies Prisma.PaymentMilestoneSelect;
+type MilestoneRecord = Prisma.PaymentMilestoneGetPayload<{ select: typeof milestoneSelect }>;
+
+/** Paid, and how: receipts that settle its (issued) invoice, or marked by hand. */
+function paidState(m: MilestoneRecord): { paid: boolean; paidBy: "receipts" | "marked" | null } {
+  const inv = m.invoiceLines[0]?.invoice ?? null;
+  const byReceipts = !!inv && inv.status === "issued"
+    && invoiceBalance(Number(inv.total), addMoney(...inv.allocations.map((a) => Number(a.amount))), addMoney(...inv.creditNotes.map((c) => Number(c.total)))).state === "paid";
+  if (byReceipts) return { paid: true, paidBy: "receipts" };
+  return m.paidMarkedAt ? { paid: true, paidBy: "marked" } : { paid: false, paidBy: null };
+}
+const isHolding = (m: MilestoneRecord) => holdsStage({ releasesStageId: m.releasesStageId, paid: paidState(m).paid, holdReleased: !!m.holdReleasedAt });
+
+const scheduleSelect = {
+  id: true, name: true, status: true,
+  stages: { orderBy: { order: "asc" }, select: { id: true, name: true, order: true, status: true, isArchived: true, actualEndDate: true, _count: { select: { tasks: { where: { isArchived: false } } } } } },
+  paymentMilestones: { orderBy: [{ order: "asc" }, { id: "asc" }], select: milestoneSelect },
 } satisfies Prisma.ProjectSelect;
 type ScheduleProject = Prisma.ProjectGetPayload<{ select: typeof scheduleSelect }>;
 
@@ -71,11 +89,14 @@ function rowsOf(p: ScheduleProject, today: string) {
   return p.paymentMilestones.map((m) => {
     const stage = p.stages.find((s) => s.id === m.stageId);
     const inv = m.invoiceLines[0]?.invoice ?? null;
-    const paid = !!inv && inv.status === "issued"
-      && invoiceBalance(Number(inv.total), addMoney(...inv.allocations.map((a) => Number(a.amount))), addMoney(...inv.creditNotes.map((c) => Number(c.total)))).state === "paid";
+    const { paid, paidBy } = paidState(m);
+    const released = m.releasesStageId ? p.stages.find((s) => s.id === m.releasesStageId) : undefined;
     return {
       id: m.id, name: m.name, stageId: m.stageId, stageName: stage?.name ?? null, expectedDate: m.expectedDate, amount: Number(m.amount), ...milestoneState(m, project, today),
       stageEnd: stage?.actualEndDate ?? null, billing: inv ? (inv.status === "draft" ? "draft" as const : "billed" as const) : null, paid, invoice: inv ? { id: inv.id, number: inv.number } : null,
+      paidBy, paidMark: m.paidMarkedAt ? { on: m.paidMarkedOn ?? "", by: m.paidMarkedBy?.name ?? "", note: m.paidMarkNote } : null,
+      releasesStageId: m.releasesStageId, releasesStageName: released?.name ?? null, holding: isHolding(m),
+      holdRelease: m.holdReleasedAt ? { at: m.holdReleasedAt.toISOString(), by: m.holdReleasedBy?.name ?? "", reason: m.holdReleaseReason } : null,
     };
   });
 }
@@ -100,7 +121,7 @@ async function load(tx: AuthTx, ctx: AuthContext, projectId: string): Promise<Pr
   if (!p) throw httpError("Project not found", 404);
   const money = canSeeMoney(ctx.role);
   const payments = rowsOf(p, today).map(({ amount, invoice, stageEnd: _s, ...m }): PaymentRow => { void _s; return money ? { ...m, amount, ...(invoice ? { invoice } : {}) } : m; });
-  const base = { today, canEdit: money, canChangeFee: canChangeFee(ctx.role), payments };
+  const base = { today, canEdit: money, canChangeFee: canChangeFee(ctx.role), canReleaseHold: canReleaseHold(ctx.role), payments };
   if (!money) return base;
 
   const stages = p.stages.filter((s) => !s.isArchived);
@@ -156,9 +177,12 @@ export async function saveProjectPayments(ctx: AuthContext, projectId: string, b
     if (keep.some((id) => !old.has(id))) throw httpError("Payment not found", 404);
     // A payment on an invoice (draft or issued) keeps its amount and cannot be removed: change or delete the invoice first.
     for (const m of p.paymentMilestones) {
+      const next = input.milestones.find((x) => x.id === m.id);
+      if (m.paidMarkedAt && (!next || Math.round(next.amount * 100) !== Math.round(Number(m.amount) * 100))) {
+        throw httpError(`"${m.name}" is marked paid, so it cannot be removed or change its amount. Undo "paid" first.`, 409);
+      }
       const inv = m.invoiceLines[0]?.invoice;
       if (!inv) continue;
-      const next = input.milestones.find((x) => x.id === m.id);
       const where = inv.number ? `invoice ${inv.number}` : "a draft invoice";
       if (!next) throw httpError(`"${m.name}" is on ${where}, so it cannot be removed`, 409);
       if (Math.round(next.amount * 100) !== Math.round(Number(m.amount) * 100)) throw httpError(`"${m.name}" is on ${where}, so its amount cannot change`, 409);
@@ -167,6 +191,8 @@ export async function saveProjectPayments(ctx: AuthContext, projectId: string, b
       const stage = m.stageId ? p.stages.find((s) => s.id === m.stageId) : null;
       // A payment may stay on a stage that was archived later, but a new one cannot be put there.
       if (m.stageId && (!stage || (stage.isArchived && !(m.id && old.get(m.id)!.stageId === m.stageId)))) throw httpError(`The stage of "${m.name}" is not part of this project any more. Choose another stage or a date.`, 422);
+      const held = m.releasesStageId ? p.stages.find((s) => s.id === m.releasesStageId) : null;
+      if (m.releasesStageId && (!held || (held.isArchived && !(m.id && old.get(m.id)!.releasesStageId === m.releasesStageId)))) throw httpError(`The stage "${m.name}" releases is not part of this project any more. Choose another stage.`, 422);
     }
     await tx.paymentMilestone.deleteMany({ where: { projectId, firmId: ctx.firmId, id: { notIn: keep } } });
     for (const [order, { id, ...data }] of input.milestones.entries()) {
@@ -221,4 +247,59 @@ export async function readyPaymentsTx(tx: AuthTx, ctx: AuthContext, today: strin
     // Since when: the day the stage was finished, or the planned date.
     readyDay: m.stageEnd ? getDateInTimezone(m.stageEnd, tz) : !m.stageId && m.expectedDate && m.expectedDate <= today ? m.expectedDate : null,
   })));
+}
+
+// ── Payment hold ────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Stages of these projects (or these stages) that are held back by an unpaid payment. Read with the caller's own transaction, so it works for
+ * every role (RLS keeps it to the firm). Says only WHICH stages are held: no payment, no amount.
+ */
+export async function heldStageIdsTx(tx: AuthTx, firmId: string, scope: { projectIds?: string[]; stageIds?: string[] }): Promise<Set<string>> {
+  if (!scope.projectIds?.length && !scope.stageIds?.length) return new Set();
+  const rows = await tx.paymentMilestone.findMany({
+    where: {
+      firmId, releasesStageId: scope.stageIds ? { in: scope.stageIds } : { not: null }, holdReleasedAt: null,
+      ...(scope.projectIds ? { projectId: { in: scope.projectIds } } : {}),
+    },
+    select: milestoneSelect,
+  });
+  return new Set(rows.filter(isHolding).map((m) => m.releasesStageId!));
+}
+
+/** Thrown when somebody starts work on a task of a held stage (work-session-coordinator). */
+export const PAYMENT_HOLD_MESSAGE = "This stage is waiting for a client payment. It opens when Admin or Accounts mark the payment as paid.";
+
+/** Mark paid / undo / release a held stage before payment. Recorded in the activity log without amounts. */
+export async function setPaymentState(ctx: AuthContext, projectId: string, milestoneId: string, body: unknown): Promise<ProjectPayments> {
+  const a = parsePaymentAction(body);
+  if (a.action === "release_hold" ? !canReleaseHold(ctx.role) : !canMarkPaid(ctx.role)) {
+    throw httpError(a.action === "release_hold" ? "Only an Admin can release a stage before payment" : "Only an Admin or Accounts can mark payments paid", 403);
+  }
+  return withAuthTx(ctx, async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "PaymentMilestone" WHERE "id" = ${milestoneId} AND "firmId" = ${ctx.firmId} FOR UPDATE`;
+    const m = await tx.paymentMilestone.findFirst({ where: { id: milestoneId, projectId, firmId: ctx.firmId }, select: { ...milestoneSelect, releasesStage: { select: { name: true } } } });
+    if (!m) throw httpError("Payment not found", 404);
+    const today = getTodayInTimezone(await firmTz(tx, ctx.firmId));
+    let what: string;
+    if (a.action === "mark_paid") {
+      if (m.paidMarkedAt) throw httpError(`"${m.name}" is already marked paid`, 409);
+      if (paidState(m).paid) throw httpError(`"${m.name}" is already paid through its invoice`, 409);
+      if (a.on > today) throw httpError("The day it was paid cannot be in the future", 422);
+      await tx.paymentMilestone.update({ where: { id: m.id }, data: { paidMarkedOn: a.on, paidMarkedAt: new Date(), paidMarkedById: ctx.userId, paidMarkNote: a.note } });
+      what = `Payment "${m.name}" was marked paid`;
+    } else if (a.action === "unmark_paid") {
+      if (!m.paidMarkedAt) throw httpError(`"${m.name}" is not marked paid`, 409);
+      await tx.paymentMilestone.update({ where: { id: m.id }, data: { paidMarkedOn: null, paidMarkedAt: null, paidMarkedById: null, paidMarkNote: "" } });
+      what = `"Paid" was taken back from payment "${m.name}" (${a.reason})`;
+    } else {
+      if (!m.releasesStageId) throw httpError(`"${m.name}" does not hold any stage`, 409);
+      if (!isHolding(m)) throw httpError(`"${m.name}" is not holding its stage any more`, 409);
+      await tx.paymentMilestone.update({ where: { id: m.id }, data: { holdReleasedAt: new Date(), holdReleasedById: ctx.userId, holdReleaseReason: a.reason } });
+      what = `Stage "${m.releasesStage?.name ?? ""}" was released before payment (${a.reason})`;
+    }
+    // Everybody on the project can read the activity log: never an amount here.
+    await tx.activityLog.create({ data: { firmId: ctx.firmId, userId: ctx.userId, projectId, entity: "project", entityId: projectId, action: "updated", description: what } });
+    return load(tx, ctx, projectId);
+  });
 }
