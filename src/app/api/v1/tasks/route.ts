@@ -8,7 +8,7 @@ export const GET = withAuth(async (ctx, req) => {
   await requireFeature(ctx, "TASKS");
   const url = new URL(req.url);
   const projectId = url.searchParams.get("projectId");
-  const firmId = url.searchParams.get("firmId");
+  // The firm always comes from the signed-in user, never from the address (a ?firmId= is ignored).
   const userId = url.searchParams.get("userId");
   
   if (projectId) {
@@ -18,7 +18,7 @@ export const GET = withAuth(async (ctx, req) => {
   
   if (userId) {
     const email = url.searchParams.get("userEmail") || undefined;
-    const tasks = await TaskService.getTasksByUser(ctx, userId, firmId || ctx.firmId, email);
+    const tasks = await TaskService.getTasksByUser(ctx, userId, ctx.firmId, email);
     return NextResponse.json(tasks);
   }
   
@@ -30,8 +30,8 @@ export const GET = withAuth(async (ctx, req) => {
   if (ctx.role === 'admin' || ctx.role === 'super_admin' || ctx.role === 'accounts') {
      // Perf audit C7: opt-in slim payload. Without ?view=list the response is unchanged.
      tasks = url.searchParams.get("view") === "list"
-       ? await TaskService.getTaskListView(ctx, firmId || ctx.firmId, { assignedOnly })
-       : await TaskService.getAllTasksByFirm(ctx, firmId || ctx.firmId, { assignedOnly });
+       ? await TaskService.getTaskListView(ctx, ctx.firmId, { assignedOnly })
+       : await TaskService.getAllTasksByFirm(ctx, ctx.firmId, { assignedOnly });
   } else if (ctx.role === 'team_lead') {
      // Scope: assigneeId = me OR project in leadProjectScope(me); every status; same slim shape as Admin with ?view=list.
      tasks = url.searchParams.get("view") === "list"

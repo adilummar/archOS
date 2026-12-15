@@ -271,7 +271,7 @@ export async function getTasksByUser(ctx: AuthContext, userId: string, firmId: s
   return withAuthTx(ctx, async (tx) => {
     let realUserId = userId;
     if (userEmail) {
-      const dbUser = await tx.user.findUnique({ where: { email: userEmail }, select: { id: true, firmId: true } });
+      const dbUser = await tx.user.findFirst({ where: { email: userEmail, firmId: ctx.firmId }, select: { id: true, firmId: true } });
       if (dbUser) realUserId = dbUser.id;
     }
     // Who may read whose tasks: Staff only their own (RLS only separates firms, so this check is the only guard); a Team Lead only the part of

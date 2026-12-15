@@ -7,7 +7,7 @@ import { requireFeature } from "@/services/feature.service";
 export const GET = withAuth(async (ctx, req) => {
   await requireFeature(ctx, "PROJECTS");
   const url = new URL(req.url);
-  const firmId = url.searchParams.get("firmId") || ctx.firmId;
+  const firmId = ctx.firmId; // never taken from the address
   const projects = await ProjectService.getProjects(ctx, firmId);
   const mappedProjects = projects.map((p: any) => {
     const { cleanDescription, plotArea, projectArea, keyConstraints, cancellationReason, cancelledAt, cancelledById } = ProjectService.extractProjectMeta(p.description);
