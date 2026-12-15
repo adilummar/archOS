@@ -12,8 +12,6 @@ import { useDashboardSummary } from "@/hooks/useDashboard";
 import { AttendanceTimerTile } from "@/components/dashboard/AttendanceTimerTile";
 import { StaffHeroTimers } from "@/components/dashboard/StaffHeroTimers";
 import { StaleSessionBanner } from "@/components/dashboard/StaffMyDay";
-import { MyTasksPanel } from "@/components/dashboard/MyTasksPanel";
-import { StaffCalendar } from "@/components/dashboard/StaffCalendar";
 import { PersonalDashboardGrid, agendaLines } from "@/components/dashboard/PersonalDashboard";
 
 /**
@@ -240,12 +238,12 @@ export default function DashboardPage() {
           />
         )}
 
-        {/* Dashboard Grid — Responsive across Desktop, Tablet, and Mobile with flexible row sizing */}
+        {/* Dashboard Grid (Admin / Accounts). Team Lead and Staff see only the six mockup cards above (owner, 2026-12-15). */}
+        {!personalDash && (
         <section
           className="m-dash-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-3.5"
           style={{
             gridAutoRows: "minmax(236px, auto)",
-            marginTop: personalDash ? 14 : undefined,
           }}
         >
           {!personalDash && (<>
@@ -663,11 +661,6 @@ export default function DashboardPage() {
 
           </>)}
 
-          {/* Team Lead (personal dashboard): Quick Actions next to the Team tile */}
-          {personalDash && user.role === "team_lead" && (
-            <AttendanceTimerTile firmSlug={params.firmSlug} firmId={firmId} userId={user?.id || ""} role={user?.role} />
-          )}
-
 {/* =========================================================================
               ROW 2, COLS 3-4: TEAM TILE (open tasks and today's real check-in; Admin / Team Lead / Accounts only)
              ========================================================================= */}
@@ -713,13 +706,8 @@ export default function DashboardPage() {
             </div>
           </article>
           )}
-
-          {/* Staff: calendar (week / month) of their own tasks due, meetings, site visits, leave and holidays. */}
-          {user.role === "staff" && <StaffCalendar firmSlug={params.firmSlug} className="col-span-1 md:col-span-2 lg:col-span-4" />}
         </section>
-
-        {/* Staff and Team Lead: one My Tasks panel (today, to do, in review, client revisions, done; Team Lead also "To review") */}
-        {(user.role === "staff" || user.role === "team_lead") && <MyTasksPanel firmSlug={params.firmSlug} />}
+        )}
       </div>
     </div>
   );
