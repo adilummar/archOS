@@ -1,0 +1,32 @@
+/** What the Super Admin reads for each action in the platform log. */
+export const AUDIT_LABELS: Record<string, string> = {
+  signed_in: "Signed in",
+  sign_in_failed: "Sign-in failed",
+  sign_in_blocked: "Sign-in blocked",
+  password_changed: "Changed own password",
+  two_step_enabled: "Two-step login on",
+  two_step_disabled: "Two-step login off",
+  recovery_code_used: "Recovery code used",
+  firm_created: "Firm created",
+  firm_updated: "Firm details changed",
+  plan_changed: "Plan changed",
+  project_limit_changed: "Project limit changed",
+  plan_created: "Plan added",
+  plan_updated: "Plan edited",
+  features_changed: "Modules changed",
+  firm_suspended: "Firm suspended",
+  firm_activated: "Firm activated",
+  firm_archived: "Firm archived",
+  firm_restored: "Firm restored",
+  firm_exported: "Data downloaded",
+  firm_deleted: "Firm deleted",
+  user_password_reset: "Password reset",
+  subscription_changed: "Subscription changed",
+  billing_details_changed: "Billing details changed",
+  invoice_created: "Invoice created",
+  invoice_paid: "Payment recorded",
+  invoice_cancelled: "Invoice cancelled",
+};
+export const AUDIT_WARN = new Set([
+  "sign_in_failed", "sign_in_blocked", "two_step_disabled", "recovery_code_used", "firm_suspended", "firm_archived", "firm_exported", "firm_deleted", "invoice_cancelled",
+]);

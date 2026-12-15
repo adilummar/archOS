@@ -1,0 +1,293 @@
+"use client";
+import { statusLabel } from "@/lib/status-label";
+import { useEffect, useState } from "react";
+import { FirmPlanCard } from "@/components/super-admin/FirmPlanCard";
+import { FirmCareCard, FirmEndCard, FirmHistoryCard } from "@/components/super-admin/FirmCareCards";
+import { SubscriptionCard } from "@/components/super-admin/SubscriptionCard";
+import { dayText, todayInIndia } from "@/lib/subscription";
+import { passwordProblem } from "@/lib/password-policy";
+
+export default function FirmDetailPage({ params }: { params: Promise<{ firmId: string }> }) {
+  const [firm, setFirm] = useState<any>(null);
+  const [resolvedParams, setResolvedParams] = useState<{firmId: string} | null>(null);
+  const [isEditing, setIsEditing] = useState(false);
+  const [editData, setEditData] = useState<any>({});
+  const [isSaving, setIsSaving] = useState(false);
+  const [resetUserId, setResetUserId] = useState<string | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [isResetting, setIsResetting] = useState(false);
+  const [historyKey, setHistoryKey] = useState(0);
+  const [missing, setMissing] = useState(false);
+
+  useEffect(() => { Promise.resolve(params).then(setResolvedParams); }, [params]);
+  useEffect(() => { 
+    if (!resolvedParams) return; 
+    fetch(`/api/v1/platform/firms/${resolvedParams?.firmId}`)
+      .then(r => r.json())
+      .then(d => { 
+        if (d && d.data) {
+          setFirm(d.data);
+          setEditData({
+            name: d.data.name,
+            email: d.data.email,
+            phone: d.data.phone || "",
+            address: d.data.address || ""
+          });
+        } else {
+          setMissing(true);
+        }
+      })
+      .catch(() => setMissing(true));
+  }, [resolvedParams?.firmId]);
+
+  // A payment can move the firm to the plan it paid for.
+  const refreshFirm = () => {
+    setHistoryKey((k) => k + 1);
+    fetch(`/api/v1/platform/firms/${firm.id}`).then((r) => r.json()).then((d) => { if (d?.data) setFirm(d.data); }).catch(() => {});
+  };
+
+  const toggleStatus = async () => {
+    if (!firm) return;
+    const newStatus = firm.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
+    if (!confirm(`Are you sure you want to ${newStatus.toLowerCase()} this firm?`)) return;
+
+    const res = await fetch(`/api/v1/platform/firms/${firm.id}/status`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: newStatus })
+    });
+    const d = await res.json();
+    if (d.success) {
+      setFirm({ ...firm, status: newStatus });
+    } else {
+      alert(d.error || "The firm could not be changed.");
+    }
+  };
+
+  const handleSave = async () => {
+    setIsSaving(true);
+    const res = await fetch(`/api/v1/platform/firms/${firm.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(editData)
+    });
+    const d = await res.json();
+    setIsSaving(false);
+    if (res.ok && d.data) {
+      setFirm({ ...firm, ...d.data, users: firm.users });
+      setIsEditing(false);
+    } else {
+      alert(d.error || "Failed to update firm");
+    }
+  };
+
+  const handleResetPassword = async (userId: string) => {
+    const problem = passwordProblem(newPassword);
+    if (problem) {
+      alert(problem);
+      return;
+    }
+    setIsResetting(true);
+    const res = await fetch(`/api/v1/platform/firms/${firm.id}/reset-password`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId, newPassword })
+    });
+    setIsResetting(false);
+    if (res.ok) {
+      alert("Password updated. They must choose their own the next time they use ARCH OS.");
+      setResetUserId(null);
+      setNewPassword("");
+    } else {
+      const data = await res.json();
+      alert(data.error || "Failed to reset password.");
+    }
+  };
+
+  if (!firm && missing) return <div className="p-8 text-muted">This firm could not be loaded. It may have been deleted.</div>;
+  if (!firm) return <div className="p-8">Loading...</div>;
+
+  return (
+    <div className="max-w-3xl">
+      <div className="flex items-center justify-between mb-6 m-wrap">
+        <h1 className="text-2xl font-bold">{isEditing ? "Edit Firm" : firm.name}</h1>
+        <div className="flex gap-2">
+          {!isEditing && (
+            <button 
+              onClick={() => setIsEditing(true)}
+              className="px-4 py-2 rounded font-medium border border-border text-primary hover:bg-canvas transition-colors"
+            >
+              Edit Details
+            </button>
+          )}
+          {!firm.archivedAt && <button 
+            onClick={toggleStatus}
+            className={`px-4 py-2 rounded font-medium border transition-colors ${
+              firm.status === 'ACTIVE' 
+                ? 'border-danger text-danger hover:bg-danger/10' 
+                : 'border-green-500 text-green-500 hover:bg-green-500/10'
+            }`}
+          >
+            {firm.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
+          </button>}
+        </div>
+      </div>
+
+      {firm.archivedAt && (
+        <div role="status" className="mb-6 p-4 rounded border border-danger/20 bg-danger/10 text-primary">Archived on {dayText(todayInIndia(new Date(firm.archivedAt)))}. Nobody in this firm can sign in. Restore it under &quot;Data and closing&quot; below.</div>
+      )}
+
+      <div className="bg-surface border border-border p-6 rounded-lg shadow-sm grid grid-cols-2 gap-y-6 gap-x-12 mb-6 m-stack">
+        
+        {isEditing ? (
+          <div className="col-span-2 grid grid-cols-2 gap-6 m-stack">
+            <div>
+              <label className="text-sm text-secondary font-medium block mb-1">Firm Name</label>
+              <input 
+                type="text" 
+                value={editData.name} 
+                onChange={e => setEditData({...editData, name: e.target.value})}
+                className="p-2 border border-border rounded bg-canvas text-primary w-full"
+              />
+            </div>
+            <div>
+              <label className="text-sm text-secondary font-medium block mb-1">Contact Email</label>
+              <input 
+                type="email" 
+                value={editData.email} 
+                onChange={e => setEditData({...editData, email: e.target.value})}
+                className="p-2 border border-border rounded bg-canvas text-primary w-full"
+              />
+            </div>
+            <div>
+              <label className="text-sm text-secondary font-medium block mb-1">Contact Phone</label>
+              <input 
+                type="text" 
+                value={editData.phone} 
+                onChange={e => setEditData({...editData, phone: e.target.value})}
+                className="p-2 border border-border rounded bg-canvas text-primary w-full"
+              />
+            </div>
+            <div>
+              <label className="text-sm text-secondary font-medium block mb-1">Address</label>
+              <input 
+                type="text" 
+                value={editData.address} 
+                onChange={e => setEditData({...editData, address: e.target.value})}
+                className="p-2 border border-border rounded bg-canvas text-primary w-full"
+              />
+            </div>
+            <div className="col-span-2 flex justify-end gap-2 mt-4">
+              <button 
+                onClick={() => setIsEditing(false)}
+                className="px-4 py-2 rounded font-medium border border-border hover:bg-canvas transition-colors"
+              >
+                Cancel
+              </button>
+              <button 
+                onClick={handleSave}
+                disabled={isSaving}
+                className="px-4 py-2 rounded font-medium bg-accent text-white hover:bg-accent-muted transition-colors disabled:opacity-50"
+              >
+                {isSaving ? "Saving..." : "Save Changes"}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div>
+              <label className="text-sm text-secondary font-medium block mb-1">Sign-in</label>
+              <span className={`px-2 py-1 text-xs rounded-full font-medium ${firm.status === 'ACTIVE' ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
+                {firm.status === 'ACTIVE' ? 'Allowed' : firm.archivedAt ? 'Archived' : 'Suspended by you'}
+              </span>
+            </div>
+            <div>
+              <label className="text-sm text-secondary font-medium block mb-1">Workspace Slug</label>
+              <div className="text-primary font-medium">{firm.slug}</div>
+            </div>
+            <div>
+              <label className="text-sm text-secondary font-medium block mb-1">Onboarding State</label>
+              <div className="text-primary font-medium">{statusLabel(firm.onboardingState)}</div>
+            </div>
+            <div>
+              <label className="text-sm text-secondary font-medium block mb-1">Created At</label>
+              <div className="text-primary font-medium">{new Date(firm.createdAt).toLocaleString()}</div>
+            </div>
+            <div>
+              <label className="text-sm text-secondary font-medium block mb-1">Address</label>
+              <div className="text-primary font-medium">{firm.address || "N/A"}</div>
+            </div>
+            <div>
+              <label className="text-sm text-secondary font-medium block mb-1">Contact Email</label>
+              <div className="text-primary font-medium">{firm.email}</div>
+            </div>
+            <div>
+              <label className="text-sm text-secondary font-medium block mb-1">Contact Phone</label>
+              <div className="text-primary font-medium">{firm.phone || "N/A"}</div>
+            </div>
+          </>
+        )}
+      </div>
+
+      <SubscriptionCard firm={firm} onChanged={refreshFirm} />
+
+      <FirmPlanCard key={firm.planType} firm={firm} onSaved={(changes) => setFirm((f: any) => ({ ...f, ...changes }))} />
+
+      <FirmCareCard firmId={firm.id} />
+
+      <h2 className="text-lg font-bold mb-4">Firm Admins</h2>
+      <div className="mb-6 bg-surface border border-border p-6 rounded-lg shadow-sm flex flex-col gap-4">
+        {firm.users && firm.users.length > 0 ? (
+          firm.users.map((u: any) => (
+            <div key={u.id} className="flex items-center justify-between p-4 border border-border rounded bg-canvas m-wrap">
+              <div>
+                <div className="mb-1"><span className="text-muted text-xs mr-2">Name:</span> <span className="text-primary font-medium">{u.name}</span></div>
+                <div className="mb-1"><span className="text-muted text-xs mr-2">Email:</span> <span className="text-primary font-medium">{u.email}</span></div>
+                <div><span className="text-muted text-xs mr-2">Role:</span> <span className="text-primary font-medium uppercase text-xs">{u.role}</span></div>
+              </div>
+              
+              <div>
+                {resetUserId === u.id ? (
+                  <div className="flex items-center gap-2">
+                    <input 
+                      type="text" 
+                      placeholder="New Password" 
+                      value={newPassword}
+                      onChange={e => setNewPassword(e.target.value)}
+                      className="p-1 border border-border rounded bg-surface text-sm"
+                    />
+                    <button 
+                      onClick={() => handleResetPassword(u.id)}
+                      disabled={isResetting}
+                      className="px-3 py-1 bg-accent text-white rounded text-sm font-medium hover:bg-accent-muted disabled:opacity-50"
+                    >
+                      {isResetting ? "Saving..." : "Save"}
+                    </button>
+                    <button 
+                      onClick={() => setResetUserId(null)}
+                      className="px-3 py-1 border border-border rounded text-sm font-medium hover:bg-surface"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button 
+                    onClick={() => setResetUserId(u.id)}
+                    className="px-3 py-1 border border-border rounded text-sm font-medium text-primary hover:bg-surface transition-colors"
+                  >
+                    Change Password
+                  </button>
+                )}
+              </div>
+            </div>
+          ))
+        ) : (
+          <div className="text-muted">No admins configured.</div>
+        )}
+      </div>
+
+      <FirmHistoryCard key={historyKey} firmId={firm.id} />
+      <FirmEndCard key={firm.archivedAt ?? ""} firm={firm} onChanged={refreshFirm} />
+    </div>
+  );
+}

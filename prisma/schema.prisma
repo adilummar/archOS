@@ -1,0 +1,1751 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── FIRM ──────────────────────────────────────────────────────────────────
+
+model Firm {
+  id                      String   @id @default(uuid())
+  name                    String
+  slug                    String   @unique @default("") // URL-safe identifier e.g. "cda"
+  logo                    String?
+  address                 String
+  phone                   String
+  email                   String
+  gstin                   String?
+  // Company details printed on invoices made out to the firm (Settings > Company Details); legalName empty = not entered yet
+  legalName               String   @default("")
+  registeredAddress       String   @default("")
+  stateCode               String   @default("") // GST state code
+  pan                     String   @default("")
+  billingEmail            String   @default("")
+  website                 String?
+  planType                String   @default("starter") // Plan.key
+  plan                    Plan     @relation(fields: [planType], references: [key])
+  projectLimitOverride    Int? // a live-project limit agreed with this firm; replaces the plan's limit
+  priorityPeriodDays      Int      @default(7)
+  minimumTaskLeadTimeDays Int      @default(3)
+  status                  String   @default("ACTIVE") // ACTIVE, SUSPENDED
+  archivedAt              DateTime? // closed by the Super Admin; always SUSPENDED (database check). Deletable after ARCHIVE_DAYS (src/lib/firm-archive.ts)
+  onboardingState         String   @default("NOT_STARTED") // NOT_STARTED, IN_PROGRESS, COMPLETED
+  enabledFeatures         String[] @default(["DASHBOARD", "PROJECTS", "TASKS", "STAFF", "ATTENDANCE"])
+  createdAt               DateTime @default(now())
+
+  timezone         String  @default("Asia/Kolkata")
+  officeStartTime  String  @default("09:15")
+  officeEndTime    String? @default("18:00")
+  // Minutes after officeStartTime during which a check-in still counts as on time (0 = none). Admin-editable in Settings.
+  lateGraceMinutes Int     @default(0)
+  annualLeaveQuota Int     @default(21)
+  workweekDays     Int[]   @default([1, 2, 3, 4, 5])
+  saturdayPolicy   String  @default("all_off") // all_off, all_working, second_fourth_off, first_third_off
+
+  users            User[]
+  projects         Project[]
+  projectTemplates ProjectTemplate[]
+  categories       ProjectCategory[]
+  clients          Client[]
+  activityLogs     ActivityLog[]
+  leaveRequests    LeaveRequest[]
+  holidays         FirmHoliday[]
+  alertRules       AlertRule[]
+  alertStates      AlertState[]
+  subscription     Subscription?
+  notes            FirmNote[]
+
+  @@index([planType])
+}
+
+// What a firm buys (edited by the Super Admin). projectLimit = live projects (not completed, not cancelled); null = no limit.
+model Plan {
+  key          String   @id
+  name         String
+  description  String   @default("")
+  projectLimit Int?
+  monthlyPrice Decimal? @db.Decimal(12, 2) // INR, before GST
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  firms Firm[]
+}
+
+/// One per firm; a firm without a row counts as kind "open". Its state is worked out from the dates (src/lib/subscription.ts).
+/// Platform role only, like the two billing tables below: tenant roles have no grant and no RLS policy.
+model Subscription {
+  firmId      String    @id
+  firm        Firm      @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  kind        String    @default("open") // open (no end date), trial, paid
+  endsOn      DateTime? @db.Date // last day of full access; null only for "open"
+  cancelledAt DateTime? // the customer leaves at endsOn: no grace period
+  billName    String    @default("") // buyer details used on the last invoice, offered again while the firm has no company details of its own
+  billAddress String    @default("")
+  billGstin   String    @default("")
+  billState   String    @default("")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @default(now()) @updatedAt
+}
+
+/// The Super Admin's own notes about a firm. Platform role only; never shown to the firm.
+model FirmNote {
+  id        String   @id @default(uuid())
+  firmId    String
+  firm      Firm     @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  text      String
+  createdBy String // the Super Admin's email
+  createdAt DateTime @default(now())
+
+  @@index([firmId, createdAt])
+}
+
+/// The seller's details printed on invoices. One row (id 1).
+model BillingSettings {
+  id            Int      @id @default(1)
+  legalName     String   @default("")
+  address       String   @default("")
+  stateCode     String   @default("")
+  gstin         String   @default("") // empty = not registered: invoices carry no GST
+  email         String   @default("")
+  phone         String   @default("")
+  sacCode       String   @default("")
+  gstRate       Decimal  @default(18) @db.Decimal(5, 2)
+  invoicePrefix String   @default("ARC")
+  paymentNote   String   @default("")
+  updatedAt     DateTime @default(now()) @updatedAt
+}
+
+/// An issued invoice can only be paid or cancelled (DB trigger). No relation to Firm on purpose, so it outlives a deleted firm.
+model BillingInvoice {
+  id             String    @id @default(uuid())
+  number         String    @unique
+  financialYear  Int // 2026 = April 2026 to March 2027
+  sequence       Int
+  issuedOn       DateTime  @db.Date
+  firmId         String
+  firmName       String
+  planKey        String
+  planName       String
+  months         Int
+  startsOn       DateTime  @db.Date
+  endsOn         DateTime  @db.Date
+  seller         Json // copied at issue: later changes to the details never change an old invoice
+  buyer          Json
+  taxable        Decimal   @db.Decimal(12, 2)
+  gstRate        Decimal   @db.Decimal(5, 2)
+  cgst           Decimal   @db.Decimal(12, 2)
+  sgst           Decimal   @db.Decimal(12, 2)
+  igst           Decimal   @db.Decimal(12, 2)
+  total          Decimal   @db.Decimal(12, 2)
+  status         String    @default("unpaid") // unpaid, paid, cancelled
+  paidOn         DateTime? @db.Date
+  amountReceived Decimal?  @db.Decimal(12, 2)
+  method         String?
+  reference      String?
+  undo           Json? // the subscription as it was before this payment, so cancelling can put it back
+  cancelledAt    DateTime?
+  cancelReason   String?
+  createdBy      String
+  createdAt      DateTime  @default(now())
+
+  @@unique([financialYear, sequence])
+  @@index([firmId, startsOn])
+}
+
+// ─── USERS (STAFF) ─────────────────────────────────────────────────────────
+
+model User {
+  id              String    @id @default(uuid())
+  firmId          String
+  firm            Firm      @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  name            String
+  email           String    @unique
+  passwordHash    String? // bcrypt hash — never plaintext, never exposed to client
+  mustChangePassword Boolean @default(false) // the password was set by somebody else: nothing works until it is changed
+  phone           String?
+  role            String // admin, team_lead, staff, accounts
+  designation     String?
+  avatarInitials  String?
+  avatarColor     String?
+  costRatePerHour Float     @default(0)
+  joinedAt        DateTime  @default(now())
+  status          String    @default("active") // active, discontinued
+  discontinuedAt  DateTime?
+
+  // Relations
+  assignedTasks                 Task[]                        @relation("TaskAssignee")
+  createdTasks                  Task[]                        @relation("TaskCreator")
+  projectsAsLead                Project[]                     @relation("ProjectTeamLead")
+  timeLogs                      TimeLog[]
+  activityLogs                  ActivityLog[]
+  projectStaff                  ProjectStaff[]
+  attendanceSessions            AttendanceSession[]           @relation("UserAttendance")
+  resolvedAttendanceSessions    AttendanceSession[]           @relation("AttendanceResolver")
+  reviewCycles                  TaskReviewCycle[]
+  assignmentOverridesAuthored   TaskAssignmentOverride[]      @relation("OverrideAuthor")
+  assignmentOverridesTargeted   TaskAssignmentOverride[]      @relation("OverrideTarget")
+  leaveRequests                 LeaveRequest[]                @relation("UserLeaveRequests")
+  reviewedLeaveRequests         LeaveRequest[]                @relation("LeaveReviewer")
+  sessionAdjustments            TaskWorkSessionAdjustment[]   @relation("WorkSessionAdjuster")
+  reviewedDeclarations          TaskWorkSessionDeclaration[]  @relation("DeclarationReviewer")
+  attendanceCorrections         AttendanceCorrectionRequest[] @relation("AttendanceCorrectionRequester")
+  reviewedAttendanceCorrections AttendanceCorrectionRequest[] @relation("AttendanceCorrectionReviewer")
+  createdMeetings               Meeting[]                     @relation("MeetingCreator")
+  meetingAttendances            MeetingAttendee[]             @relation("MeetingAttendeeUser")
+  createdSiteVisits             SiteVisit[]                   @relation("SiteVisitCreator")
+  siteVisitAttendances          SiteVisitAttendee[]           @relation("SiteVisitAttendeeUser")
+  siteReports                   SiteReport[]                  @relation("SiteReportAuthor")
+  assignedSiteVisits            SiteVisit[]                   @relation("SiteVisitAssignee")
+  organisedMeetings             Meeting[]                     @relation("MeetingOrganiser")
+  profile                       UserProfile?                  @relation("ProfileOwner")
+  projectDrafts                 ProjectDraft[]                @relation("ProjectDraftOwner")
+  leads Lead[] @relation("LeadOwner")
+  leadNotes LeadNote[] @relation("LeadNoteAuthor")
+  paymentMilestones PaymentMilestone[]
+  feeChanges ProjectFeeChange[]
+  invoicesCreated   Invoice[] @relation("InvoiceCreatedBy")
+  invoicesIssued    Invoice[] @relation("InvoiceIssuedBy")
+  invoicesCancelled Invoice[] @relation("InvoiceCancelledBy")
+  receiptsCreated   Receipt[] @relation("ReceiptCreatedBy")
+  receiptsCancelled Receipt[] @relation("ReceiptCancelledBy")
+  receiptAllocations ReceiptAllocation[]
+  creditNotes       CreditNote[]
+  alertStates                   AlertState[]
+
+  @@index([firmId])
+}
+
+/// Personal and employment details of a team member (one row per person, created on first save). Kept out of "User" so the hot auth /
+/// directory queries never carry the photo or the personal data. Date of birth and emergency contact are visible to Admin and the person only.
+model UserProfile {
+  userId                String    @id
+  user                  User      @relation("ProfileOwner", fields: [userId], references: [id], onDelete: Cascade)
+  firmId                String
+  employeeId            String? // unique per firm
+  department            String?
+  employmentType        String? // full_time | part_time | intern | contract
+  onNotice              Boolean   @default(false) // Employment status: Active (default) / On notice; "Inactive" is User.status = discontinued
+  dateOfBirth           String? // YYYY-MM-DD
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  photo                 String? // small data URL (resized in the browser), only returned by the profile endpoint
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([firmId, employeeId])
+  @@index([firmId])
+}
+
+// ─── CLIENTS ───────────────────────────────────────────────────────────────
+
+model Client {
+  id            String   @id @default(uuid())
+  firmId        String
+  firm          Firm     @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  name          String
+  company       String?
+  phone         String?
+  email         String // "" = not known
+  address       String?
+  stateCode     String   @default("") // GST state code
+  gstin         String?
+  portalEnabled Boolean  @default(false)
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+
+  projects Project[]
+  leads    Lead[]
+  invoices Invoice[]
+  receipts Receipt[]
+
+  @@unique([id, firmId])
+  @@index([firmId])
+}
+
+/// Somebody who may become a client (migration 20261221). Admin sees every lead, others only the ones given to them.
+model Lead {
+  id           String     @id @default(uuid())
+  firmId       String
+  name         String
+  company      String     @default("")
+  phone        String     @default("")
+  email        String     @default("")
+  projectType  String     @default("")
+  location     String     @default("")
+  expectedFee  Decimal?   @db.Decimal(12, 2) // INR; Admin and Accounts only
+  source       String     @default("other") // src/lib/crm.ts LEAD_SOURCES
+  stage        String     @default("new") // new | contacted | proposal_sent | negotiation | won | lost
+  ownerId      String
+  owner        User       @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  followUpDate String? // YYYY-MM-DD, open leads only
+  followUpNote String     @default("")
+  lostReason   String     @default("")
+  closedAt     DateTime?
+  clientId     String?
+  client       Client?    @relation(fields: [clientId, firmId], references: [id, firmId], onDelete: Restrict)
+  projectId    String?    @unique
+  project      Project?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  createdById  String
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @default(now()) @updatedAt
+  notes        LeadNote[]
+
+  @@unique([id, firmId])
+  @@index([firmId, stage])
+  @@index([ownerId])
+  @@index([clientId])
+}
+
+/// Calls, notes and stage changes of a lead (append-only).
+model LeadNote {
+  id          String   @id @default(uuid())
+  firmId      String
+  leadId      String
+  lead        Lead     @relation(fields: [leadId, firmId], references: [id, firmId], onDelete: Cascade)
+  kind        String   @default("note") // note | call | meeting | message | change
+  text        String
+  createdById String
+  createdBy   User     @relation("LeadNoteAuthor", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime @default(now())
+
+  @@index([leadId, createdAt])
+  @@index([firmId])
+}
+
+// ─── PROJECTS ──────────────────────────────────────────────────────────────
+
+model Project {
+  id                    String    @id @default(uuid())
+  firmId                String
+  firm                  Firm      @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  clientId              String?
+  client                Client?   @relation(fields: [clientId], references: [id])
+  teamLeadId            String?
+  teamLead              User?     @relation("ProjectTeamLead", fields: [teamLeadId], references: [id])
+  name                  String
+  clientName            String?
+  status                String    @default("active") // active, on_hold, completed, cancelled
+  location              String?
+  startDate             DateTime?
+  expectedEndDate       DateTime?
+  actualEndDate         DateTime?
+  projectValue          Float?
+  feeAgreed             Float?
+  feeStructure          String? // lump_sum, percentage, per_stage
+  description           String?
+  code                  String? // firm-unique project number, e.g. ARC-2026-015 (assigned on create)
+  mapsLink              String? // Google Maps pin link for the site
+  floors                String? // free text, e.g. "2" or "G+2"
+  statusReason          String? // on-hold reason (set while status = on_hold)
+  statusEffectiveDate   DateTime?
+  expectedResumeDate    DateTime?
+  statusNote            String?
+  alertInactiveDays     Int? // Alert Centre: days without activity before "Project inactive" fires (NULL = firm rule default)
+  fileRequestWindowDays Int       @default(7)
+  chatEnabled           Boolean   @default(true)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  // Relations
+  tasks        Task[]
+  stages       ProjectStage[]
+  timeLogs     TimeLog[]
+  activityLogs ActivityLog[]
+  staffMembers ProjectStaff[]
+
+  templateId String?
+  template   ProjectTemplate? @relation(fields: [templateId], references: [id])
+
+  categoryId String?
+  category   ProjectCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  meetings    Meeting[]
+  siteVisits  SiteVisit[]
+  siteReports SiteReport[]
+  contractors ProjectContractor[]
+  lead        Lead?
+  paymentMilestones PaymentMilestone[]
+  feeChanges        ProjectFeeChange[]
+  invoices          Invoice[]
+  receipts          Receipt[]
+  creditNotes       CreditNote[]
+
+  @@unique([firmId, code])
+  @@index([firmId])
+  @@index([status])
+  @@index([categoryId])
+}
+
+/// One part of the agreed fee, billed when its stage is finished or on its date. Amounts: Admin and Accounts only (src/lib/payments.ts).
+model PaymentMilestone {
+  id           String        @id @default(uuid())
+  firmId       String
+  projectId    String
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name         String
+  order        Int
+  amount       Decimal       @db.Decimal(12, 2)
+  stageId      String?
+  stage        ProjectStage? @relation(fields: [stageId], references: [id], onDelete: SetNull)
+  expectedDate String? // YYYY-MM-DD
+  createdById  String
+  createdBy    User          @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @default(now()) @updatedAt
+
+  @@unique([id, firmId])
+  @@index([projectId, order])
+  @@index([firmId])
+  invoiceLines InvoiceLine[]
+
+  @@index([stageId])
+}
+
+/// Every change of a project's agreed fee, with the reason (append-only).
+model ProjectFeeChange {
+  id          String   @id @default(uuid())
+  firmId      String
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  oldFee      Decimal? @db.Decimal(12, 2) // null = there was no fee before
+  newFee      Decimal  @db.Decimal(12, 2)
+  reason      String   @default("")
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime @default(now())
+
+  @@index([projectId, createdAt])
+  @@index([firmId])
+}
+
+/// How a firm's invoices look (migration 20261223). The seller's name, address, state and GSTIN are the Company Details on Firm.
+model InvoiceSettings {
+  firmId      String   @id
+  prefix      String   @default("") // "" = not chosen yet: the first invoice asks for it
+  sacCode     String   @default("")
+  gstRate     Decimal  @default(18) @db.Decimal(5, 2)
+  dueDays     Int      @default(15)
+  paymentNote String   @default("") // bank details, UPI
+  terms       String   @default("")
+  updatedAt   DateTime @default(now()) @updatedAt
+}
+
+/// The firm's invoice to its client (step 3a). Draft, then issued (numbered, locked by a trigger) and maybe cancelled. Never deleted once issued.
+model Invoice {
+  id            String        @id @default(uuid())
+  firmId        String
+  projectId     String
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  clientId      String?
+  client        Client?       @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  status        String        @default("draft") // draft, issued, cancelled
+  number        String? // PREFIX/26-27/0001, given when issued
+  financialYear Int?
+  sequence      Int?
+  invoiceDate   String // YYYY-MM-DD
+  dueDate       String
+  seller        Json? // Company Details and invoice settings as they were when issued
+  buyerName     String
+  buyerAddress  String        @default("")
+  buyerGstin    String        @default("")
+  buyerState    String        @default("") // place of supply
+  taxable       Decimal       @default(0) @db.Decimal(12, 2)
+  gstRate       Decimal       @default(0) @db.Decimal(5, 2)
+  cgst          Decimal       @default(0) @db.Decimal(12, 2)
+  sgst          Decimal       @default(0) @db.Decimal(12, 2)
+  igst          Decimal       @default(0) @db.Decimal(12, 2)
+  total         Decimal       @default(0) @db.Decimal(12, 2)
+  notes         String        @default("")
+  createdById   String
+  createdBy     User          @relation("InvoiceCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  issuedById    String?
+  issuedBy      User?         @relation("InvoiceIssuedBy", fields: [issuedById], references: [id], onDelete: Restrict)
+  issuedAt      DateTime?
+  cancelledById String?
+  cancelledBy   User?         @relation("InvoiceCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  cancelledAt   DateTime?
+  cancelReason  String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @default(now()) @updatedAt
+  lines         InvoiceLine[]
+  allocations   ReceiptAllocation[]
+  creditNotes   CreditNote[]
+
+  @@unique([id, firmId])
+  @@unique([firmId, financialYear, sequence])
+  @@unique([firmId, number])
+  @@index([firmId, status])
+  @@index([projectId])
+  @@index([clientId])
+}
+
+/// One line of an invoice: a whole payment of the schedule, or a free line (site visit, printing).
+model InvoiceLine {
+  id          String            @id @default(uuid())
+  firmId      String
+  invoiceId   String
+  invoice     Invoice           @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  milestoneId String?
+  milestone   PaymentMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  order       Int
+  description String
+  amount      Decimal           @db.Decimal(12, 2)
+
+  @@index([invoiceId, order])
+  @@index([milestoneId])
+  @@index([firmId])
+}
+
+/// Money a client paid for a project (step 3b, migration 20261225): received + TDS kept back. Numbered RC/26-27/0001 when made, then locked:
+/// only cancelled (keeping its number) or its TDS certificate tick changes. What is not used on invoices is the project's advance.
+model Receipt {
+  id             String              @id @default(uuid())
+  firmId         String
+  projectId      String
+  project        Project             @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  clientId       String?
+  client         Client?             @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  status         String              @default("issued") // issued, cancelled
+  number         String
+  financialYear  Int
+  sequence       Int
+  receivedOn     String // YYYY-MM-DD
+  payerName      String
+  amount         Decimal             @default(0) @db.Decimal(12, 2)
+  tds            Decimal             @default(0) @db.Decimal(12, 2)
+  method         String // bank, upi, cheque, cash, card, other
+  reference      String              @default("")
+  note           String              @default("")
+  seller         Json
+  tdsCertificate Boolean             @default(false)
+  createdById    String
+  createdBy      User                @relation("ReceiptCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt      DateTime            @default(now())
+  cancelledById  String?
+  cancelledBy    User?               @relation("ReceiptCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  cancelledAt    DateTime?
+  cancelReason   String?
+  updatedAt      DateTime            @default(now()) @updatedAt
+  allocations    ReceiptAllocation[]
+
+  @@unique([id, firmId])
+  @@unique([firmId, financialYear, sequence])
+  @@unique([firmId, number])
+  @@index([projectId])
+  @@index([clientId])
+}
+
+/// How much of a receipt settles which invoice (append-only; a negative row gives money back to the receipt as an advance).
+model ReceiptAllocation {
+  id          String   @id @default(uuid())
+  firmId      String
+  receiptId   String
+  receipt     Receipt  @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  invoiceId   String
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  amount      Decimal  @db.Decimal(12, 2)
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime @default(now())
+
+  @@index([receiptId])
+  @@index([invoiceId])
+  @@index([firmId])
+}
+
+/// Lowers an issued invoice (CN/26-27/0001), GST in the same proportion. Never changed or deleted.
+model CreditNote {
+  id            String   @id @default(uuid())
+  firmId        String
+  invoiceId     String
+  invoice       Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  number        String
+  financialYear Int
+  sequence      Int
+  noteDate      String // YYYY-MM-DD
+  reason        String
+  taxable       Decimal  @db.Decimal(12, 2)
+  gstRate       Decimal  @default(0) @db.Decimal(5, 2)
+  cgst          Decimal  @default(0) @db.Decimal(12, 2)
+  sgst          Decimal  @default(0) @db.Decimal(12, 2)
+  igst          Decimal  @default(0) @db.Decimal(12, 2)
+  total         Decimal  @db.Decimal(12, 2)
+  seller        Json
+  createdById   String
+  createdBy     User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt     DateTime @default(now())
+
+  @@unique([firmId, financialYear, sequence])
+  @@unique([firmId, number])
+  @@index([invoiceId])
+  @@index([projectId])
+}
+
+/// A contractor or consultant attached to a project (free text name + discipline), entered in New project setup.
+model ProjectContractor {
+  id          String   @id @default(uuid())
+  firmId      String
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  discipline  String // structural | architectural | mep | electrical | plumbing | hvac | landscape | interior | civil | other
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([firmId, projectId])
+}
+
+/// One saved (unsubmitted) New project form per user per firm. `data` is the form state; only its owner can read it.
+model ProjectDraft {
+  id        String   @id @default(uuid())
+  firmId    String
+  userId    String
+  user      User     @relation("ProjectDraftOwner", fields: [userId], references: [id], onDelete: Cascade)
+  data      Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([firmId, userId])
+}
+
+// ─── PROJECT CATEGORIES ───────────────────────────────────────────────────
+
+model ProjectCategory {
+  id          String   @id @default(uuid())
+  firmId      String
+  firm        Firm     @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  name        String
+  slug        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  projects Project[]
+
+  @@unique([firmId, name])
+  @@index([firmId])
+  @@index([firmId, isActive])
+}
+
+// Many-to-many: Project ↔ Staff
+model ProjectStaff {
+  projectId     String
+  userId        String
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status        String    @default("active") // active, inactive
+  assignedAt    DateTime  @default(now())
+  deactivatedAt DateTime?
+
+  @@id([projectId, userId])
+  @@index([projectId, status])
+  @@index([userId, status])
+}
+
+// ─── PROJECT STAGES ────────────────────────────────────────────────────────
+
+model ProjectStage {
+  id                       String    @id @default(uuid())
+  projectId                String
+  project                  Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name                     String
+  order                    Int
+  status                   String    @default("pending") // pending, in_progress, completed, blocked
+  isClientApprovalRequired Boolean   @default(false)
+  clientApprovalStatus     String? // pending, approved, revision_requested
+  clientApprovalNote       String?
+  clientApprovedAt         DateTime?
+  startDate                DateTime?
+  plannedEndDate           DateTime?
+  actualEndDate            DateTime?
+  description              String?
+  isCustom                 Boolean   @default(false)
+  // ── P2-A: archive support and optimistic concurrency ──
+  isArchived               Boolean   @default(false)
+  archivedAt               DateTime?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  tasks Task[]
+  paymentMilestones PaymentMilestone[]
+
+  @@index([projectId])
+  @@index([projectId, isArchived])
+}
+
+// ─── TASKS ─────────────────────────────────────────────────────────────────
+
+model Task {
+  id                  String                   @id @default(uuid())
+  firmId              String
+  projectId           String
+  project             Project                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  stageId             String?
+  stage               ProjectStage?            @relation(fields: [stageId], references: [id])
+  assigneeId          String?
+  assignee            User?                    @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  assignerId          String?
+  assigner            User?                    @relation("TaskCreator", fields: [assignerId], references: [id])
+  title               String
+  description         String?
+  order               Int                      @default(0)
+  status              String                   @default("todo") // todo, in_progress, review, approved, done, blocked
+  priority            String                   @default("normal") // low, normal, high
+  dueDate             DateTime?
+  startedAt           DateTime?
+  startDate           DateTime?
+  completedAt         DateTime?
+  approvalStatus      String? // pending, approved, revision_requested, rejected
+  approvalNote        String?
+  approvedById        String?
+  assignmentOverrides TaskAssignmentOverride[]
+  isBlocked           Boolean                  @default(false)
+  blockedReason       String?
+  isAtRisk            Boolean                  @default(false)
+  riskReason          String?
+  tags                String[]
+  // ── P2-A: archive support ──
+  isArchived          Boolean                  @default(false)
+  archivedAt          DateTime?
+  // ── Review workflow: persisted counters/timestamps (revisionCount only counts explicit rework requests) ──
+  revisionCount       Int                      @default(0)
+  firstSubmittedAt    DateTime?
+  lastSubmittedAt     DateTime?
+  approvedAt          DateTime?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+
+  subtasks        Subtask[]
+  reviewCycles    TaskReviewCycle[]
+  workSessions    TaskWorkSession[]
+  revisions       TaskRevision[]
+  comments        TaskComment[]
+  clientRevisions TaskClientRevision[]
+
+  @@index([firmId])
+  @@index([projectId])
+  @@index([assigneeId])
+  @@index([status])
+  @@index([projectId, isArchived])
+}
+
+// ─── TASK WORK SESSIONS ────────────────────────────────────────────────────
+// Server-authoritative active-work periods of a task: opened by the explicit Start/Resume action, closed by
+// submit-for-review (or cancel / archive / reassign). Duration is derived from the two persisted timestamps.
+// A partial unique index (see the migration) allows at most one OPEN session per task and user.
+
+model TaskWorkSession {
+  id               String              @id @default(uuid())
+  firmId           String
+  taskId           String
+  task             Task                @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  userId           String // the staff member doing the work (the assignee)
+  startedAt        DateTime            @default(now())
+  endedAt          DateTime?
+  durationSeconds  Int?
+  startedById      String // actor who clicked Start / Resume
+  endedById        String?
+  startEvent       String // start | resume | checkin | switch
+  endReason        String? // submitted | cancelled | archived | reassigned | closed
+  fromStatus       String? // task status before the start transition
+  toStatus         String? // task status after the end transition (for revision sessions: the revision status)
+  // NULL = work on the ORIGINAL task. Non-NULL = work on a post-completion client revision (never mixed with original time).
+  clientRevisionId String?
+  clientRevision   TaskClientRevision? @relation(fields: [clientRevisionId], references: [id], onDelete: Restrict)
+  isAdjusted       Boolean             @default(false)
+  createdAt        DateTime            @default(now())
+
+  adjustment   TaskWorkSessionAdjustment?
+  declarations TaskWorkSessionDeclaration[]
+
+  @@index([firmId])
+  @@index([taskId])
+  @@index([userId])
+  @@index([clientRevisionId])
+}
+
+// ─── TASK WORK SESSION ADJUSTMENTS (OPTION A AUDIT LEDGER) ─────────────────
+// Immutable record created when an Admin resolves a stale or ambiguous work session.
+// Preserves the original values (including NULL state) while allowing duration reporting to remain consistent.
+
+model TaskWorkSessionAdjustment {
+  id                       String                      @id @default(uuid())
+  firmId                   String
+  sessionId                String                      @unique // exactly one Option A closure per session
+  session                  TaskWorkSession             @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  declarationId            String?                     @unique
+  declaration              TaskWorkSessionDeclaration? @relation(fields: [declarationId], references: [id], onDelete: Restrict)
+  source                   String // admin_resolution | declaration_approval
+  // ── immutable snapshot of the ORIGINAL session (explicit NULLs = it was open) ──
+  originalUserId           String
+  originalTaskId           String
+  originalClientRevisionId String?
+  originalStartedAt        DateTime
+  originalEndedAt          DateTime? // always NULL for an open-session closure
+  originalDurationSeconds  Int? // always NULL for an open-session closure
+  originalEndReason        String?
+  originalFromStatus       String?
+  originalToStatus         String?
+  originalStartEvent       String
+  originalAttendanceState  String // e.g. "working@2026-11-09", "checked_out@2026-11-09" or "not_tracked"
+  // ── resolution ──
+  actorId                  String
+  actor                    User                        @relation("WorkSessionAdjuster", fields: [actorId], references: [id], onDelete: Restrict)
+  actorRole                String
+  resolvedAt               DateTime                    @default(now())
+  reason                   String
+  isSelfResolution         Boolean                     @default(false)
+  acknowledgedOverlap      Boolean                     @default(false)
+  adjustedEndedAt          DateTime
+  adjustedDurationSeconds  Int
+  evidenceSnapshot         Json
+  createdAt                DateTime                    @default(now())
+
+  @@index([firmId])
+  @@index([actorId])
+}
+
+// ─── TASK WORK SESSION DECLARATIONS (NO-ATTENDANCE WORKFLOW) ───────────────
+// Submitted by the session owner when a session is left open in a firm WITHOUT attendance tracking.
+// A declaration is only a proposal: it credits NO time until approved. Finalized rows are immutable; a resubmission is
+// a NEW row linked to the previous one through supersedesId. One pending declaration per session (partial unique index).
+
+model TaskWorkSessionDeclaration {
+  id              String                      @id @default(uuid())
+  firmId          String
+  sessionId       String
+  session         TaskWorkSession             @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  userId          String
+  declaredEndedAt DateTime
+  reason          String
+  status          String                      @default("pending") // pending | approved | rejected | withdrawn | superseded
+  supersedesId    String?                     @unique
+  supersedes      TaskWorkSessionDeclaration? @relation("DeclarationChain", fields: [supersedesId], references: [id], onDelete: NoAction)
+  supersededBy    TaskWorkSessionDeclaration? @relation("DeclarationChain")
+  reviewedById    String?
+  reviewer        User?                       @relation("DeclarationReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewedAt      DateTime?
+  reviewReason    String?
+  isSelfReview    Boolean                     @default(false)
+  adjustment      TaskWorkSessionAdjustment?
+  createdAt       DateTime                    @default(now())
+  updatedAt       DateTime                    @updatedAt
+
+  @@index([firmId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([status])
+}
+
+// ─── ATTENDANCE CORRECTION REQUESTS (missed / accidental checkout) ─────────────────────────────────────────
+// Employee-declared end time for a day whose checkout is missing (missed_checkout) or was pressed by mistake
+// (accidental_checkout). A request is only a proposal: it credits NO time until approved. The original checkout record
+// (and totals) is snapshotted here and NEVER overwritten: an approved accidental_checkout correction is a ledger entry
+// (approvedMinutes, appliedToSession=false) added on top of the stored totals; an approved missed_checkout fills the
+// session's EMPTY checkout (appliedToSession=true). Finalized rows are immutable; a resubmission is a NEW row linked via
+// supersedesId. One pending request per session (partial unique index). Constraints / triggers live in the migration.
+model AttendanceCorrectionRequest {
+  id                          String                       @id @default(uuid())
+  firmId                      String
+  sessionId                   String
+  session                     AttendanceSession            @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  userId                      String
+  user                        User                         @relation("AttendanceCorrectionRequester", fields: [userId], references: [id], onDelete: Restrict)
+  type                        String // missed_checkout | accidental_checkout
+  declaredEndTime             DateTime
+  reason                      String
+  status                      String                       @default("pending") // pending | approved | rejected | withdrawn
+  supersedesId                String?                      @unique
+  supersedes                  AttendanceCorrectionRequest? @relation("AttendanceCorrectionChain", fields: [supersedesId], references: [id], onDelete: NoAction)
+  supersededBy                AttendanceCorrectionRequest? @relation("AttendanceCorrectionChain")
+  // immutable snapshot of the original attendance record at filing time
+  originalStatus              String
+  originalCheckInTime         DateTime
+  originalCheckOutTime        DateTime? // NULL for a missed checkout
+  originalTotalWorkMinutes    Int
+  originalTotalElapsedMinutes Int
+  reviewedById                String?
+  reviewer                    User?                        @relation("AttendanceCorrectionReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewedAt                  DateTime?
+  reviewReason                String?
+  isSelfReview                Boolean                      @default(false)
+  approvedMinutes             Int? // set on approval
+  appliedToSession            Boolean                      @default(false) // true: the session's empty checkout was filled (missed); false: ledger-only (accidental)
+  createdAt                   DateTime                     @default(now())
+  updatedAt                   DateTime                     @updatedAt
+
+  @@index([firmId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([status])
+}
+
+// ─── TASK REVISIONS (rework requests) ───────────────────────────────────────
+// One row per explicit rework request by an authorized reviewer. Never overwritten; unique per (taskId, revisionNumber).
+
+// ─── TASK COMMENTS ──────────────────────────────────────────────────────────
+// Discussion on a task, shown in the task panel Timeline. Anyone who can open the task may read and post; @mentions
+// store the user ids (validated against the people who can see the task). Deleting keeps the row (soft delete) so the
+// thread stays readable; only the author or an Admin may delete. Body length CHECK lives in the migration.
+model TaskComment {
+  id               String    @id @default(uuid())
+  firmId           String
+  taskId           String
+  task             Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorId         String
+  body             String
+  mentionedUserIds String[]  @default([])
+  createdAt        DateTime  @default(now())
+  deletedAt        DateTime?
+  deletedById      String?
+
+  @@index([firmId, taskId, createdAt])
+}
+
+model TaskRevision {
+  id             String    @id @default(uuid())
+  firmId         String
+  taskId         String
+  task           Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  revisionNumber Int
+  reviewerId     String
+  assigneeId     String?
+  reason         String?
+  feedback       String
+  requestedAt    DateTime  @default(now())
+  resumedAt      DateTime?
+  resubmittedAt  DateTime?
+  decidedAt      DateTime?
+  decidedById    String?
+  outcome        String    @default("pending") // pending | approved | revision_requested | cancelled
+  createdAt      DateTime  @default(now())
+
+  @@unique([taskId, revisionNumber])
+  @@index([firmId])
+  @@index([taskId])
+}
+
+// ─── TASK CLIENT REVISIONS (post-completion) ────────────────────────────────
+// One row per client-requested revision of an already COMPLETED task. The task itself is never modified by this
+// workflow (status, completedAt, approval, assignee, milestone all stay as they were); the revision has its own
+// lifecycle: requested → assigned → in_progress → submitted → (reviewing) → rework_required ↔ in_progress → approved → closed
+// (or cancelled). The whole cycle (including every correction round) stays ONE row. Never overwritten or deleted.
+// Constraints that Prisma cannot express (partial unique "one open revision per task", CHECKs) live in the migration.
+
+model TaskClientRevision {
+  id                       String    @id @default(uuid())
+  firmId                   String
+  taskId                   String
+  task                     Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  revisionNumber           Int // per-task sequence 1,2,3...; never reused
+  source                   String    @default("other") // phone | email | meeting | site_visit | other
+  requestDescription       String
+  clientFeedback           String?
+  clientRequestedAt        DateTime?
+  requestedAt              DateTime  @default(now())
+  requestedById            String
+  status                   String    @default("requested") // requested | assigned | in_progress | submitted | reviewing | rework_required | approved | closed | cancelled
+  actionOwner              String    @default("assigner") // assigner | staff | reviewer | none (tied to status by a CHECK)
+  assigneeId               String?
+  assignedById             String?
+  assignedAt               DateTime?
+  dueDate                  DateTime?
+  firstStartedAt           DateTime?
+  lastStartedAt            DateTime?
+  firstSubmittedAt         DateTime?
+  lastSubmittedAt          DateTime?
+  submissionCount          Int       @default(0)
+  returnCount              Int       @default(0)
+  reviewerId               String?
+  reviewStartedAt          DateTime?
+  approvedAt               DateTime?
+  approvedById             String?
+  closedAt                 DateTime?
+  closedById               String?
+  cancelledAt              DateTime?
+  cancelledById            String?
+  cancelReason             String?
+  // Audit snapshot of the ORIGINAL completion at the time the revision was requested (Task columns stay the source of truth).
+  taskCompletedAtSnapshot  DateTime?
+  taskApprovedAtSnapshot   DateTime?
+  taskApprovedByIdSnapshot String?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  events       TaskClientRevisionEvent[]
+  workSessions TaskWorkSession[]
+
+  @@unique([taskId, revisionNumber])
+  @@index([firmId, status])
+  @@index([assigneeId, status])
+  @@index([taskId])
+}
+
+// Append-only history of a client revision (assignment history, submissions, review rounds + feedback).
+model TaskClientRevisionEvent {
+  id            String             @id @default(uuid())
+  firmId        String
+  revisionId    String
+  revision      TaskClientRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  taskId        String
+  type          String // requested | assigned | reassigned | started | resumed | submitted | review_started | returned | approved | closed | cancelled | note
+  actorId       String
+  assigneeId    String? // assignee after the event
+  fromStatus    String?
+  toStatus      String?
+  feedback      String? // return feedback / cancel reason / note
+  workSessionId String?
+  createdAt     DateTime           @default(now())
+
+  @@index([firmId])
+  @@index([revisionId, createdAt])
+  @@index([taskId])
+}
+
+// ─── SUBTASKS ──────────────────────────────────────────────────────────────
+
+model Subtask {
+  id           String    @id @default(uuid())
+  taskId       String
+  task         Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  title        String
+  completed    Boolean   @default(false)
+  createdById  String
+  assignedToId String?
+  createdAt    DateTime  @default(now())
+  completedAt  DateTime?
+
+  @@index([taskId])
+}
+
+// ─── TIME LOGS ─────────────────────────────────────────────────────────────
+
+model TimeLog {
+  id              String    @id @default(uuid())
+  firmId          String
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId       String
+  project         Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  phase           String?
+  startTime       DateTime
+  endTime         DateTime?
+  durationMinutes Int?
+  notes           String?
+  date            DateTime  @default(now())
+  isEdited        Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+
+  @@index([firmId])
+  @@index([userId])
+  @@index([projectId])
+}
+
+// ─── ACTIVITY LOGS ─────────────────────────────────────────────────────────
+// Global logs: no projectId filter needed
+// Project logs: filter by projectId
+
+model ActivityLog {
+  id          String   @id @default(uuid())
+  firmId      String
+  firm        Firm     @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id])
+  projectId   String? // null = firm-level global event
+  project     Project? @relation(fields: [projectId], references: [id])
+  entity      String // task, project, user, file, etc.
+  entityId    String
+  action      String // created, updated, deleted, approved, etc.
+  description String
+  // Optional structured detail, e.g. { fromStatus, toStatus, sessionId, durationSeconds }
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@index([firmId])
+  @@index([projectId])
+  @@index([userId])
+  @@index([createdAt])
+  @@index([entity, entityId])
+}
+
+// ─── ATTENDANCE ─────────────────────────────────────────────────────────────
+// One session per user per day. Tracks overall presence + multiple work intervals.
+
+model AttendanceSession {
+  id                  String    @id @default(uuid())
+  firmId              String
+  userId              String
+  user                User      @relation("UserAttendance", fields: [userId], references: [id], onDelete: Restrict)
+  date                String // YYYY-MM-DD in firm-local timezone
+  checkInTime         DateTime  @default(now())
+  checkOutTime        DateTime?
+  status              String    @default("working") // working | on_break | idle | checked_out | missed_checkout | quarantined
+  currentProjectId    String?
+  currentTaskId       String? // the task currently being worked on
+  totalWorkMinutes    Int       @default(0)
+  totalBreakMinutes   Int       @default(0)
+  totalElapsedMinutes Int       @default(0)
+  isFlagged           Boolean   @default(false)
+  flaggedReason       String?
+  resolvedById        String?
+  resolvedBy          User?     @relation("AttendanceResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolutionType      String? // OFFICE_HOURS | LAST_ACTIVITY | CUSTOM
+  resolutionNote      String?
+  resolvedAt          DateTime?
+  // Lateness of the FIRST check-in of the day, decided once at check-in time and never recomputed (a later change to the
+  // firm's start time / grace does not rewrite history). All null = recorded before this feature (legacy: no late flag).
+  lateStatus              String? // on_time | late | not_applicable
+  lateMinutes             Int? // whole minutes after officeStartTime, rounded up; 0 unless lateStatus = late
+  lateReason              String? // only for not_applicable: weekend | holiday | approved_leave
+  lateOfficeStartTime     String? // snapshot of Firm.officeStartTime used for the decision
+  lateGraceMinutesApplied Int? // snapshot of Firm.lateGraceMinutes used for the decision
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  workIntervals      AttendanceWorkInterval[]
+  taskSegments       TaskTimeSegment[]
+  breakRecords       BreakRecord[]
+  correctionRequests AttendanceCorrectionRequest[]
+
+  @@unique([firmId, userId, date]) // one session per firm, user, local date
+  @@index([firmId])
+  @@index([userId])
+  @@index([date])
+  @@index([status])
+}
+
+// Distinct work shifts within a single daily attendance session
+model AttendanceWorkInterval {
+  id              String            @id @default(uuid())
+  sessionId       String
+  session         AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  intervalIndex   Int               @default(1)
+  checkInTime     DateTime          @default(now())
+  checkOutTime    DateTime?
+  durationMinutes Int? // calculated on checkout
+  checkoutNote    String?
+  status          String            @default("active") // active | completed | abandoned | admin_resolved | quarantined
+  isAdjusted      Boolean           @default(false)
+  createdAt       DateTime          @default(now())
+
+  taskSegments TaskTimeSegment[]
+  breakRecords BreakRecord[]
+
+  @@index([sessionId])
+  @@index([status])
+}
+
+// One row per task worked on within a session and work interval.
+model TaskTimeSegment {
+  id                    String                  @id @default(uuid())
+  sessionId             String
+  session               AttendanceSession       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  workIntervalId        String?
+  workInterval          AttendanceWorkInterval? @relation(fields: [workIntervalId], references: [id], onDelete: Cascade)
+  projectId             String
+  taskId                String
+  startTime             DateTime                @default(now())
+  endTime               DateTime?
+  durationMinutes       Int? // calculated on endTime
+  status                String                  @default("completed") // active | completed | admin_resolved | quarantined
+  taskCompletedOnSwitch Boolean                 @default(false) // true if user marked task done when switching
+  isFlagged             Boolean                 @default(false)
+  flaggedReason         String?
+
+  @@index([sessionId])
+  @@index([workIntervalId])
+  @@index([taskId])
+  @@index([status])
+}
+
+// One row per break taken within a session and work interval.
+model BreakRecord {
+  id              String                  @id @default(uuid())
+  sessionId       String
+  session         AttendanceSession       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  workIntervalId  String?
+  workInterval    AttendanceWorkInterval? @relation(fields: [workIntervalId], references: [id], onDelete: Cascade)
+  startTime       DateTime                @default(now())
+  endTime         DateTime?
+  durationMinutes Int?
+  isFlagged       Boolean                 @default(false)
+  flaggedReason   String?
+
+  @@index([sessionId])
+  @@index([workIntervalId])
+}
+
+// ─── LEAVE MANAGEMENT ───────────────────────────────────────────────────────
+// Firm-scoped leave requests with complete approval audit history.
+
+model LeaveRequest {
+  id            String    @id @default(uuid())
+  firmId        String
+  firm          Firm      @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User      @relation("UserLeaveRequests", fields: [userId], references: [id], onDelete: Cascade)
+  type          String    @default("annual") // annual | sick | unpaid | casual | other
+  startDate     String // YYYY-MM-DD
+  endDate       String // YYYY-MM-DD
+  days          Int // Business days count
+  reason        String?
+  status        String    @default("pending") // pending | approved | rejected | cancelled
+  reviewedById  String?
+  reviewer      User?     @relation("LeaveReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt    DateTime?
+  rejectionNote String?
+  cancelledAt   DateTime?
+  cancelledById String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([firmId])
+  @@index([userId])
+  @@index([status])
+  @@index([startDate, endDate])
+  @@index([firmId, status])
+}
+
+// ─── PROJECT TEMPLATES ─────────────────────────────────────────────────────
+
+model ProjectTemplate {
+  id                           String    @id @default(uuid())
+  firmId                       String
+  firm                         Firm      @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  name                         String
+  description                  String?
+  feeStructure                 String    @default("per_stage") // lump_sum, percentage, per_stage
+  defaultFileRequestWindowDays Int       @default(7)
+  isDefault                    Boolean   @default(false)
+  isArchived                   Boolean   @default(false)
+  archivedAt                   DateTime?
+  createdAt                    DateTime  @default(now())
+  updatedAt                    DateTime  @updatedAt
+
+  stages   TemplateStage[]
+  projects Project[]
+
+  @@index([firmId])
+  @@index([firmId, isArchived])
+}
+
+model TemplateStage {
+  id                       String          @id @default(uuid())
+  templateId               String
+  template                 ProjectTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  name                     String
+  order                    Int
+  defaultDurationDays      Int             @default(7)
+  description              String?
+  isClientApprovalRequired Boolean         @default(false)
+  isPaymentMilestone       Boolean         @default(false)
+  paymentPercentage        Float?
+  drawingTypesExpected     String[]
+  createdAt                DateTime        @default(now())
+  updatedAt                DateTime        @updatedAt
+
+  tasks TemplateTask[]
+
+  @@index([templateId])
+}
+
+model TemplateTask {
+  id          String        @id @default(uuid())
+  stageId     String
+  stage       TemplateStage @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  order       Int
+  priority    String        @default("medium") // low, medium, high, urgent
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  // ── P2-A: reusable subtask definitions ──
+  subtasks TemplateSubtask[]
+
+  @@index([stageId])
+}
+
+// ─── TEMPLATE SUBTASKS ─────────────────────────────────────────────────────
+// P2-A: Reusable subtask definitions that travel with a TemplateTask.
+// When a project is instantiated these become Subtask rows on the Task.
+
+model TemplateSubtask {
+  id        String       @id @default(uuid())
+  taskId    String
+  task      TemplateTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  title     String
+  order     Int          @default(0)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@index([taskId])
+}
+
+// ─── TASK REVISIONS ────────────────────────────────────────────────────────
+
+model TaskReviewCycle {
+  id               String    @id @default(uuid())
+  taskId           String
+  task             Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  reviewerId       String
+  reviewer         User      @relation(fields: [reviewerId], references: [id])
+  revisionNumber   Int
+  remark           String
+  statusRequested  String // approved, revision_requested
+  previousDueDate  DateTime?
+  requestedDueDate DateTime?
+  createdAt        DateTime  @default(now())
+
+  @@index([taskId])
+  @@index([reviewerId])
+}
+
+model TaskAssignmentOverride {
+  id                   String   @id @default(uuid())
+  firmId               String
+  taskId               String
+  teamLeadId           String
+  assigneeId           String
+  requestedDueDate     DateTime
+  requiredLeadTimeDays Int
+  actualLeadTimeDays   Int
+  reason               String
+  createdAt            DateTime @default(now())
+
+  task     Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  teamLead User @relation("OverrideAuthor", fields: [teamLeadId], references: [id])
+  assignee User @relation("OverrideTarget", fields: [assigneeId], references: [id])
+
+  @@index([firmId])
+  @@index([teamLeadId])
+}
+
+// ─── FIRM HOLIDAYS ───────────────────────────────────────────────────────────
+
+model FirmHoliday {
+  id          String   @id @default(uuid())
+  firmId      String
+  firm        Firm     @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  name        String
+  date        String // YYYY-MM-DD
+  isRecurring Boolean  @default(false)
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([firmId, date])
+  @@index([firmId])
+  @@index([firmId, date])
+}
+
+// ─── MEETINGS, SITE VISITS, SITE REPORTS ────────────────────────────────────
+// Meetings and site visits are SEPARATE records. Both can be scheduled in advance: scheduled -> held | cancelled (final).
+// date / time are the firm-local wall clock (firm timezone); startsAt is the derived UTC instant used for ordering and
+// overdue checks. A held record is history (never deleted, only its notes can be amended); a cancelled record keeps its reason
+// and stays visible. Every reschedule appends a row to the *ScheduleChange history. Constraints, guard triggers, RLS and
+// grants live in migration 20261126_meetings_site_visits. Meeting expenses stay a text note until Finance has a DB model.
+model Meeting {
+  id              String    @id @default(uuid())
+  firmId          String
+  projectId       String
+  project         Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  title           String
+  date            String // YYYY-MM-DD, firm-local
+  time            String // HH:MM, firm-local
+  startsAt        DateTime // UTC instant of date+time in the firm timezone
+  durationMinutes Int       @default(60)
+  mode            String // in_person | phone | google_meet | teams
+  location        String?
+  meetingLink     String?
+  clientAttending Boolean   @default(false)
+  agenda          String?
+  outcome         String? // what was decided (written when held; may be amended afterwards)
+  expenseNote     String? // text only
+  status          String    @default("scheduled") // scheduled | held | cancelled
+  heldAt          DateTime?
+  heldById        String?
+  cancelledAt     DateTime?
+  cancelledById   String?
+  cancelReason    String?
+  createdById     String
+  createdBy       User      @relation("MeetingCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  sourceRef       String? // provenance of backfilled rows, e.g. activitylog:<id>; unique per firm
+  code            String? // MT-YYYY-NNN, per firm and creation year (migration 20261212_meeting_details)
+  meetingTypeId   String?
+  meetingType     MeetingType? @relation(fields: [meetingTypeId], references: [id], onDelete: Restrict)
+  organiserId     String?
+  organiser       User?        @relation("MeetingOrganiser", fields: [organiserId], references: [id], onDelete: Restrict)
+  consultants     String[]     @default([]) // names typed by hand (there is no consultant list), at most 10
+  // Step 4 (migration 20261214): minutes = minutesNotes (discussion) + outcome (decisions); draft | final (final needs held;
+  // amending final minutes needs a MeetingMinutesRevision row in the same transaction). Timer: actualStartAt / actualEndAt.
+  minutesNotes         String?
+  minutesStatus        String    @default("draft") // draft | final
+  minutesFinalisedAt   DateTime?
+  minutesFinalisedById String?
+  actualStartAt        DateTime?
+  actualEndAt          DateTime?
+  // Step 5 (migration 20261215): the next meeting date creates the follow-up meeting (nextMeetingId, same project).
+  nextMeetingDate      String? // YYYY-MM-DD
+  nextMeetingId        String?   @unique
+  nextMeeting          Meeting?  @relation("MeetingFollowUp", fields: [nextMeetingId], references: [id], onDelete: SetNull)
+  followUpOf           Meeting?  @relation("MeetingFollowUp")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  attendees       MeetingAttendee[]
+  scheduleChanges MeetingScheduleChange[]
+  actionItems     MeetingActionItem[]
+  actionReviews   MeetingActionItemReview[]
+  minutesRevisions MeetingMinutesRevision[]
+
+  @@unique([firmId, code])
+  @@index([firmId, projectId, date])
+  @@index([firmId, status, date])
+  @@index([organiserId])
+}
+
+// Meetings step 3: what was agreed in a meeting. Owner: a staff member (ownerId), the client, or a consultant (ownerName).
+// Converting to a Task or Site issue marks the item done and links it (taskId / siteIssueId). Open items carry forward to later
+// meetings of the project; MeetingActionItemReview records "reviewed in this meeting". Guards + RLS: migration 20261213.
+model MeetingActionItem {
+  id          String                    @id @default(uuid())
+  firmId      String
+  projectId   String
+  meetingId   String?
+  meeting     Meeting?                  @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+  title       String
+  ownerKind   String                    @default("staff") // staff | client | consultant
+  ownerId     String?
+  ownerName   String?
+  dueDate     String? // YYYY-MM-DD
+  status      String                    @default("open") // open | done
+  doneAt      DateTime?
+  doneById    String?
+  taskId      String?
+  siteIssueId String?
+  createdById String
+  createdAt   DateTime                  @default(now())
+  updatedAt   DateTime                  @updatedAt
+  reviews     MeetingActionItemReview[]
+
+  @@index([firmId, projectId, status])
+  @@index([meetingId])
+  @@index([ownerId])
+}
+
+// The previous text each time FINAL minutes were amended (append-only; migration 20261214).
+model MeetingMinutesRevision {
+  id         String   @id @default(uuid())
+  firmId     String
+  meetingId  String
+  meeting    Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  notes      String?
+  outcome    String?
+  reason     String?
+  editedById String
+  editedAt   DateTime @default(now())
+  txId       BigInt   @default(dbgenerated("txid_current()"))
+
+  @@index([meetingId, editedAt])
+}
+
+model MeetingActionItemReview {
+  itemId       String
+  item         MeetingActionItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  meetingId    String
+  meeting      Meeting           @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  firmId       String
+  reviewedById String
+  reviewedAt   DateTime          @default(now())
+
+  @@id([itemId, meetingId])
+  @@index([meetingId])
+}
+
+// The firm's own list of meeting types: everyone in the firm sees it and may add one; other firms never see it.
+// Separate from SiteVisitType; nameKey uses the same near-duplicate rule (lib/site-visit-types.ts typeKey).
+model MeetingType {
+  id          String    @id @default(uuid())
+  firmId      String
+  name        String
+  nameKey     String
+  createdById String?
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  meetings    Meeting[]
+
+  @@unique([firmId, nameKey])
+}
+
+model MeetingAttendee {
+  meetingId String
+  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation("MeetingAttendeeUser", fields: [userId], references: [id], onDelete: Restrict)
+  attended  Boolean? // null until the meeting is marked held; the organiser then confirms who attended
+  createdAt DateTime @default(now())
+
+  @@id([meetingId, userId])
+  @@index([userId])
+}
+
+model MeetingScheduleChange {
+  id           String   @id @default(uuid())
+  firmId       String
+  meetingId    String
+  meeting      Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  fromDate     String
+  fromTime     String
+  fromDuration Int
+  toDate       String
+  toTime       String
+  toDuration   Int
+  reason       String?
+  changedById  String
+  changedAt    DateTime @default(now())
+
+  @@index([meetingId])
+  @@index([firmId])
+}
+
+model SiteVisit {
+  id              String    @id @default(uuid())
+  firmId          String
+  projectId       String
+  project         Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  purpose         String
+  date            String
+  time            String
+  startsAt        DateTime
+  durationMinutes Int       @default(120)
+  location        String?
+  clientAttending Boolean   @default(false)
+  agenda          String?
+  observations    String? // what was seen (written when held; may be amended afterwards)
+  status          String    @default("scheduled") // scheduled | held | cancelled
+  heldAt          DateTime?
+  heldById        String?
+  cancelledAt     DateTime?
+  cancelledById   String?
+  cancelReason    String?
+  createdById     String
+  createdBy       User      @relation("SiteVisitCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  sourceRef       String?
+  code            String? // SV-YYYY-NNN, per firm and creation year
+  visitTypeId     String?
+  visitType       SiteVisitType? @relation(fields: [visitTypeId], references: [id], onDelete: Restrict)
+  assigneeId      String?
+  assignee        User?          @relation("SiteVisitAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  locationLink    String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  attendees       SiteVisitAttendee[]
+  scheduleChanges SiteVisitScheduleChange[]
+  reports         SiteReport[]
+  followUpOf      SiteReport[]              @relation("SiteReportNextVisit")
+  issuesRaised    SiteIssue[]
+  issueChecks     SiteIssueCheck[]
+
+  @@unique([firmId, code])
+  @@index([firmId, projectId, date])
+  @@index([firmId, status, date])
+  @@index([assigneeId])
+}
+
+model SiteVisitAttendee {
+  siteVisitId String
+  siteVisit   SiteVisit @relation(fields: [siteVisitId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation("SiteVisitAttendeeUser", fields: [userId], references: [id], onDelete: Restrict)
+  attended    Boolean?
+  createdAt   DateTime  @default(now())
+
+  @@id([siteVisitId, userId])
+  @@index([userId])
+}
+
+model SiteVisitScheduleChange {
+  id           String    @id @default(uuid())
+  firmId       String
+  siteVisitId  String
+  siteVisit    SiteVisit @relation(fields: [siteVisitId], references: [id], onDelete: Cascade)
+  fromDate     String
+  fromTime     String
+  fromDuration Int
+  toDate       String
+  toTime       String
+  toDuration   Int
+  reason       String?
+  changedById  String
+  changedAt    DateTime  @default(now())
+
+  @@index([siteVisitId])
+  @@index([firmId])
+}
+
+// Daily site report (what happened on site). Separate from a site visit; optionally linked to one. A visit that has reports
+// cannot be deleted (ON DELETE RESTRICT).
+model SiteReport {
+  id               String     @id @default(uuid())
+  firmId           String
+  projectId        String
+  project          Project    @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  siteVisitId      String?
+  siteVisit        SiteVisit? @relation(fields: [siteVisitId], references: [id], onDelete: Restrict)
+  date             String // YYYY-MM-DD
+  reportedById     String
+  reportedBy       User       @relation("SiteReportAuthor", fields: [reportedById], references: [id], onDelete: Restrict)
+  weather          String?
+  workCompleted    String
+  mistakesOrIssues String?
+  materialsReceived String?
+  workersPresent   Int?
+  arrivedTime       String? // HH:MM, firm-local
+  leftTime          String? // HH:MM, after arrivedTime
+  decisions         String?
+  followUpPriority  String? // low | medium | high
+  nextVisitDate     String? // YYYY-MM-DD
+  nextVisitId       String? // the follow-up visit this report created (unique when set)
+  nextVisit         SiteVisit? @relation("SiteReportNextVisit", fields: [nextVisitId], references: [id], onDelete: SetNull)
+  sourceRef        String?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  @@index([firmId, projectId, date])
+  @@index([siteVisitId])
+}
+
+// Firm-wide list of site visit types (anyone in the firm may add one; nameKey blocks near-duplicates).
+model SiteVisitType {
+  id          String      @id @default(uuid())
+  firmId      String
+  name        String
+  nameKey     String
+  createdById String?
+  archivedAt  DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  visits      SiteVisit[]
+
+  @@unique([firmId, nameKey])
+}
+
+// An issue found on site (optionally raised on a visit) and the visits that re-checked it.
+model SiteIssue {
+  id              String           @id @default(uuid())
+  firmId          String
+  projectId       String
+  raisedOnVisitId String?
+  raisedOnVisit   SiteVisit?       @relation(fields: [raisedOnVisitId], references: [id], onDelete: SetNull)
+  title           String
+  description     String?
+  priority        String           @default("medium") // low | medium | high
+  status          String           @default("open") // open | resolved
+  assigneeId      String?
+  dueDate         String? // YYYY-MM-DD
+  raisedById      String
+  resolvedAt      DateTime?
+  resolvedById    String?
+  resolutionNote  String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  checks          SiteIssueCheck[]
+
+  @@index([firmId, projectId, status])
+  @@index([raisedOnVisitId])
+}
+
+model SiteIssueCheck {
+  issueId     String
+  issue       SiteIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  siteVisitId String
+  siteVisit   SiteVisit @relation(fields: [siteVisitId], references: [id], onDelete: Cascade)
+  firmId      String
+  checkedById String
+  checkedAt   DateTime  @default(now())
+
+  @@id([issueId, siteVisitId])
+  @@index([siteVisitId])
+}
+
+// --- PLATFORM ADMIN ----------------------------------------------------------
+
+model PlatformAdmin {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  active       Boolean  @default(true)
+  sessionVersion Int       @default(1) // raised on a password change: other sessions stop working
+  totpSecret     String? // encrypted (src/lib/totp.ts); in use only once totpEnabledAt is set
+  totpEnabledAt  DateTime?
+  totpLastStep   Int? // a code works once
+  recoveryCodes  String[]  @default([]) // hashes, removed when used
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+/// What Super Admins did. Append-only (DB trigger); no relation to Firm on purpose, so it outlives a deleted firm.
+/// Platform role only: tenant roles have no grant and no RLS policy.
+model PlatformAuditLog {
+  id         String   @id @default(uuid())
+  adminId    String?
+  adminEmail String
+  action     String
+  firmId     String?
+  firmName   String?
+  detail     String   @default("")
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([firmId, createdAt])
+}
+
+// ─── ALERT CENTRE ─────────────────────────────────────────────────────────────────────────────────────────────────────
+// Alerts are computed from live data when read (src/lib/alerts.ts); only rule settings and per-person read / snooze state
+// are stored. RLS: firm_isolation on both; AlertState also has a restrictive own_rows policy (app.current_user_id).
+
+model AlertRule {
+  id          String   @id @default(uuid())
+  firmId      String
+  firm        Firm     @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  ruleKey     String // see ALERT_RULE_KEYS in src/lib/alerts.ts
+  enabled     Boolean  @default(true)
+  days        Int? // "fires after" (meaning depends on the rule)
+  threshold   Int? // a count limit (staff load per working day, late check-ins per month, milestone % done)
+  severity    String // update | warning | critical | done
+  sentTo      String[] @default([]) // assignee | team_lead | admin | creator
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([firmId, ruleKey])
+}
+
+model AlertState {
+  id           String    @id @default(uuid())
+  firmId       String
+  firm         Firm      @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  alertKey     String
+  readAt       DateTime?
+  snoozedUntil String? // YYYY-MM-DD (firm day): hidden until this day starts
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([firmId, userId, alertKey])
+  @@index([userId])
+}
