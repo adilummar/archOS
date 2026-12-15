@@ -19,3 +19,13 @@ export function useSavePayments(projectId: string) {
     onSuccess: (saved) => { qc.setQueryData(["payments", "project", projectId], saved); invalidateProjectData(qc); },
   });
 }
+
+/** Mark paid / undo / release a held stage. The project page reloads too: its stages show "Waiting for payment". */
+export function usePaymentAction(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ paymentId, ...body }: { paymentId: string; action: "mark_paid" | "unmark_paid" | "release_hold"; on?: string; note?: string; reason?: string }) =>
+      api.post<ProjectPayments>(`/api/v1/projects/${projectId}/payments/${paymentId}`, body),
+    onSuccess: (saved) => { qc.setQueryData(["payments", "project", projectId], saved); qc.invalidateQueries({ queryKey: ["payments", "overview"] }); invalidateProjectData(qc); },
+  });
+}

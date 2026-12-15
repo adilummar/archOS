@@ -217,6 +217,15 @@ export function TaskTab({ project }: TaskTabProps) {
                         <div style={{ fontSize: 11, color: "#CFCAC4" }}>
                           {stageDone} of {stageTasks.length} tasks completed
                         </div>
+                        {stage.waitingForPayment && (
+                          <div
+                            role="status"
+                            title="This stage opens when Admin or Accounts mark the client's payment as paid. Its tasks cannot be started until then."
+                            style={{ marginTop: 4, display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 600, color: "#FFC38A", background: "rgba(255,166,77,0.14)", borderRadius: 99, padding: "2px 8px" }}
+                          >
+                            <span aria-hidden="true">🔒</span> Waiting for payment
+                          </div>
+                        )}
                       </div>
                     </div>
 

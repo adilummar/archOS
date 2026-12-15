@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { heldStageIdsTx } from "./payment.service";
 import { clearProjectInvoicesTx } from "./invoice.service";
 import { projectProgressFromCounts } from "@/lib/dashboard-stats";
 import { leadProjectScope } from "@/lib/lead-scope";
@@ -250,7 +251,11 @@ export async function getProject(ctx: AuthContext, projectId: string) {
         },
       },
     });
-    return redactProjectFinance(ctx.role, found);
+    if (!found) return redactProjectFinance(ctx.role, found);
+    // "Waiting for payment" per stage (no payment, no amount): everybody on the project may know a stage is held back, not why in money terms.
+    const held = await heldStageIdsTx(tx, ctx.firmId, { projectIds: [found.id] });
+    const withHold = { ...found, stages: found.stages.map((s) => ({ ...s, waitingForPayment: held.has(s.id) })) };
+    return redactProjectFinance(ctx.role, withHold);
   });
 }
 

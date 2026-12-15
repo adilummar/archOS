@@ -1,5 +1,5 @@
 "use client";
-/** Payments of one project (docs/FIRM_BUSINESS_PLAN.md step 2). Admin and Accounts see amounts; the Team Lead gets the same list without them. */
+/** Payments of one project (docs/FIRM_BUSINESS_PLAN.md step 2). Admin and Accounts only (owner, 2026-12-15). Mark paid, and stages held until paid. */
 import { useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -11,7 +11,7 @@ import { btn, C } from "@/components/events/EventDialogs";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { card, day, errorBox, inr, messageOf, td, th } from "@/components/crm/crm-ui";
 import { sumAmounts } from "@/lib/payments";
-import { useProjectPayments, type ProjectPayments } from "@/hooks/usePayments";
+import { usePaymentAction, useProjectPayments, type PaymentRow, type ProjectPayments } from "@/hooks/usePayments";
 import { Figure, figures, StatusTag, whenText } from "./payments-ui";
 import { ScheduleEditor } from "./ScheduleEditor";
 
@@ -32,7 +32,49 @@ function FeeHistory({ history }: { history: NonNullable<ProjectPayments["money"]
   );
 }
 
+type Acting = { p: PaymentRow; action: "mark_paid" | "unmark_paid" | "release_hold" };
+
+/** The small form under the table for Mark paid / Undo / Release stage. */
+function ActionForm({ projectId, acting, today, onDone }: { projectId: string; acting: Acting; today: string; onDone: () => void }) {
+  const act = usePaymentAction(projectId);
+  const [on, setOn] = useState(today);
+  const [text, setText] = useState("");
+  const { p, action } = acting;
+  const title = action === "mark_paid" ? `Mark "${p.name}" as paid` : action === "unmark_paid" ? `Take back "paid" from "${p.name}"` : `Release "${p.releasesStageName ?? "the stage"}" before payment`;
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (act.isPending) return;
+    try {
+      await act.mutateAsync(action === "mark_paid" ? { paymentId: p.id, action, on, note: text } : { paymentId: p.id, action, reason: text });
+      toast(action === "mark_paid" ? `"${p.name}" marked paid${p.holding ? `. "${p.releasesStageName}" is open for work now` : ""}` : action === "unmark_paid" ? "Paid mark taken back" : "Stage released", "success");
+      onDone();
+    } catch (err) { toast(messageOf(err), "error"); }
+  };
+  const field = { padding: "8px 10px", borderRadius: 6, border: `1px solid ${C.line ?? "#2B2B2B"}`, background: "#0D0D0D", color: C.text, fontSize: 13 } as const;
+  return (
+    <form onSubmit={submit} style={{ ...card, padding: 16, display: "grid", gap: 10 }}>
+      <div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>{title}</div>
+      {action === "release_hold" && <div style={{ fontSize: 12, color: C.amber }}>The team can start this stage now, although the client has not paid. The payment itself stays unpaid.</div>}
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "end" }}>
+        {action === "mark_paid" && (
+          <label style={{ display: "grid", gap: 4, fontSize: 12, color: C.text }}>Paid on
+            <input type="date" required max={today} value={on} onChange={(e) => setOn(e.target.value)} style={field} />
+          </label>
+        )}
+        <label style={{ display: "grid", gap: 4, fontSize: 12, color: C.text, flex: "1 1 260px" }}>{action === "mark_paid" ? "Note (optional), e.g. bank transfer reference" : "Reason"}
+          <input required={action !== "mark_paid"} maxLength={300} value={text} onChange={(e) => setText(e.target.value)} style={field} />
+        </label>
+        <button type="submit" style={btn(true)} disabled={act.isPending}>{act.isPending ? "Saving…" : "Confirm"}</button>
+        <button type="button" style={btn(false)} disabled={act.isPending} onClick={onDone}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+const linkButton = { background: "none", border: 0, padding: 0, color: C.blue, fontSize: 12, cursor: "pointer", textAlign: "left" } as const;
+
 export function PaymentsTab({ projectId }: { projectId: string }) {
+  const [acting, setActing] = useState<Acting | null>(null);
   const q = useProjectPayments(projectId);
   const [editing, setEditing] = useState<ProjectPayments | null>(null); // the version the person started from
   const [picked, setPicked] = useState<string[]>([]);
@@ -73,20 +115,37 @@ export function PaymentsTab({ projectId }: { projectId: string }) {
         <>
           <div style={{ ...card, overflowX: "auto" }}>
             <table className="m-cards" style={{ width: "100%", borderCollapse: "collapse" }}>
-              <thead><tr>{pickable && <th style={{ ...th, width: 36 }}><span className="sr-only">Choose</span></th>}<th style={th}>Payment</th><th style={th}>When</th>{money && <><th style={{ ...th, textAlign: "right" }}>Share</th><th style={{ ...th, textAlign: "right" }}>Amount</th></>}<th style={th}>Status</th></tr></thead>
+              <thead><tr>{pickable && <th style={{ ...th, width: 36 }}><span className="sr-only">Choose</span></th>}<th style={th}>Payment</th><th style={th}>When</th>{money && <><th style={{ ...th, textAlign: "right" }}>Share</th><th style={{ ...th, textAlign: "right" }}>Amount</th></>}<th style={th}>Status</th>{canEdit && <th style={th}><span className="sr-only">Actions</span></th>}</tr></thead>
               <tbody>
                 {payments.map((p) => (
                   <tr key={p.id}>
                     {pickable && <td style={td}>{!p.billing && <input type="checkbox" aria-label={`Put ${p.name} on an invoice`} checked={picked.includes(p.id)} onChange={() => toggle(p.id)} />}</td>}
                     <td style={{ ...td, fontWeight: 600 }}>{p.name}</td>
-                    <td style={{ ...td, color: C.muted }} data-label="When">{whenText(p)}</td>
+                    <td style={{ ...td, color: C.muted }} data-label="When">{whenText(p)}
+                      {p.releasesStageName && (
+                        <div style={{ fontSize: 12, marginTop: 2, color: p.holding ? C.amber : C.muted }}>
+                          {p.holding ? `🔒 Holds back "${p.releasesStageName}" until paid` : p.holdRelease ? `"${p.releasesStageName}" released before payment by ${p.holdRelease.by}` : `"${p.releasesStageName}" released (paid)`}
+                        </div>
+                      )}
+                    </td>
                     {money && <><td style={{ ...td, textAlign: "right" }} data-label="Share">{money.fee ? `${Math.round((p.amount! / money.fee) * 1000) / 10}%` : "–"}</td><td style={{ ...td, textAlign: "right", whiteSpace: "nowrap" }} data-label="Amount">{inr(p.amount!)}</td></>}
-                    <td style={td} data-label="Status"><StatusTag p={p} />{p.invoice && <div><Link href={`/${firmSlug}/finance/invoices/${p.invoice.id}`} style={{ color: C.blue, fontSize: 12 }}>{p.invoice.number ?? "Open draft"}</Link></div>}</td>
+                    <td style={td} data-label="Status"><StatusTag p={p} />{p.invoice && <div><Link href={`/${firmSlug}/finance/invoices/${p.invoice.id}`} style={{ color: C.blue, fontSize: 12 }}>{p.invoice.number ?? "Open draft"}</Link></div>}
+                      {p.paidMark && <div style={{ fontSize: 12, color: C.muted }}>Marked paid {day(p.paidMark.on)} by {p.paidMark.by}{p.paidMark.note ? ` · ${p.paidMark.note}` : ""}</div>}</td>
+                    {canEdit && (
+                      <td style={td} data-label="Actions">
+                        <div style={{ display: "grid", gap: 4 }}>
+                          {!p.paid && <button type="button" style={linkButton} onClick={() => setActing({ p, action: "mark_paid" })}>Mark paid</button>}
+                          {p.paidBy === "marked" && <button type="button" style={linkButton} onClick={() => setActing({ p, action: "unmark_paid" })}>Undo paid</button>}
+                          {p.holding && q.data.canReleaseHold && <button type="button" style={{ ...linkButton, color: C.amber }} onClick={() => setActing({ p, action: "release_hold" })}>Release stage now</button>}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          {acting && <ActionForm key={`${acting.p.id}-${acting.action}`} projectId={projectId} acting={acting} today={q.data.today} onDone={() => setActing(null)} />}
           {canEdit && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button type="button" style={btn(true)} disabled={create.isPending} onClick={makeInvoice}>{picked.length ? `Make invoice (${picked.length})` : "New invoice"}</button>

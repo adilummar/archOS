@@ -8,12 +8,12 @@ import { card, errorBox, Field, inr, messageOf } from "@/components/crm/crm-ui";
 import { MAX_MILESTONES, splitFee, sumAmounts } from "@/lib/payments";
 import { useSavePayments, type ProjectPayments } from "@/hooks/usePayments";
 
-interface Row { key: number; id: string | null; name: string; percent: number; percentText: string; amount: string; stageId: string; expectedDate: string }
+interface Row { key: number; id: string | null; name: string; percent: number; percentText: string; amount: string; stageId: string; expectedDate: string; releasesStageId: string }
 const num = (s: string) => (Number.isFinite(Number(s)) ? Number(s) : 0);
 const short = (n: number) => String(Math.round(n * 100) / 100);
 const iconButton = { minHeight: 38, width: 34, padding: 0, display: "grid", placeItems: "center", background: "transparent", border: 0, color: C.muted, cursor: "pointer" } as const;
 let nextKey = 0;
-const row = (r: Partial<Row> = {}): Row => ({ key: ++nextKey, id: null, name: "", percent: 0, percentText: "", amount: "", stageId: "", expectedDate: "", ...r });
+const row = (r: Partial<Row> = {}): Row => ({ key: ++nextKey, id: null, name: "", percent: 0, percentText: "", amount: "", stageId: "", expectedDate: "", releasesStageId: "", ...r });
 
 /** Amounts follow their percentages. */
 function withFee(rows: Row[], fee: number): Row[] {
@@ -26,7 +26,7 @@ function start(data: ProjectPayments): { fee: string; rows: Row[] } {
   // The lead's expected fee is only an offer: the person saving it agrees the fee. Accounts cannot, so they do not get it.
   const fee = m.fee || (data.canChangeFee ? m.leadFee : null) || 0;
   const rows = data.payments.length
-    ? data.payments.map((p) => { const percent = fee ? (p.amount! / fee) * 100 : 0; return row({ id: p.id, name: p.name, percent, percentText: short(percent), amount: short(p.amount!), stageId: p.stageId ?? "", expectedDate: p.expectedDate ?? "" }); })
+    ? data.payments.map((p) => { const percent = fee ? (p.amount! / fee) * 100 : 0; return row({ id: p.id, name: p.name, percent, percentText: short(percent), amount: short(p.amount!), stageId: p.stageId ?? "", expectedDate: p.expectedDate ?? "", releasesStageId: p.releasesStageId ?? "" }); })
     : withFee(m.suggested.map((s) => row({ name: s.name, percent: s.percent, percentText: short(s.percent), stageId: s.stageId })), fee);
   return { fee: fee ? short(fee) : "", rows: rows.length ? rows : [row()] };
 }
@@ -53,7 +53,7 @@ export function ScheduleEditor({ projectId, data, onClose }: { projectId: string
     if (save.isPending) return;
     setError("");
     try {
-      await save.mutateAsync({ fee: fee || 0, reason, version: money.version, milestones: rows.map(({ id, name, amount, stageId, expectedDate }) => ({ id, name, amount, stageId, expectedDate })) });
+      await save.mutateAsync({ fee: fee || 0, reason, version: money.version, milestones: rows.map(({ id, name, amount, stageId, expectedDate, releasesStageId }) => ({ id, name, amount, stageId, expectedDate, releasesStageId: releasesStageId || null })) });
       toast("Payment schedule saved", "success");
       onClose();
     } catch (err) { setError(messageOf(err)); }
@@ -92,6 +92,12 @@ export function ScheduleEditor({ projectId, data, onClose }: { projectId: string
               <input id={`pay-percent-${r.key}`} style={input} inputMode="decimal" autoComplete="off" value={r.percentText} disabled={!total} onChange={(e) => setPercent(r, e.target.value)} /></div>
             <div style={{ gridArea: "amount" }}><label style={label} htmlFor={`pay-amount-${r.key}`}>Amount (₹)</label>
               <input id={`pay-amount-${r.key}`} style={input} inputMode="decimal" required autoComplete="off" value={r.amount} onChange={(e) => setAmount(r, e.target.value)} /></div>
+            <div style={{ gridArea: "release" }}><label style={label} htmlFor={`pay-release-${r.key}`}>Hold back stage until paid</label>
+              <select id={`pay-release-${r.key}`} style={input} value={r.releasesStageId} onChange={(e) => set(r.key, { releasesStageId: e.target.value })}>
+                <option value="">Nothing: work goes on whether paid or not</option>
+                {money.stages.filter((s) => s.id !== r.stageId).map((s) => <option key={s.id} value={s.id}>{s.name}: its tasks cannot start until this is paid</option>)}
+                {r.releasesStageId && !money.stages.some((s) => s.id === r.releasesStageId) && <option value={r.releasesStageId}>Archived stage</option>}
+              </select></div>
             <div style={{ gridArea: "remove", alignSelf: "end", display: "flex" }}>
               <button type="button" aria-label={`Move ${r.name || `payment ${i + 1}`} up`} title="Move up" disabled={i === 0} onClick={() => moveUp(i)} style={{ ...iconButton, opacity: i === 0 ? 0.3 : 1 }}><ArrowUp size={16} /></button>
               <button type="button" aria-label={`Remove ${r.name || `payment ${i + 1}`}`} title="Remove" onClick={() => setForm((f) => ({ ...f, rows: f.rows.filter((x) => x.key !== r.key) }))} style={iconButton}><X size={16} /></button>
@@ -112,8 +118,8 @@ export function ScheduleEditor({ projectId, data, onClose }: { projectId: string
         <button type="submit" style={{ ...btn(true), opacity: save.isPending || (rows.length > 0 && rest !== 0) ? 0.6 : 1 }} disabled={save.isPending || (rows.length > 0 && (rest !== 0 || !total))}>Save</button>
       </div>
       <style>{`
-        .pay-row { display: grid; gap: 10px; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 150px) 76px minmax(0, 130px) 68px; grid-template-areas: "name stage date percent amount remove"; }
-        @media (max-width: 1000px) { .pay-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 68px; grid-template-areas: "name name remove" "stage stage stage" "date date date" "percent amount amount"; } }
+        .pay-row { display: grid; gap: 10px; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 150px) 76px minmax(0, 130px) 68px; grid-template-areas: "name stage date percent amount remove" "release release release release release release"; }
+        @media (max-width: 1000px) { .pay-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 68px; grid-template-areas: "name name remove" "stage stage stage" "date date date" "percent amount amount" "release release release"; } }
       `}</style>
     </form>
   );

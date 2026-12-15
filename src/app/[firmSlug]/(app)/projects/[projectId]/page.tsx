@@ -216,7 +216,8 @@ export default function ProjectDetailPage() {
   }, [tasks, project?.id]);
 
   // Payments: Admin, Accounts and the Team Lead of this project (the API checks the same).
-  const showPayments = !!firm?.enabledFeatures?.includes("FINANCE") && (canSeeMoney(user?.role) || (user?.role === "team_lead" && project?.teamLeadId === user.id));
+  // Payments: Admin and Accounts only (owner, 2026-12-15). Others only see "Waiting for payment" on a held stage.
+  const showPayments = !!firm?.enabledFeatures?.includes("FINANCE") && canSeeMoney(user?.role);
   const tabs = TABS.filter((t) => t.id !== "payments" || showPayments);
 
   const client = clients.find((c) => c.id === project?.clientId);

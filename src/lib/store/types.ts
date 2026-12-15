@@ -111,6 +111,8 @@ export interface ProjectStage {
   }
   description: string; drawingTypesExpected: FileCategory[]; isCustom: boolean
   isArchived?: boolean; archivedAt?: string; updatedAt?: string
+  /** Held back by an unpaid client payment: its tasks cannot be started (server-enforced). No payment details for non-finance roles. */
+  waitingForPayment?: boolean
 }
 
 export interface ProjectCategory {
