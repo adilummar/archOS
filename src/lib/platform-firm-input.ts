@@ -149,8 +149,10 @@ export function parseFirmPatch(body: unknown): FirmPatch {
   for (const [key, value] of Object.entries(body)) {
     switch (key) {
       case "name": patch.name = parseText(value, "Firm name", 120, true); break;
-      case "email": patch.email = parseEmail(value, "Contact email"); break;
-      case "phone": patch.phone = parsePhone(value, "Phone"); break;
+      // Shape only here: the strict email / phone rules apply when the value CHANGES (checked in updateFirm against the saved value),
+      // so an edit form that sends back an older value (a "name@123" login, phone "TBD") can still be saved.
+      case "email": patch.email = parseText(value, "Contact email", 254, true).toLowerCase(); break;
+      case "phone": patch.phone = parseText(value, "Phone", 40, false); break;
       case "address": patch.address = parseText(value, "Address", 500, false); break;
       case "planType": patch.planType = parsePlanType(value); break;
       case "projectLimitOverride": patch.projectLimitOverride = parseProjectLimit(value); break;

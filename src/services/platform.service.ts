@@ -9,7 +9,7 @@ import { headers } from "next/headers";
 import { clientIp } from "@/lib/client-ip";
 import { recordPlatformAudit, type PlatformActor } from "./platform-audit.service";
 import { effectiveLimit, liveProjectsText, NON_LIVE_STATUSES } from "@/lib/project-usage";
-import { inputError, isReservedSlug, normalizeFirmName, parseFirmPatch, parseText, slugifyFirmName, type NewFirmInput } from "@/lib/platform-firm-input";
+import { inputError, isReservedSlug, normalizeFirmName, parseEmail, parseFirmPatch, parsePhone, parseText, slugifyFirmName, type NewFirmInput } from "@/lib/platform-firm-input";
 import { addDays, dayText, todayInIndia, TRIAL_DAYS } from "@/lib/subscription";
 import { deletableFrom, mayDelete } from "@/lib/firm-archive";
 import { purgeFirm } from "./firm-data";
@@ -196,6 +196,8 @@ export const PlatformService = {
       if (!before) throw notFound();
       if (data.planType && data.planType !== before.planType) await assertPlanOffered(tx, data.planType);
       if (data.name && normalizeFirmName(data.name) !== normalizeFirmName(before.name)) await assertFirmNameFree(tx, data.name, id);
+      if (data.email !== undefined && data.email !== before.email) parseEmail(data.email, "Contact email");
+      if (data.phone !== undefined && data.phone !== before.phone) parsePhone(data.phone, "Phone");
       const after = await tx.firm.update({ where: { id }, data });
       const { planType, projectLimitOverride, ...details } = data;
       const changed = (Object.keys(details) as (keyof typeof details)[]).filter((k) => before[k] !== after[k]);

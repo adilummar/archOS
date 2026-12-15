@@ -203,7 +203,8 @@ export async function updateUser(ctx: AuthContext, userId: string, data: any) {
       }
     }
     if (data.phone !== undefined) {
-      try { updateData.phone = data.phone ? parsePhone(data.phone, "Phone") : data.phone; } catch (e) { throw inputError((e as Error).message, 422); }
+      // Checked only when it changes, so an older saved value does not block saving the rest of the form.
+      try { updateData.phone = data.phone && data.phone !== target.phone ? parsePhone(data.phone, "Phone") : data.phone; } catch (e) { throw inputError((e as Error).message, 422); }
     }
     if (data.designation !== undefined) updateData.designation = data.designation;
     if (data.costRatePerHour !== undefined) updateData.costRatePerHour = Number(data.costRatePerHour);

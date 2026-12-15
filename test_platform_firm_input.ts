@@ -26,7 +26,7 @@ const np = parseNewPlan({ name: " Studio ", projectLimit: "5", monthlyPrice: "19
 check(np.name === "Studio" && np.projectLimit === 5 && np.monthlyPrice === 1999.5, "a plan form is cleaned and accepted");
 rejects(() => parseNewPlan({ projectLimit: 5 }), "a plan needs a name");
 rejects(() => parsePlanPatch({ key: "x" }), "a plan's key cannot be changed");
-rejects(() => parseFirmPatch({ email: "nope" }), "a bad email is refused");
+check(parseFirmPatch({ email: "Old@123", phone: "TBD" }).email === "old@123", "an edit may send back an older saved email / phone (strict check happens only on change, in updateFirm)");
 
 console.log("[2] Creating a firm");
 const n = parseNewFirm({ name: "Z Studio", adminName: "Asha", adminEmail: "Asha@Z.com", planType: "enterprise" });
