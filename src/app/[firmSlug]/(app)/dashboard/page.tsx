@@ -236,6 +236,7 @@ export default function DashboardPage() {
             slug={params.firmSlug}
             role={user.role}
             alertsOn={!!firm.enabledFeatures?.includes("ALERTS")}
+            attendanceOn={!!firm.enabledFeatures?.includes("ATTENDANCE")}
           />
         )}
 

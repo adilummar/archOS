@@ -111,14 +111,14 @@ function DoneDueChart({ days }: { days: Array<{ day: string; done: number; due: 
   );
 }
 
-function OpenTasksCard({ summary, slug, role }: { summary: DashboardSummary | undefined; slug: string; role: string }) {
+function OpenTasksCard({ summary, slug, role, wide }: { summary: DashboardSummary | undefined; slug: string; role: string; wide: boolean }) {
   const router = useRouter();
   const T = summary?.tasks;
   const weekDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const days = summary?.chart?.length ? summary.chart : weekDays.map((day) => ({ day, done: 0, due: 0 }));
   const go = (path: string) => (e: React.MouseEvent) => { e.stopPropagation(); router.push(path); };
   return (
-    <article className="t cursor-pointer col-span-1 md:col-span-2 flex flex-col" data-testid="pd-open-tasks"
+    <article className={`t cursor-pointer col-span-1 md:col-span-2 ${wide ? "lg:col-span-3" : ""} flex flex-col`} data-testid="pd-open-tasks"
       onClick={() => router.push(`/${slug}/tasks`)} style={{ padding: "18px 20px", gap: 12, minHeight: 236 }}>
       <div className="flex items-start justify-between gap-3">
         <div>
@@ -156,9 +156,9 @@ function OpenTasksCard({ summary, slug, role }: { summary: DashboardSummary | un
 
 // ── Notifications: unread Alert Centre items addressed to me ─────────────────────────────────────────────────────────
 
-function NotificationsCard({ firmId, slug, alertsOn }: { firmId: string; slug: string; alertsOn: boolean }) {
+function NotificationsCard({ firmId, slug }: { firmId: string; slug: string }) {
   const router = useRouter();
-  const { data, isError } = useAlertCentre(firmId, alertsOn);
+  const { data, isError } = useAlertCentre(firmId, true);
   const mine = (data?.alerts ?? []).filter((a) => a.toMe && !a.snoozed);
   const unread = mine.filter((a) => !a.read).sort((a, b) => b.firedAt.localeCompare(a.firedAt));
   const shown = (unread.length ? unread : mine.sort((a, b) => b.firedAt.localeCompare(a.firedAt))).slice(0, 4);
@@ -166,9 +166,7 @@ function NotificationsCard({ firmId, slug, alertsOn }: { firmId: string; slug: s
     <article className="t cursor-pointer col-span-1 flex flex-col" data-testid="pd-notifications"
       onClick={() => router.push(`/${slug}/notifications`)} style={{ padding: "18px 20px", minHeight: 236 }}>
       <div style={{ ...cardTitle, textAlign: "right" }}>Notifications</div>
-      {!alertsOn ? (
-        <div className="s" style={{ marginTop: 10, textAlign: "right" }}>Alerts are not switched on for this firm.</div>
-      ) : isError ? (
+      {isError ? (
         <div className="s" style={{ marginTop: 10, textAlign: "right" }}>Alerts could not be loaded.</div>
       ) : (
         <>
@@ -208,7 +206,7 @@ function TargetCard({ summary }: { summary: DashboardSummary | undefined }) {
       title="Tasks: your tasks due Monday to Sunday that are done. Hours: tracked work time against a full office week.">
       <div className="flex justify-between items-baseline">
         <span style={cardTitle}>Target completed</span>
-        <span className="s" style={{ fontSize: 11 }}>this week</span>
+        <span className="s" style={{ fontSize: 11, whiteSpace: "nowrap" }}>this week</span>
       </div>
       <div className="flex items-center gap-4 my-auto">
         <svg width="96" height="96" viewBox="0 0 100 100" role="img" aria-label={pct === null ? "No tasks due this week" : `${pct} percent of this week's tasks done`} style={{ flex: "none" }}>
@@ -313,11 +311,11 @@ function TimerCard() {
 
 // ── Active project ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-function ProjectCard({ summary, slug }: { summary: DashboardSummary | undefined; slug: string }) {
+function ProjectCard({ summary, slug, wide }: { summary: DashboardSummary | undefined; slug: string; wide: boolean }) {
   const router = useRouter();
   const p = summary?.projects;
   return (
-    <article className="t cursor-pointer col-span-1 flex flex-col" data-testid="pd-projects" onClick={() => router.push(`/${slug}/projects`)}
+    <article className={`t cursor-pointer col-span-1 ${wide ? "lg:col-span-2" : ""} flex flex-col`} data-testid="pd-projects" onClick={() => router.push(`/${slug}/projects`)}
       style={{ padding: "18px 20px", minHeight: 236 }} title="At risk = the project has an overdue open task">
       <div className="s">active project</div>
       <div style={{ ...bigNum, marginTop: 2 }}>{p ? p.active : "—"}</div>
@@ -383,16 +381,20 @@ function ActivityCard({ summary }: { summary: DashboardSummary | undefined }) {
   );
 }
 
-export function PersonalDashboardGrid({ summary, firmId, slug, role, alertsOn }: {
-  summary: DashboardSummary | undefined; firmId: string; slug: string; role: string; alertsOn: boolean;
+/**
+ * Cards for a module whose feature flag is off are left out, and the card beside them widens so the 4-column rows stay full:
+ * no ALERTS = no Notifications card; no ATTENDANCE = no Timer card (check-in is an Attendance endpoint).
+ */
+export function PersonalDashboardGrid({ summary, firmId, slug, role, alertsOn, attendanceOn }: {
+  summary: DashboardSummary | undefined; firmId: string; slug: string; role: string; alertsOn: boolean; attendanceOn: boolean;
 }) {
   return (
     <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-3.5" data-testid="personal-dashboard" style={{ gridAutoRows: "minmax(236px, auto)" }}>
-      <OpenTasksCard summary={summary} slug={slug} role={role} />
-      <NotificationsCard firmId={firmId} slug={slug} alertsOn={alertsOn} />
+      <OpenTasksCard summary={summary} slug={slug} role={role} wide={!alertsOn} />
+      {alertsOn && <NotificationsCard firmId={firmId} slug={slug} />}
       <TargetCard summary={summary} />
-      <TimerCard />
-      <ProjectCard summary={summary} slug={slug} />
+      {attendanceOn && <TimerCard />}
+      <ProjectCard summary={summary} slug={slug} wide={!attendanceOn} />
       <ActivityCard summary={summary} />
     </section>
   );
