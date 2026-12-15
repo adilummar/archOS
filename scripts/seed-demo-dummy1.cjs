@@ -221,6 +221,17 @@ const LOCATIONS = ["Kakkanad, Kochi", "Edappally, Kochi", "Marine Drive, Kochi",
   "Kanjikode, Palakkad", "Infopark, Kochi", "Kowdiar, Thiruvananthapuram", "Kannur Town, Kannur", "Kalpathy, Palakkad", "Vyttila, Kochi",
   "Changanassery, Kottayam", "Vythiri, Wayanad", "Beach Road, Kollam", "Munnar, Idukki", "Alappuzha Town, Alappuzha", "Calicut Beach, Kozhikode"];
 
+// Shown as "Key constraints" on a project's description tab (stored in the description's hidden meta line).
+const CONSTRAINTS = [
+  "Narrow road access; heavy deliveries only before 8 AM",
+  "Existing coconut trees on the east edge to be kept",
+  "Height limit near the airport funnel zone",
+  "Shared compound wall with the neighbour; no setback relaxation",
+  "Low-lying plot; plinth to be raised above flood level",
+  "Client wants the work done in phases while the building is in use",
+  "Heritage street front; facade changes need clearance",
+  "Rock found at shallow depth in the soil test",
+];
 const MEETING_TYPES = ["Project kick-off", "Internal design review", "Team coordination", "Client presentation", "Client approval meeting", "Consultant coordination", "Progress review", "Handover meeting"];
 const VISIT_TYPES = ["Measurement & survey", "Site inspection", "Progress monitoring", "Contractor coordination", "Material inspection", "Quality check", "Client site meeting", "Final handover"];
 const CONTRACTORS = {
@@ -452,11 +463,24 @@ function buildPlan(env) {
     const actualEnd = completed ? anchor : null;
     const holdFrom = pr.kind === "on_hold" ? anchor : null;
 
+    const builtUp = Math.max(600, Math.round(pr.value / 3200 / 50) * 50);
+    const fitOut = pr.cat === "IN";
+    const outdoor = pr.cat === "L";
+    const meta = {
+      ...(fitOut ? {} : { plotArea: outdoor ? `${(builtUp / 4356).toFixed(1)} acres` : `${Math.max(6, Math.round(builtUp / 330))} cents` }),
+      projectArea: fitOut ? `${builtUp.toLocaleString("en-IN")} sq ft carpet area` : outdoor ? `${builtUp.toLocaleString("en-IN")} sq ft of hardscape and planting` : `${builtUp.toLocaleString("en-IN")} sq ft built-up`,
+      keyConstraints: CONSTRAINTS[pr.n % CONSTRAINTS.length],
+    };
+    const priority = pr.kind === "delayed" || pr.fee >= 4000000 ? "High" : pr.kind === "on_hold" || pr.kind === "upcoming" ? "Low" : "Medium";
+    const priorityWhy = { High: pr.kind === "delayed" ? "running behind the agreed dates" : "one of the firm's largest fees", Medium: "on its planned schedule", Low: pr.kind === "on_hold" ? "on hold" : "not started yet" }[priority];
+    const brief = `${catName} project for ${client.company || client.name} at ${loc}. ${fitOut ? `Fit-out on the ${pr.floors}, about` : outdoor ? "Landscape works over about" : `Built as ${pr.floors}, about`} ${meta.projectArea}. ` +
+      `Estimated construction budget ${inr(pr.value)}; design fee ${inr(pr.fee)}. Priority: ${priority} (${priorityWhy}).`;
+
     const projectRow = {
       id: projectId, firmId, clientId: client.id, teamLeadId: lead.id, name, clientName: client.company || client.name,
       status: pr.kind === "on_hold" ? "on_hold" : "active", location: loc, startDate: at(start, "09:30"), expectedEndDate: at(expectedEnd, "18:00"),
       actualEndDate: actualEnd ? at(actualEnd, "18:00") : null, projectValue: pr.value, feeAgreed: pr.fee, feeStructure: "per_stage",
-      description: `${catName} project for ${client.company || client.name} at ${loc}. Built-up area about ${Math.round(pr.value / 3200).toLocaleString("en-IN")} sq ft.`,
+      description: `<!-- meta: ${JSON.stringify(meta)} -->\n\n${brief}`,
       code: null, floors: pr.floors, categoryId: categoryId[pr.cat], createdAt: at(createdDay, "10:15"),
       ...(pr.hold ? { statusReason: pr.hold.reason, statusEffectiveDate: at(holdFrom, "10:00"), expectedResumeDate: at(addDays(today, rint(30, 75)), "10:00"), statusNote: pr.hold.note } : {}),
     };
@@ -490,6 +514,7 @@ function buildPlan(env) {
     // Stages and tasks: only the first unfinished task of the project is open, as in the app
     const stageIds = [];
     const actualStageEnd = [];
+    let prevTask = null;
     const whoDoes = (role, day, salt) => {
       if (role === "lead") return lead;
       const ready = team.filter((p) => p.joined <= day);
@@ -518,6 +543,15 @@ function buildPlan(env) {
       });
       if (done || current) log(lead.id, projectId, "stage", stageId, "status_changed", `${st.name} started on ${name}`, at(sStart, "10:00"), { toStatus: "in_progress" });
       if (done) log(lead.id, projectId, "stage", stageId, "status_changed", `${st.name} completed on ${name}`, at(endDay, "17:30"), { toStatus: "completed" });
+      if (done && ["coord", "authority", "execution"].includes(st.key)) {
+        const pool = P.contractors.filter((c) => c.projectId === projectId);
+        const want = { coord: ["structural", "mep", "electrical"], authority: ["civil", "structural"], execution: ["civil", "electrical", "interior", "landscape"] }[st.key];
+        const consultant = pool.find((c) => c.discipline === want[0]) || pool.find((c) => want.includes(c.discipline)) || null;
+        if (consultant) {
+          const fee = Math.round((pr.fee * (st.key === "execution" ? 0.05 : 0.03)) / 500) * 500;
+          log(admin.id, projectId, "project", projectId, "updated", `Consultant payment of ${inr(fee)} released to ${consultant.name} (${consultant.discipline}) for ${st.name} on ${name}`, at(officeDay(minDay(addDays(endDay, 3), lastWorkDay)), "15:20"), { kind: "consultant_payment", amount: fee });
+        }
+      }
       if (approval === "approved") log(lead.id, projectId, "stage", stageId, "approved", `Client approved ${st.name} for ${name}`, at(endDay, "16:00"));
       if (approval === "revision_requested") log(lead.id, projectId, "stage", stageId, "revision_requested", `Client asked for changes to ${st.name} on ${name}`, at(officeDay(addDays(lastWorkDay, -3)), "16:30"));
 
@@ -530,9 +564,11 @@ function buildPlan(env) {
         const assignee = whoDoes(role, minDay(tStart, today), pr.n + i + k);
         const reviewer = assignee.id === lead.id ? admin : lead;
         const row = {
-          id: taskId, firmId, projectId, stageId, assigneeId: assignee.id, assignerId: lead.id, title, description: `${title} for ${name} (${st.name}).`,
+          id: taskId, firmId, projectId, stageId, assigneeId: assignee.id, assignerId: lead.id, title,
+          description: `${title} for ${name} (${st.name}). Estimated effort: ${Math.max(1, daysBetween(tStart, tDue))} days. Depends on: ${prevTask ? `"${prevTask}"` : "project kick-off and the client brief"}.`,
           order: k + 1, priority, dueDate: at(tDue, "18:00"), startDate: at(tStart, "09:30"), createdAt: at(createdDay, "10:20"), status: "future", revisionCount: 0, tags: [],
         };
+        prevTask = title;
         const openHere = !P.tasks.some((t) => t.projectId === projectId && !["completed", "cancelled", "future"].includes(t.status));
         if (k < doneCount) {
           const finish = maxDay(minDay(addDays(tDue, rint(-3, 2)), lastWorkDay), tStart);
@@ -671,7 +707,8 @@ function buildPlan(env) {
         location: m.mode === "in_person" ? (m.site ? `Site, ${loc}` : m.client ? "Studio conference room" : "Studio design room") : null,
         clientAttending: m.client, agenda: `${m.title} for ${name}: progress since the last meeting, open decisions, next steps.`, status: "scheduled", createdById: lead.id,
         code: null, meetingTypeId: meetingTypeId[m.type], organiserId: lead.id, consultants: m.consultants || [], createdAt: at(createdOn, "12:00"),
-        ...(held && m.expense && chance(0.6) ? { expenseNote: `Travel and refreshments ${inr(rint(6, 30) * 100)} (demo)` } : {}),
+        ...(held && m.type === "Consultant coordination" ? { expenseNote: `Consultant sitting fee ${inr(rint(20, 60) * 250)}, travel ${inr(rint(4, 15) * 100)}` }
+          : held && m.expense && chance(0.6) ? { expenseNote: `${m.site ? "Site travel" : "Travel"} and refreshments ${inr(rint(6, 30) * 100)}` } : {}),
       });
       const invited = [lead, ...members.filter((p) => p.id !== lead.id && p.joined <= day).slice(0, rint(1, 3))];
       invited.forEach((u, ui) => P.meetingAttendees.push({ meetingId: id, userId: u.id, attended: held ? !(ui > 0 && chance(0.15)) : null, createdAt: at(createdOn, "12:00") }));
@@ -875,7 +912,11 @@ function buildPlan(env) {
   const receiptQueue = [];
   for (const q of invoiceQueue) {
     const id = uuid();
-    const taxable = money(q.amount);
+    const extras = [];
+    if (/authority/i.test(q.desc) && chance(0.7)) extras.push([`Authority fees paid on the client's behalf (reimbursable)`, rint(8, 25) * 1000]);
+    if (/coordination|execution|works/i.test(q.desc) && chance(0.5)) extras.push([`Structural consultant fee (pass-through)`, rint(15, 60) * 1000]);
+    if (chance(0.25)) extras.push([pick([`Reimbursable: site travel and conveyance`, `Reimbursable: printing and drawing sets`, `Reimbursable: model and render charges`]), rint(15, 90) * 100]);
+    const taxable = money(q.amount + extras.reduce((a, [, v]) => a + v, 0));
     const local = KERALA === seller.stateCode || !seller.stateCode;
     const tax = (r) => Math.round(Math.round(taxable * 100) * Math.round(r * 1000) / 100000) / 100;
     const cgst = local ? tax(gstRate / 2) : 0;
@@ -888,7 +929,8 @@ function buildPlan(env) {
       buyerAddress: q.client.address, buyerGstin: "", buyerState: KERALA, taxable: 0, gstRate: 0, cgst: 0, sgst: 0, igst: 0, total: 0, notes: `${q.name}: ${q.desc}`,
       createdById: admin.id, createdAt: at(q.invDay, "11:00"),
     });
-    P.invoiceLines.push({ id: uuid(), firmId, invoiceId: id, milestoneId: q.milestoneId, order: 1, description: `${q.name}: ${q.desc}`, amount: taxable });
+    P.invoiceLines.push({ id: uuid(), firmId, invoiceId: id, milestoneId: q.milestoneId, order: 1, description: `${q.name}: ${q.desc}`, amount: money(q.amount) });
+    extras.forEach(([desc, amt], k) => P.invoiceLines.push({ id: uuid(), firmId, invoiceId: id, milestoneId: null, order: k + 2, description: desc, amount: amt }));
     if (q.draft) { P.invoiceUpdates.push({ id, data: { taxable, gstRate, cgst, sgst, igst, total } }); continue; }
     const fy = financialYear(q.invDay);
     const seq = (invSeq[fy] = (invSeq[fy] || 0) + 1);
@@ -1178,6 +1220,11 @@ function checkPlan(P, today, firmId) {
   for (const r of P.receipts) if (!(r.amount > 0)) problems.push("empty receipt");
   const inv = new Map(P.invoiceUpdates.map((u) => [u.id, u.data]));
   for (const [, d] of inv) if (Math.abs(money(d.taxable + d.cgst + d.sgst + d.igst) - d.total) > 0.001) problems.push("invoice total does not add up");
+  const lineSum = new Map();
+  for (const l of P.invoiceLines) lineSum.set(l.invoiceId, money((lineSum.get(l.invoiceId) || 0) + l.amount));
+  for (const [id, d] of inv) if (Math.abs((lineSum.get(id) || 0) - d.taxable) > 0.001) problems.push("invoice lines do not add up to the taxable amount");
+  if (!P.invoiceLines.some((l) => !l.milestoneId)) problems.push("no expense or consultant lines on any invoice");
+  for (const l of P.invoiceLines) if (l.milestoneId && P.invoiceLines.some((o) => o !== l && o.milestoneId === l.milestoneId)) problems.push("a milestone is billed twice");
   const paid = {};
   const rcAmt = Object.fromEntries(P.receipts.map((r) => [r.id, money(r.amount + r.tds)]));
   const rcAlloc = {};

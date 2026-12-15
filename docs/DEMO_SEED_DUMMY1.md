@@ -34,7 +34,16 @@ Guards:
 - Activity log rows for projects and people (joining, assignments, task progress, approvals, meetings, visits, uploads, delays, invoices, leave).
 - Switches on Meetings, Site reports, Leave, CRM and Finance for this firm. Fills the firm's company details and invoice prefix only if they are empty. Invoice, receipt, project, meeting and visit numbers start again from 1 after the reset.
 
-Not in the app, so not added: expenses and consultant payments (meeting notes carry expense notes), task dependencies beyond the sequence order, real file attachments, project area and priority fields (area is in the project description).
+The app has no separate fields for the items below, so the script puts them in places the app already shows (no schema or app code changes):
+
+- **Project area and key constraints:** in the description's hidden meta line, so the project's description tab shows Plot area, Project area and Key constraints (interior fit-outs have no plot area).
+- **Project priority and estimated construction budget:** a line in the project description, for example "Priority: High (running behind the agreed dates)". High for delayed projects and fees of ₹40 lakh or more, Low for on-hold and upcoming ones, Medium otherwise.
+- **Task dependencies and estimated effort:** in each task's description ("Estimated effort: 8 days. Depends on: ..."). The app's own task order still decides which task is open.
+- **Expenses and consultant fees billed to the client:** extra invoice lines without a milestone (authority fees paid on the client's behalf, structural consultant fee pass-through, travel, printing and render charges). Each invoice's lines add up to its taxable amount.
+- **Consultant payments made by the firm:** activity log entries on the project when coordination, authority and execution stages finish ("Consultant payment of ₹X released to ...").
+- **Meeting expenses:** the meeting's expense note (consultant sitting fee on consultant coordination meetings, travel on client and site meetings).
+
+Still not added: real file attachments.
 
 ## 3. Logins
 
@@ -66,4 +75,5 @@ Running it again resets DUMMY 1 again and rebuilds the same data. Sign out and i
 
 - `--plan-only` on several dates and times of day: every check in `checkPlan` passes (names, joins, starts, one open task per live project, leave cap and overlaps, attendance, invoice and receipt sums, lead rules, nothing stamped in the future).
 - On a local PostgreSQL 16 with all 39 migrations, two firms (DUMMY 1 and a second one): the reset as the platform login with the purge switch and as `archos_app_role`; the app login is refused on a completed project, as designed; the second firm's rows were unchanged. The full demo data was then written as `archos_app_role` with the firm set, passing every constraint, trigger and row-level policy (24 projects), reset again and written a second time over existing demo logins.
+- After the area, priority, dependency and expense details were added: reset and written again on the local database; all 24 projects carry the meta line the app reads, every task names what it depends on, 37 invoices carry expense or consultant lines and every invoice's lines add up to its taxable amount; the second firm's rows were unchanged.
 - Not yet run on staging.
