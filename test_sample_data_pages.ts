@@ -17,7 +17,7 @@ assert(!isSampleDataPage("/cr-demo/projects/finance-tower") && !isSampleDataPage
 assert(lastSegment("/a/b/") === "b" && lastSegment("") === "", "lastSegment edge cases");
 
 console.log("=== wiring ===");
-assert(/isSampleDataPage\(pathname\) && <SampleDataBanner/.test(src("src/app/[firmSlug]/(app)/layout.tsx")), "the app layout renders the banner on those pages");
+assert(/isSampleDataPage\(pathname\) && <SampleDataBanner/.test(src("src/app/[firmSlug]/(app)/AppShell.tsx")), "the app layout renders the banner on those pages");
 assert(/role="note"/.test(src("src/components/shared/SampleDataBanner.tsx")) && !/onClick|onDismiss|setState|useState/.test(src("src/components/shared/SampleDataBanner.tsx")), "the banner is permanent (no dismiss control)");
 const top = src("src/components/layout/Topbar.tsx");
 assert(!/useNotificationStore|unreadCount/.test(top), "bell: no mock-store count or unread dot");
