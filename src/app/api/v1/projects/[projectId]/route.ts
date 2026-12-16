@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { currentStageIdOf } from "@/lib/current-stage";
 import { withAuth } from "@/lib/api-utils";
 import * as ProjectService from "@/services/project.service";
 import { getAuthContext } from "@/services/auth.service";
@@ -34,7 +35,7 @@ function mapProject(p: any) {
       plannedEndDate: s.plannedEndDate ? new Date(s.plannedEndDate).toISOString() : undefined,
       actualEndDate: s.actualEndDate ? new Date(s.actualEndDate).toISOString() : undefined,
     })) || [],
-    currentStageId: p.currentStageId ?? (p.stages?.find((s: any) => s.status === "in_progress")?.id ?? p.stages?.[0]?.id ?? ""),
+    currentStageId: currentStageIdOf(p.stages),
     startDate: p.startDate ? new Date(p.startDate).toISOString() : undefined,
     expectedEndDate: p.expectedEndDate ? new Date(p.expectedEndDate).toISOString() : undefined,
     actualEndDate: p.actualEndDate ? new Date(p.actualEndDate).toISOString() : undefined,
