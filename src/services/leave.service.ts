@@ -1,13 +1,16 @@
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { AuthContext } from "./auth.service";
 import { parseISO, format, addDays, isSameDay } from "date-fns";
-import { calculateWorkingDays, FirmCalendar } from "@/lib/working-days";
+import { calculateWorkingDays } from "@/lib/working-days";
+import { checkRequestAgainstBalanceTx, loadCalendarTx, loadPolicyTx } from "./leave-policy.service";
 
 export interface CreateLeaveInput {
   type?: string;
   startDate: string; // YYYY-MM-DD
   endDate: string;   // YYYY-MM-DD
   reason?: string;
+  /** 'first' | 'second' half of a one-day request (only when the firm allows half days). */
+  halfDay?: string | null;
 }
 
 export interface LeaveFilter {
@@ -36,24 +39,23 @@ export async function createLeaveRequest(ctx: AuthContext, data: CreateLeaveInpu
   }
 
   return withAuthTx(ctx, async (tx) => {
-    // 1. Fetch firm policy settings and holidays
-    const [firm, holidays] = await Promise.all([
-      tx.firm.findUnique({
-        where: { id: ctx.firmId },
-        select: { workweekDays: true, saturdayPolicy: true, annualLeaveQuota: true, timezone: true }
-      }),
-      tx.firmHoliday.findMany({
-        where: { firmId: ctx.firmId },
-        select: { date: true, name: true, isRecurring: true }
-      })
-    ]);
-
-    const calendar: FirmCalendar = {
-      workweekDays: firm?.workweekDays?.length ? firm.workweekDays : [1, 2, 3, 4, 5],
-      saturdayPolicy: firm?.saturdayPolicy || "all_off",
-      holidays: holidays.map((h: any) => ({ date: h.date, name: h.name, isRecurring: Boolean(h.isRecurring) })),
-      timezone: firm?.timezone || "Asia/Kolkata",
-    };
+    // 1. Firm leave policy (types, half days, over-balance rule) and calendar (weekly offs, holidays)
+    const [policy, calendar] = await Promise.all([loadPolicyTx(tx, ctx.firmId), loadCalendarTx(tx, ctx.firmId)]);
+    const typeCode = data.type || "annual";
+    const leaveType = policy.types.find((t) => t.code === typeCode && t.active);
+    if (!leaveType) {
+      throw Object.assign(new Error("Choose a leave type your firm offers"), { code: "VALIDATION_ERROR" });
+    }
+    const halfDay = data.halfDay === "first" || data.halfDay === "second" ? data.halfDay : null;
+    if (data.halfDay && !halfDay) {
+      throw Object.assign(new Error("A half day is the first half or the second half"), { code: "VALIDATION_ERROR" });
+    }
+    if (halfDay && !policy.allowHalfDayLeave) {
+      throw Object.assign(new Error("Your firm does not allow half-day leave"), { code: "VALIDATION_ERROR" });
+    }
+    if (halfDay && data.startDate !== data.endDate) {
+      throw Object.assign(new Error("A half day must start and end on the same day"), { code: "VALIDATION_ERROR" });
+    }
 
     // 2. Calculate working business days (excluding weekly-offs and holidays)
     const days = calculateWorkingDays(data.startDate, data.endDate, calendar);
@@ -82,15 +84,28 @@ export async function createLeaveRequest(ctx: AuthContext, data: CreateLeaveInpu
       );
     }
 
+    // 4b. Balance: days already waiting for approval count too, so two requests cannot use the same days. 'block' refuses,
+    //     'warn' lets it through and tells the person (the approver sees the same warning).
+    const balance = await checkRequestAgainstBalanceTx(tx, ctx.firmId, ctx.userId, { type: typeCode, startDate: data.startDate, endDate: data.endDate, days, halfDay }, false);
+    if (balance.over && policy.leaveOverBalance === "block") {
+      const p = balance.parts.find((x) => x.over)!;
+      const free = Math.max(0, (p.leftAfter ?? 0) + p.days);
+      throw Object.assign(
+        new Error(`Not enough ${p.typeName} leave left: ${free} day(s) available${balance.parts.length > 1 ? ` in ${p.yearLabel}` : ""}, this request takes ${p.days}`),
+        { code: "VALIDATION_ERROR", statusCode: 422, safe: true }
+      );
+    }
+
     // 5. Create LeaveRequest in PostgreSQL
     const request = await tx.leaveRequest.create({
       data: {
         firmId: ctx.firmId,
         userId: ctx.userId,
-        type: data.type || "annual",
+        type: typeCode,
         startDate: data.startDate,
         endDate: data.endDate,
         days,
+        halfDay,
         reason: data.reason?.trim() || null,
         status: "pending"
       },
@@ -116,11 +131,11 @@ export async function createLeaveRequest(ctx: AuthContext, data: CreateLeaveInpu
         entity: "leave",
         entityId: request.id,
         action: "requested",
-        description: `${request.user.name} requested ${days} day(s) leave (${request.startDate} → ${request.endDate})`
+        description: `${request.user.name} requested ${halfDay ? `half a day (${halfDay} half)` : `${days} day(s)`} ${leaveType.name} leave (${request.startDate} → ${request.endDate})${balance.over ? ", over balance" : ""}`
       }
     });
 
-    return request;
+    return { ...request, overBalance: balance.over ? balance.parts : null };
   });
 }
 
@@ -213,12 +228,13 @@ export async function getLeaveRequests(ctx: AuthContext, filter: LeaveFilter = {
       orderBy: { createdAt: "desc" }
     });
 
-    // Compute task submission clashes for pending requests
+    // Compute task submission clashes for pending requests; approvers (and the person) also see the balance for that type.
     const enriched = await Promise.all(
       requests.map(async (req) => {
         if (req.status !== "pending") {
           return { ...req, submissionClashes: [] };
         }
+        const balanceCheck = await checkRequestAgainstBalanceTx(tx, ctx.firmId, req.userId, req, true);
 
         const start = parseISO(req.startDate);
         const end = new Date(parseISO(req.endDate).getTime() + 24 * 60 * 60 * 1000 - 1);
@@ -251,7 +267,8 @@ export async function getLeaveRequests(ctx: AuthContext, filter: LeaveFilter = {
 
         return {
           ...req,
-          submissionClashes
+          submissionClashes,
+          balanceCheck
         };
       })
     );
@@ -326,6 +343,18 @@ export async function approveLeaveRequest(ctx: AuthContext, requestId: string, n
     }
 
     await validateReviewAuthority(tx, ctx, leaveReq);
+
+    // Over balance: 'block' refuses the approval too (an allowance may have changed since the request); 'warn' approves,
+    // the approver saw the warning next to the button.
+    const policy = await loadPolicyTx(tx, ctx.firmId);
+    const balance = await checkRequestAgainstBalanceTx(tx, ctx.firmId, leaveReq.userId, leaveReq, true);
+    if (balance.over && policy.leaveOverBalance === "block") {
+      const p = balance.parts.find((x) => x.over)!;
+      throw Object.assign(
+        new Error(`${leaveReq.user.name} does not have enough ${p.typeName} leave left (${p.left} day(s)) for this request of ${p.days}. Give extra leave first, or reject it`),
+        { code: "CONFLICT", statusCode: 409, safe: true }
+      );
+    }
 
     // Atomic conditional update
     const updatedCount = await tx.leaveRequest.updateMany({

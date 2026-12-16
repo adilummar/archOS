@@ -13,6 +13,7 @@ import { inputError, isReservedSlug, normalizeFirmName, parseEmail, parseFirmPat
 import { addDays, dayText, todayInIndia, TRIAL_DAYS } from "@/lib/subscription";
 import { deletableFrom, mayDelete } from "@/lib/firm-archive";
 import { purgeFirm } from "./firm-data";
+import { seedLeaveTypesTx } from "./leave-policy.service";
 import { firmStatusOf, SUBSCRIPTION_SELECT, toDate } from "./subscription.service";
 
 // Utility to verify platform authorization
@@ -106,6 +107,9 @@ export const PlatformService = {
           enabledFeatures: ["DASHBOARD", "PROJECTS", "TASKS", "STAFF", "ATTENDANCE"]
         }
       });
+
+      // The five leave types every firm starts with (Annual = 21 days, the rest no limit), as the leave-policy migration seeded.
+      await seedLeaveTypesTx(tx, firm.id, firm.annualLeaveQuota, firm.timezone);
 
       // A trial runs from today. Any other plan starts with the first payment due: full access for the grace period, then read-only.
       const today = todayInIndia();

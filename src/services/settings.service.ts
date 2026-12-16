@@ -208,6 +208,11 @@ export async function updateFirmSettings(
       updateData.saturdayPolicy = data.saturdayPolicy;
     }
 
+    // The older single quota and the Annual leave type stay the same number (the leave policy reads the type).
+    if (updateData.annualLeaveQuota !== undefined) {
+      await tx.leaveType.updateMany({ where: { firmId: ctx.firmId, code: "annual" }, data: { yearlyDays: updateData.annualLeaveQuota } });
+    }
+
     const updated = await tx.firm.update({
       where: { id: ctx.firmId },
       data: updateData,

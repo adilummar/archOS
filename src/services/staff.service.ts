@@ -7,6 +7,7 @@ import { getProfileTx } from "./staff-profile.service";
 import { getTodayInTimezone } from "@/lib/timezone";
 import { addDays as addDaysToKey } from "@/lib/staff-calendar";
 import { openAndOverdue } from "@/lib/dashboard-stats";
+import { annualSummaryForUsersTx } from "./leave-policy.service";
 
 import { platformPrisma } from "@/lib/platform-db";
 
@@ -201,12 +202,14 @@ export async function getStaffWithAttendance(
       })
     ]);
 
-    const annualQuota = firm?.annualLeaveQuota ?? 21;
     const counts = await taskCountsByUser(tx, realFirmId, (staff as any[]).map((u: any) => u.id), firmTz, null);
+    // Annual balance from the leave policy (only Annual days come off Annual; allowances, carry forward and extra leave count).
+    const annual = await annualSummaryForUsersTx(tx, realFirmId, (staff as any[]).map((u: any) => u.id));
     return (staff as any[]).map((s: any) => {
       const todayApprovedLeave = s.leaveRequests?.find((l: any) => l.startDate <= today && l.endDate >= today) ?? null;
       const totalLeaveDaysThisYear = (s.leaveRequests || []).reduce((sum: number, l: any) => sum + (l.days || 0), 0);
-      const leaveBalance = Math.max(0, annualQuota - totalLeaveDaysThisYear);
+      const leaveBalance = annual.get(s.id)?.left ?? 0;
+      const annualQuota = annual.get(s.id)?.allowed ?? firm?.annualLeaveQuota ?? 21;
 
       return redactDirectoryRow(ctx, {
         ...s,
@@ -331,9 +334,9 @@ export async function getTeamLeadStaffWithAttendance(ctx: AuthContext, leadId: s
           where: { id: ctx.firmId },
           select: { timezone: true, officeStartTime: true, annualLeaveQuota: true, workweekDays: true }
         });
-        const annualQuota = firm?.annualLeaveQuota ?? 21;
         // counts only inside the lead's own scope (their projects), never a colleague's work for another team
         const counts = await taskCountsByUser(tx, ctx.firmId, (staff as any[]).map((u: any) => u.id), firmTz, ledProjects.map((pr) => pr.id));
+        const annual = await annualSummaryForUsersTx(tx, ctx.firmId, (staff as any[]).map((u: any) => u.id));
 
         const staffWithProjects = (staff as any[]).map((s: any) => {
           const memberOfProjects = ledProjects.filter(p => p.staffMembers.some(m => m.userId === s.id)).map(p => ({
@@ -342,7 +345,8 @@ export async function getTeamLeadStaffWithAttendance(ctx: AuthContext, leadId: s
           }));
           const todayApprovedLeave = s.leaveRequests?.find((l: any) => l.startDate <= today && l.endDate >= today) ?? null;
           const totalLeaveDaysThisYear = (s.leaveRequests || []).reduce((sum: number, l: any) => sum + (l.days || 0), 0);
-          const leaveBalance = Math.max(0, annualQuota - totalLeaveDaysThisYear);
+          const leaveBalance = annual.get(s.id)?.left ?? 0;
+          const annualQuota = annual.get(s.id)?.allowed ?? firm?.annualLeaveQuota ?? 21;
 
           // Same redaction as the other directory paths: never the password hash, and no colleague's cost rate.
           return redactDirectoryRow(ctx, {
@@ -574,8 +578,9 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
 
     const approvedLeaves = allLeaveRequests.filter(l => l.status === "approved" && l.startDate >= `${today.slice(0, 4)}-01-01`);
     const totalLeaveDaysThisYear = approvedLeaves.reduce((sum, l) => sum + l.days, 0);
-    const annualQuota = firm?.annualLeaveQuota ?? 21;
-    const leaveBalance = Math.max(0, annualQuota - totalLeaveDaysThisYear);
+    const annualRow = (await annualSummaryForUsersTx(tx, user?.firmId || ctx.firmId, [userId])).get(userId);
+    const annualQuota = annualRow?.allowed ?? firm?.annualLeaveQuota ?? 21;
+    const leaveBalance = annualRow?.left ?? 0;
 
 
     // D6: Accounts see a colleague's attendance SUMMARY only (never task segments, breaks or the current task).
