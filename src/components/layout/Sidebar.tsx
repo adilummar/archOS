@@ -38,7 +38,7 @@ import {
   Layers,
   X,
   Settings,
-  ClipboardList,
+  UserRound,
 } from "lucide-react";
 
 interface NavItem {
@@ -54,15 +54,12 @@ export function Sidebar({
   firmSlug,
   mobileOpen = false,
   onCloseMobile,
-  onOpenMyWork,
 }: {
   firmSlug: string;
   collapsed?: boolean;
   onToggle?: () => void;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
-  /** Staff only: opens the My Work slide-over (rendered by the app layout). */
-  onOpenMyWork?: () => void;
 }) {
   const pathname = usePathname();
   const user = useAuthStore((s) => s.user);
@@ -182,14 +179,14 @@ export function Sidebar({
     pathname.startsWith(`/${firmSlug}/leave`);
   const isNotificationsActive = pathname.startsWith(`/${firmSlug}/notifications`);
   const isSettingsActive = pathname.startsWith(`/${firmSlug}/settings`);
+  const isMeActive = pathname.startsWith(`/${firmSlug}/me`) && !pathname.startsWith(`/${firmSlug}/meetings`);
 
   // Phone drawer: the same destinations and the same role / feature rules as the rail below.
   const at = (segment: string) => `/${firmSlug}/${segment}`;
   const canSee = (feature: string, roles: Role[]) => isFeatureAllowed(feature) && isRoleAllowed(roles);
   const mobileMain: MobileNavItem[] = [
     ...(isFeatureAllowed("DASHBOARD") ? [{ id: "home", label: "Home", href: at("dashboard"), active: isHomeActive, icon: <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" /></svg> }] : []),
-    ...(user?.role === "staff" && onOpenMyWork ? [{ id: "my-work", label: "My Work", onSelect: onOpenMyWork, icon: <ClipboardList size={20} strokeWidth={1.8} /> }] : []),
-    ...(user?.role === "team_lead" ? [{ id: "my-desk", label: "My Desk", href: at("my-desk"), active: pathname.startsWith(at("my-desk")), icon: <ClipboardList size={20} strokeWidth={1.8} /> }] : []),
+    ...(user?.role === "team_lead" || user?.role === "staff" ? [{ id: "me", label: "Me", href: at("me"), active: isMeActive, icon: <UserRound size={20} strokeWidth={1.8} /> }] : []),
     ...(canSee("PROJECTS", ["admin", "team_lead", "staff"]) ? [{ id: "projects", label: "Projects", href: at("projects"), active: isProjectsActive, icon: <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 13l9 5 9-5" /></svg> }] : []),
     ...(canSee("TASKS", ["admin", "team_lead", "staff"]) ? [{ id: "tasks", label: userRole === "staff" ? "Tasks" : "Tasks and approvals", href: at("tasks"), active: isTasksActive, icon: <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="9" rx="4" /></svg> }] : []),
     ...(canSee("STAFF", ["admin", "team_lead", "accounts"]) ? [{ id: "team", label: "Team", href: at("staff"), active: pathname.startsWith(at("staff")), icon: <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></svg> }] : []),
@@ -375,28 +372,14 @@ export function Sidebar({
         </Link>
       )}
 
-      {/* My Work — Staff only: slide-over with the person's own work (never rendered for Admin / Team Lead / Accounts) */}
-      {user?.role === "staff" && onOpenMyWork && (
-        <button
-          type="button"
-          aria-label="My Work"
-          title="My Work"
-          data-testid="mywork-open"
-          onClick={() => { onCloseMobile?.(); onOpenMyWork(); }}
-          style={{ width: 40, height: 40, border: 0, borderRadius: 10, display: "grid", placeItems: "center", background: "transparent", color: "#8C8C8C", cursor: "pointer", transition: "all 150ms ease" }}
-        >
-          <ClipboardList size={20} strokeWidth={1.8} />
-        </button>
-      )}
-
-      {/* My Desk — Team Lead only: what is waiting on me, my own tasks, my projects (page: /my-desk) */}
-      {user?.role === "team_lead" && (
+      {/* Me — Team Lead and Staff: their own day, work, projects (page: /me; replaced My Desk and the Staff My Work panel) */}
+      {(user?.role === "team_lead" || user?.role === "staff") && (
         <Link
-          href={`/${firmSlug}/my-desk`}
-          aria-label="My Desk"
-          title="My Desk"
-          data-testid="mydesk-open"
-          className={pathname.startsWith(`/${firmSlug}/my-desk`) ? "on" : ""}
+          href={`/${firmSlug}/me`}
+          aria-label="Me"
+          title="Me"
+          data-testid="me-open"
+          className={isMeActive ? "on" : ""}
           onClick={onCloseMobile}
           style={{
             width: 40,
@@ -406,12 +389,12 @@ export function Sidebar({
             display: "grid",
             placeItems: "center",
             textDecoration: "none",
-            background: pathname.startsWith(`/${firmSlug}/my-desk`) ? "#16241C" : "transparent",
-            color: pathname.startsWith(`/${firmSlug}/my-desk`) ? "#6FC08F" : "#8C8C8C",
+            background: isMeActive ? "#16241C" : "transparent",
+            color: isMeActive ? "#6FC08F" : "#8C8C8C",
             transition: "all 150ms ease",
           }}
         >
-          <ClipboardList size={20} strokeWidth={1.8} />
+          <UserRound size={20} strokeWidth={1.8} />
         </Link>
       )}
 

@@ -7,7 +7,6 @@
  */
 
 import { useEffect, useState } from "react";
-import dynamic from "next/dynamic";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Topbar } from "@/components/layout/Topbar";
@@ -18,9 +17,6 @@ import { SampleDataBanner } from "@/components/shared/SampleDataBanner";
 import { isSampleDataPage } from "@/lib/sample-data-pages";
 import { clearTenantPersistedState } from "@/lib/reset-tenant-state";
 import { SubscriptionBanner, SuspendedScreen } from "@/components/shared/SubscriptionBanner";
-
-// Staff-only slide-over: its code is only downloaded the first time it is opened, and it is mounted only while open.
-const MyWorkPanel = dynamic(() => import("@/components/my-work/MyWorkPanel").then((m) => m.MyWorkPanel), { ssr: false });
 
 /** Map pathname segment → human readable page title */
 function getPageTitle(pathname: string): string {
@@ -38,7 +34,7 @@ function getPageTitle(pathname: string): string {
     return routeSegments.length > 1 ? "Project Workspace" : "Projects";
   }
   if (primary === "tasks") return "Tasks & Approvals";
-  if (primary === "my-desk") return "My Desk";
+  if (primary === "me" || primary === "my-desk") return "Me";
   if (primary === "notifications") return "Alert Centre";
   if (primary === "attendance") return "Attendance";
   if (primary === "settings") return "Settings";
@@ -64,7 +60,6 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
   const firm = useAuthStore((s) => s.firm);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [myWorkOpen, setMyWorkOpen] = useState(false);
 
   // Intercept uncompleted onboarding and unauthorized feature access
   useEffect(() => {
@@ -166,7 +161,6 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
           onToggle={() => setSidebarCollapsed((v) => !v)}
           mobileOpen={mobileOpen}
           onCloseMobile={() => setMobileOpen(false)}
-          onOpenMyWork={user.role === "staff" ? () => setMyWorkOpen(true) : undefined}
         />
         <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden relative">
           <Topbar title={pageTitle} firmSlug={params.firmSlug} onToggleMobile={() => setMobileOpen(true)} />
@@ -183,7 +177,6 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
           </main>
         </div>
       </div>
-      {user.role === "staff" && myWorkOpen && <MyWorkPanel onClose={() => setMyWorkOpen(false)} />}
     </>
   );
 }
