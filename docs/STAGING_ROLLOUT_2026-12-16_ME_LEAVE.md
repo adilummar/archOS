@@ -1,6 +1,6 @@
 # Staging rollout 2026-12-16: rows 216-225 (Leave module, Me page, collections, proposals)
 
-Staging only. Production is not part of this release. **Status: Gates A and B DONE 2026-12-16; Gates C-D not run.** Each gate
+Staging only. Production is not part of this release. **Status: Gates A, B and C DONE 2026-12-16: staging runs `c37e427` with 43 migrations. Gate D (owner sign-ins) pending.** Each gate
 needs the owner's go-ahead in the session that runs it; approval for one gate does not carry to the next.
 
 ## What ships
@@ -93,6 +93,21 @@ BEGIN ... ROLLBACK. Both runs: psql exit 0, about 0.3 s of statements in all.
 
 If the build fails: restore src from release_prev and `.next` from next_prev, no restart. If the migration fails after the build:
 restore src/.next and restart; the dump restores the database if needed.
+
+### Gate C result (2026-12-16 10:11-10:14 UTC, owner: "Yes, run Gate C")
+- Release commit `c37e427` (code = `ba29af1`; later commits docs only). `git archive` of src + prisma (1084 entries, 43 migration
+  files, no expenses work), sha256 `1d09da53...f5752` matched on the server.
+- `rsync -a --delete` src, `rsync -a` prisma; `prisma generate`; `npm run build` exit 0 in 99 s (compiled 42 s, 87/87 pages), new
+  BUILD_ID `MfKmHnLZStLbQURJ-2L0H`.
+- `prisma migrate deploy` (DBA role): applied 20261227_leave_policy, 20261228_invoice_reminders, 20261229_proposals; exit 0.
+- `pm2 restart archos-staging` only; health 200 after about 4 s; RELEASE_COMMIT = c37e427. archos-prod online, 0 restarts, health 200
+  (not touched).
+- Server-side checks through the app code with read-only contexts, all PASS: 43 migrations, none unfinished; 70 leave types for 14
+  firms; RLS: an Admin of archdemo and of dummy-1 each sees only their own 5 leave types and own proposals; leave balances load
+  (archdemo 15 people, dummy-1 2); Staff My Attendance Dec 2026 and My Work Done load; MY_PERFORMANCE refused (off); login page 200;
+  /archdemo/my-desk unauthenticated 307 to login.
+- Balances, as expected from the new rule: archdemo annual left now 8-12 where the old all-types rule gave 2-5 (e.g. annual taken 5,
+  all types taken 13: old left 2, now 10). dummy-1 unchanged (no leave taken).
 
 ## Gate D: signed-in checks (owner signs in at the staging HTTPS address)
 - Admin (archdemo): Settings > Leave policy; Attendance > Leave Balances (compare a few people with what they had); give extra leave to one
