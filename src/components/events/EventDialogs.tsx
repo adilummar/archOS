@@ -14,7 +14,7 @@ export const KIND_UI = {
 export const MODE_LABEL: Record<string, string> = { in_person: "In person", phone: "Phone", google_meet: "Google Meet", teams: "Teams" };
 
 export const C = { blue: "#7DD3FC", bg: "#141414", card: "#1B1B1B", line: "#2B2B2B", text: "#F5F2EB", muted: "#8C877D", green: "#6FDC95", amber: "#FFC38A", red: "#FF9A8F" };
-export const input: React.CSSProperties = { width: "100%", minHeight: 38, padding: "8px 10px", borderRadius: 8, background: "#0F0F0F", color: C.text, border: `1px solid ${C.line}`, fontSize: 13, boxSizing: "border-box" };
+export const input: React.CSSProperties = { width: "100%", minHeight: 38, padding: "8px 10px", borderRadius: 8, background: "var(--color-bg-input)", color: C.text, border: `1px solid ${C.line}`, fontSize: 13, boxSizing: "border-box" };
 export const label: React.CSSProperties = { display: "block", fontSize: 11, letterSpacing: "0.05em", textTransform: "uppercase", color: C.muted, marginBottom: 4 };
 export const btn = (primary: boolean, danger = false): React.CSSProperties => ({
   minHeight: 38, padding: "0 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",

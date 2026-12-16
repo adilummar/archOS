@@ -15,7 +15,7 @@ import { useEvents, useEventCounts, useSiteReports, useSiteReportMutations, type
 import { getTodayInTimezone } from "@/lib/timezone";
 import { C, Footer, Modal, input, label, useSubmit, type Person } from "./EventDialogs";
 
-const pill = (color: string): React.CSSProperties => ({ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 9px", borderRadius: 99, fontSize: 11, fontWeight: 600, color, border: `1px solid ${color}55`, background: `${color}18` });
+const pill = (color: string): React.CSSProperties => ({ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 9px", borderRadius: 99, fontSize: 11, fontWeight: 600, color, border: `1px solid color-mix(in srgb, ${color} 33%, transparent)`, background: `color-mix(in srgb, ${color} 9%, transparent)` });
 const smallBtn = (danger = false): React.CSSProperties => ({ minHeight: 30, padding: "0 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer", background: "transparent", color: danger ? C.red : C.text, border: `1px solid ${danger ? "rgba(255,154,143,0.4)" : C.line}` });
 const prettyDate = (d: string) => { try { return format(parseISO(d), "EEE d MMM yyyy"); } catch { return d; } };
 
@@ -216,8 +216,8 @@ export function SiteReportsPanel({ projectId }: { projectId?: string }) {
         <div className={projectId ? undefined : "m-filters"} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {!projectId && (
             <>
-              <input aria-label="Search site reports" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ minHeight: 34, padding: "0 10px", borderRadius: 8, background: "#0F0F0F", color: C.text, border: `1px solid ${C.line}`, fontSize: 12 }} />
-              <select aria-label="Report project filter" value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} style={{ minHeight: 34, padding: "0 8px", borderRadius: 8, background: "#0F0F0F", color: C.text, border: `1px solid ${C.line}`, fontSize: 12 }}>
+              <input aria-label="Search site reports" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ minHeight: 34, padding: "0 10px", borderRadius: 8, background: "var(--color-bg-input)", color: C.text, border: `1px solid ${C.line}`, fontSize: 12 }} />
+              <select aria-label="Report project filter" value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} style={{ minHeight: 34, padding: "0 8px", borderRadius: 8, background: "var(--color-bg-input)", color: C.text, border: `1px solid ${C.line}`, fontSize: 12 }}>
                 <option value="all">All projects</option>
                 {a.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>

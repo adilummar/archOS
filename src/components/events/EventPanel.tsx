@@ -22,10 +22,11 @@ import { CancelDialog, DeleteDialog, HeldDialog, KIND_UI, MODE_LABEL, NotesDialo
 import { MeetingDrawer } from "@/components/meetings/MeetingDrawer";
 
 const FEATURE: Record<EventKind, string> = { meeting: "MEETINGS", siteVisit: "SITE_REPORTS" };
-const C = { card: "#141414", line: "#2B2B2B", text: "#F5F2EB", muted: "#8C877D", green: "#6FDC95", amber: "#FFC38A", red: "#FF9A8F", blue: "#7DD3FC" };
+// Neutrals come from src/styles/tokens.css (MEET-03); the status hues stay as they are.
+const C = { card: "var(--color-bg-card)", line: "var(--color-border)", text: "var(--color-text-primary)", muted: "var(--color-text-muted)", green: "#6FDC95", amber: "#FFC38A", red: "#FF9A8F", blue: "#7DD3FC" };
 const STATUS_STYLE: Record<EventStatus, { color: string; label: string }> = { scheduled: { color: C.blue, label: "Scheduled" }, held: { color: C.green, label: "Held" }, cancelled: { color: C.red, label: "Cancelled" } };
 
-const pill = (color: string): React.CSSProperties => ({ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 9px", borderRadius: 99, fontSize: 11, fontWeight: 600, color, border: `1px solid ${color}55`, background: `${color}18` });
+const pill = (color: string): React.CSSProperties => ({ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 9px", borderRadius: 99, fontSize: 11, fontWeight: 600, color, border: `1px solid color-mix(in srgb, ${color} 33%, transparent)`, background: `color-mix(in srgb, ${color} 9%, transparent)` });
 const smallBtn = (danger = false, disabled = false): React.CSSProperties => ({ minHeight: 30, display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap", padding: "0 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.5 : 1, background: "transparent", color: danger ? C.red : C.text, border: `1px solid ${danger ? "rgba(255,154,143,0.4)" : C.line}` });
 
 function prettyDate(date: string) { try { return format(parseISO(date), "EEE d MMM yyyy"); } catch { return date; } }
@@ -134,9 +135,9 @@ export function EventPanel({ kind, projectId, firmSlug, renderExtra }: { kind: E
           <>
             <div style={{ position: "relative" }}>
               <Search size={13} style={{ position: "absolute", left: 9, top: 11, color: C.muted }} />
-              <input aria-label={`Search ${ui.one}s`} placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ minHeight: 34, padding: "0 10px 0 28px", borderRadius: 8, background: "#0F0F0F", color: C.text, border: `1px solid ${C.line}`, fontSize: 12 }} />
+              <input aria-label={`Search ${ui.one}s`} placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ minHeight: 34, padding: "0 10px 0 28px", borderRadius: 8, background: "var(--color-bg-input)", color: C.text, border: `1px solid ${C.line}`, fontSize: 12 }} />
             </div>
-            <select aria-label="Project filter" value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} style={{ minHeight: 34, padding: "0 8px", borderRadius: 8, background: "#0F0F0F", color: C.text, border: `1px solid ${C.line}`, fontSize: 12 }}>
+            <select aria-label="Project filter" value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} style={{ minHeight: 34, padding: "0 8px", borderRadius: 8, background: "var(--color-bg-input)", color: C.text, border: `1px solid ${C.line}`, fontSize: 12 }}>
               <option value="all">All projects</option>
               {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
