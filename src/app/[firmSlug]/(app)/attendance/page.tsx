@@ -48,6 +48,7 @@ import {
   Filter,
 } from "lucide-react";
 import { getTimeInTimezone, getTodayInTimezone } from "@/lib/timezone";
+import { attendanceFlagLabel } from "@/lib/attendance-flags";
 import { describeLate } from "@/hooks/useStaffWorkspace";
 import { formatSeconds } from "@/lib/attendance-timer";
 import { ElapsedTimer, ActiveWorkTimer } from "@/components/attendance/AttendanceTimers";
@@ -2583,7 +2584,7 @@ export default function AttendancePage() {
                           {sess.user?.name || sess.userId}
                         </td>
                         <td data-label="Date" style={{ padding: "12px 12px", color: "#CFCAC4" }}>
-                          {sess.date}
+                          {format(parseISO(String(sess.date).slice(0, 10)), "d MMM yyyy")}
                         </td>
                         <td data-label="Check-In Time" style={{ padding: "12px 12px", color: "#CFCAC4" }}>
                           {getTimeInTimezone(sess.checkInTime, firmTimezone).formatted}
@@ -2602,7 +2603,7 @@ export default function AttendancePage() {
                               border: "1px solid rgba(255, 255, 255, 0.06)",
                             }}
                           >
-                            {sess.flaggedReason || "Missed Checkout"}
+                            {attendanceFlagLabel(sess.flaggedReason)}
                           </span>
                         </td>
                         <td data-label="Action" style={{ padding: "12px 16px", textAlign: "right" }}>
