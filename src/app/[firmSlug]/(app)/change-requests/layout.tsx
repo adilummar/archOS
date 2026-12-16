@@ -1,7 +1,9 @@
-"use client";
+import { notFound } from "next/navigation";
 
-import { RoleGuard } from "@/components/shared/RoleGuard";
-
-export default function ChangeRequestsLayout({ children }: { children: React.ReactNode }) {
-  return <RoleGuard allowedRoles={["admin", "team_lead", "accounts"]}>{children}</RoleGuard>;
+/**
+ * Closed until rebuilt on the server (audit SITE-03): this page kept its records only in the browser's local storage, so
+ * they were not shared with the team and were lost when browser data was cleared. Turning the module on does not open it.
+ */
+export default function ClosedModuleLayout(): never {
+  notFound();
 }

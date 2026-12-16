@@ -32,8 +32,6 @@ import {
   Briefcase,
   Target,
   FileText,
-  FileQuestion,
-  GitPullRequest,
   Receipt,
   Layers,
   X,
@@ -156,22 +154,7 @@ export function Sidebar({
       requiredFeature: "SITE_REPORTS",
       allowedRoles: ["admin", "team_lead", "staff"],
     },
-    {
-      id: "rfi",
-      label: "RFIs",
-      href: `/${firmSlug}/rfi`,
-      icon: <FileQuestion size={18} strokeWidth={1.8} />,
-      requiredFeature: "RFI",
-      allowedRoles: ["admin", "team_lead", "staff"],
-    },
-    {
-      id: "change-requests",
-      label: "Change Requests",
-      href: `/${firmSlug}/change-requests`,
-      icon: <GitPullRequest size={18} strokeWidth={1.8} />,
-      requiredFeature: "CHANGE_REQUESTS",
-      allowedRoles: ["admin", "team_lead"],
-    },
+    // RFIs and Change Requests are left out until they are rebuilt on the server: their pages keep records only in the browser (SITE-03).
     {
       id: "variation-orders",
       label: "Extra work",
