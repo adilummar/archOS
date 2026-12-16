@@ -18,7 +18,7 @@
  *   8. Settings (pinned bottom)
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuthStore } from "../../lib/store/auth.store";
@@ -68,6 +68,14 @@ export function Sidebar({
   const user = useAuthStore((s) => s.user);
   const firm = useAuthStore((s) => s.firm);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+
+  // The Modules panel closes with Escape (DASH-02); outside clicks hit the full-screen backdrop below.
+  useEffect(() => {
+    if (!showMoreMenu) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setShowMoreMenu(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [showMoreMenu]);
 
   const enabledFeatures = firm?.enabledFeatures ?? [];
   const userRole = user?.role as Role | undefined;
@@ -227,7 +235,9 @@ export function Sidebar({
       <div style={{ position: "relative" }}>
         <button
           type="button"
-          aria-label="Menu"
+          aria-label="All modules"
+          aria-expanded={showMoreMenu}
+          aria-haspopup="true"
           title="All modules"
           onClick={() => setShowMoreMenu((v) => !v)}
           className={showMoreMenu ? "on" : ""}
@@ -256,6 +266,8 @@ export function Sidebar({
               onClick={() => setShowMoreMenu(false)}
             />
             <div
+              role="dialog"
+              aria-label="Modules"
               style={{
                 position: "absolute",
                 left: "calc(100% + 14px)",
@@ -289,13 +301,16 @@ export function Sidebar({
                 <span>Modules</span>
                 <button
                   type="button"
+                  aria-label="Close modules"
+                  title="Close"
                   onClick={() => setShowMoreMenu(false)}
                   style={{
                     background: "none",
                     border: 0,
                     color: "#8C8C8C",
                     cursor: "pointer",
-                    padding: 0,
+                    padding: 6,
+                    margin: -6,
                     display: "grid",
                     placeItems: "center",
                   }}
@@ -558,7 +573,7 @@ export function Sidebar({
     <>
       {/* Desktop fixed sidebar */}
       <div className="hidden md:block" style={{ width: 64, flexShrink: 0 }}>
-        <div style={{ position: "fixed", top: 0, left: 0, bottom: 0, zIndex: 40, width: 64 }}>
+        <div style={{ position: "fixed", top: 0, left: 0, bottom: 0, zIndex: showMoreMenu ? 70 : 40, width: 64 }}>
           {sidebarContent}
         </div>
       </div>
