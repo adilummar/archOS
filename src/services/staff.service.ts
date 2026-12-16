@@ -298,7 +298,9 @@ export async function getTeamLeadStaffWithAttendance(ctx: AuthContext, leadId: s
             },
             assignedTasks: {
               where: { status: { notIn: [...CLOSED_TASK_STATUSES] } },
-              include: {
+              // Summary fields only: the list needs what is open, not each full task record (ROLE-02).
+              select: {
+                id: true, title: true, status: true, dueDate: true, priority: true, projectId: true,
                 project: {
                   select: {
                     id: true,
@@ -315,7 +317,9 @@ export async function getTeamLeadStaffWithAttendance(ctx: AuthContext, leadId: s
               where: {
                 status: "approved",
                 startDate: { gte: `${new Date().getFullYear()}-01-01` }
-              }
+              },
+              // Dates and days only. Reasons (which can be medical) stay on the profile, where the lead approves leave (ROLE-02).
+              select: { id: true, type: true, status: true, startDate: true, endDate: true, days: true }
             }
           },
           orderBy: {
