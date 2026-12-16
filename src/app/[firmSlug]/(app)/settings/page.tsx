@@ -2770,7 +2770,7 @@ function SettingsContent() {
         </nav>
 
         {/* ── Main content ── */}
-        <main className="flex-1 p-4 md:py-8 md:px-10 min-w-0 max-w-[960px] relative z-1">
+        <div className="flex-1 p-4 md:py-8 md:px-10 min-w-0 max-w-[960px] relative z-1">
           {/* Page heading */}
           <div style={{ marginBottom: 32 }}>
             <div style={{ marginBottom: 10 }}>
@@ -2829,7 +2829,7 @@ function SettingsContent() {
           {(activeSection === "project-config" || activeSection === "portal-settings") && (user.role === "admin" ? <PortalSettingsSection /> : <AccessDenied />)}
           {activeSection === "finance-defaults" && (user.role === "admin" ? <FinanceDefaultsSection /> : <AccessDenied />)}
           {activeSection === "notifications" && <NotificationsSection />}
-        </main>
+        </div>
       </div>
     </>
   );

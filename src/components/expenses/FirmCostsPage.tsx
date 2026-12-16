@@ -55,7 +55,7 @@ export function FirmCostsPage({ firmSlug }: { firmSlug: string }) {
       <header className="m-wrap" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
         <div>
           <Link href={`/${firmSlug}/finance`} style={{ fontSize: 12, color: C.muted, textDecoration: "none" }}>Finance</Link>
-          <h1 style={{ margin: "2px 0 0", fontSize: 24, fontWeight: 600, color: C.text }}>Costs by month</h1>
+          <h2 style={{ margin: "2px 0 0", fontSize: 24, fontWeight: 600, color: C.text }}>Costs by month</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13, color: C.muted }}>Rent, software and other fixed costs, and what came in and went out each month.</p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>

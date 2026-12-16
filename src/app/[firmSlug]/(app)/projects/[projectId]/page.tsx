@@ -481,7 +481,7 @@ export default function ProjectDetailPage() {
       {/* Obsidian Background Glow */}
       <div aria-hidden="true" className="obsidian-glow" />
 
-      <main className="m-pad"
+      <div className="m-pad"
         style={{
           position: "relative",
           zIndex: 1,
@@ -755,7 +755,7 @@ export default function ProjectDetailPage() {
             onDeleted={() => router.push(`/${firmSlug}/projects`)}
           />
         )}
-      </main>
+      </div>
     </div>
   );
 }

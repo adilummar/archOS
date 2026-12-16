@@ -198,7 +198,7 @@ export function ExpensesPage({ firmSlug }: { firmSlug: string }) {
     <div style={page}>
       <header className="m-wrap" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600, color: C.text }}>Expenses</h1>
+          <h2 style={{ margin: 0, fontSize: 24, fontWeight: 600, color: C.text }}>Expenses</h2>
           {d && <p style={{ margin: "4px 0 0", fontSize: 13, color: C.muted }}>{d.canManage ? "Money the team spent for the firm: approve it, then pay it back." : "Money you spent for the firm. An Admin or Accounts approves it and pays you back."}</p>}
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
