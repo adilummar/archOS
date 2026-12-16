@@ -3,7 +3,7 @@
 Asked for by the owner on 2026-12-11: "for a firm they need accounts related things also crm also like new lead conversion, also payments also
 milestone based payments, and much more". Status: owner accepted every suggestion on 2026-12-11. Step 1 is built
 locally (b7d4f16, migration 20261221_clients_leads) and step 2 too (01a8540, migration 20261222_payment_schedule), both on staging since 2026-12-11 (01a8540). The modules CRM and FINANCE are on for archdemo only.
-Step 3a (invoices) is on staging since 2026-12-14. Step 3b (payments received, TDS, advances, credit notes; migration 20261225_receipts) is built locally, not on staging; numbers are RC/yy-yy/nnnn and CN/yy-yy/nnnn without the firm prefix (GST 16-character limit). Steps 3c to 6 are not built.
+Step 3a (invoices) is on staging since 2026-12-14. Step 3b (payments received, TDS, advances, credit notes; migration 20261225_receipts) and the payment hold (migration 20261226) are on staging since 2026-12-15 (9c8e879); numbers are RC/yy-yy/nnnn and CN/yy-yy/nnnn without the firm prefix (GST 16-character limit). Step 3c (who owes what, statements, reminders, overdue alert; migration 20261228_invoice_reminders) is built locally 2026-12-16 (TASKS row 221), migration applied to local archos_cr_test only, not on staging. Steps 4 to 6 are not built.
 
 This is the firm's own business with its clients. It is separate from Super Admin billing (ARCH OS invoicing the firms, docs/SAAS_PLAN.md).
 
@@ -115,6 +115,13 @@ for large firms, recurring (monthly retainer) invoices, receipt photos (needs fi
 - A payment cannot hold the stage it is billed on (it would never become ready to bill).
 - Payment schedules, the Payments tab and ready-to-bill alerts are Admin + Accounts only. Team Leads and Staff only see "Waiting for payment" on a held stage.
 - Migration 20261226_payment_release; test_payment_hold.ts.
+
+## Step 3c decisions (owner, 2026-12-16)
+- Age counts from the due date: Not due yet, 1-30, 31-60, 61-90, over 90 days late.
+- "Invoice overdue" alert: Admin + Accounts only, no amounts, the day after the due date (days can be changed in alert rules), warning, critical after the escalation days.
+- Reminders: ready-written text, Copy / Open in WhatsApp / Open in email / Mark as reminded. The app sends nothing itself and keeps the day of each reminder per invoice (table InvoiceReminder, append-only).
+- Statement per client (all projects, or one), From-To (default: this financial year), opening balance, invoices, payments, TDS, credit notes, running balance; printable. A project without a linked client has its own statement.
+- Code: src/lib/collections.ts (pure), src/services/collections.service.ts, /api/v1/collections (+ /statement, /reminders), Finance "Who owes what" section and Outstanding figure, /finance/statement page, Send reminder on the invoice page, Statement link on the Clients page. Test: test_collections.ts.
 
 ## Notes from step 2
 - Admin agrees and changes the fee; Accounts can divide it. A saved schedule always adds up to the fee, so with a schedule the fee changes only in the Payments tab.
