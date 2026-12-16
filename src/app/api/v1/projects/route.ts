@@ -36,7 +36,7 @@ export const GET = withAuth(async (ctx, req) => {
       actualEndDate: s.actualEndDate ? new Date(s.actualEndDate).toISOString() : undefined,
     })) || [],
     currentStageId: currentStageIdOf(p.stages),
-    startDate: p.startDate ? new Date(p.startDate).toISOString() : new Date().toISOString(),
+    startDate: p.startDate ? new Date(p.startDate).toISOString() : null, // no start date reads "Not set", not today (ROLE-06)
     expectedEndDate: p.expectedEndDate ? new Date(p.expectedEndDate).toISOString() : undefined,
     actualEndDate: p.actualEndDate ? new Date(p.actualEndDate).toISOString() : undefined,
     createdAt: p.createdAt ? new Date(p.createdAt).toISOString() : new Date().toISOString(),
