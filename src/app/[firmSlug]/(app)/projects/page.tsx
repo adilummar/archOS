@@ -28,6 +28,7 @@ import { AvatarGroup, getInitials, type AvatarItem } from "@/components/shared/A
 import dynamic from "next/dynamic";
 import { useEverTrue } from "@/lib/use-ever-true";
 import { isTaskCompleted } from "@/lib/task-utils";
+import { activateProps } from "@/lib/a11y";
 import type { Project } from "@/lib/store/types";
 import { canViewProjectFinance } from "@/lib/project-finance";
 import { getTodayInTimezone } from "@/lib/timezone";
@@ -765,7 +766,7 @@ export default function ProjectsPage() {
               return (
                 <div
                   key={p.id}
-                  onClick={() => router.push(`/${firmSlug}/projects/${p.id}`)}
+                  {...activateProps(() => router.push(`/${firmSlug}/projects/${p.id}`), `Open project ${p.name}`)}
                   className="t cursor-pointer flex flex-col justify-between transition-all duration-200"
                   style={{
                     padding: "20px",
@@ -890,6 +891,7 @@ export default function ProjectsPage() {
                         }}
                       >
                         {(p.expectedEndDate ? format(parseISO(p.expectedEndDate), "d MMM yyyy") : "")}
+                        {isPast && p.status !== "completed" && p.status !== "cancelled" ? " · Overdue" : ""}
                       </span>
                     </div>
                   </div>
@@ -931,7 +933,7 @@ export default function ProjectsPage() {
                   return (
                     <tr
                       key={p.id}
-                      onClick={() => router.push(`/${firmSlug}/projects/${p.id}`)}
+                      {...activateProps(() => router.push(`/${firmSlug}/projects/${p.id}`), `Open project ${p.name}`)}
                       style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)", cursor: "pointer", transition: "background 150ms ease" }}
                       className="hover:bg-white/[0.03]"
                     >
@@ -988,6 +990,7 @@ export default function ProjectsPage() {
                       </td>
                       <td data-label="Deadline" style={{ padding: "14px 16px", fontSize: 12, color: isPast ? "#FF9A8F" : isWarning ? "#FFC38A" : "#8A8580", fontWeight: isPast || isWarning ? 500 : 400 }}>
                         {(p.expectedEndDate ? format(parseISO(p.expectedEndDate), "d MMM yyyy") : "")}
+                        {isPast && p.status !== "completed" && p.status !== "cancelled" ? " · Overdue" : ""}
                       </td>
                       {canSeeFinance && (
                         <td data-label="Value" style={{ padding: "14px 16px", fontSize: 13, fontWeight: 500, color: "#FFFFFF", textAlign: "right", fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums" }}>
