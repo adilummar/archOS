@@ -73,6 +73,7 @@ export function ScheduleEditor({ projectId, data, onClose }: { projectId: string
       </div>
       {!data.canChangeFee && !money.fee && <div style={{ fontSize: 13, color: C.amber }}>An Admin has to enter the agreed fee first.</div>}
       {data.canChangeFee && !money.fee && !!money.leadFee && <div style={{ fontSize: 12, color: C.muted }}>{inr(money.leadFee)} was the expected fee on the lead. Change it if you agreed something else.</div>}
+      {!data.payments.length && money.suggestedFrom === "proposal" && <div style={{ fontSize: 12, color: C.muted }}>Filled in from the accepted proposal {money.proposal}. Link each payment to its stage, then save.</div>}
 
       <div style={{ display: "grid", gap: 10 }}>
         {rows.map((r, i) => (

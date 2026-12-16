@@ -5,6 +5,7 @@
  */
 import { useState } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Plus, Search, Target } from "lucide-react";
 import { useAuthStore } from "@/lib/store/auth.store";
@@ -15,6 +16,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { useLeadActions, useLeads, type LeadDetail, type LeadRecord } from "@/hooks/useCrm";
 import { canSeeLeadFee, dueState, isOpenStage, LEAD_SOURCES, LEAD_STAGES, leadFigures, STAGE_LABEL, type LeadStage } from "@/lib/crm";
 import { addDays } from "@/lib/staff-calendar";
+import { canPropose } from "@/lib/proposals";
 import { LeadDetails, LeadForm, LostDialog } from "./LeadDrawer";
 import { card, DueTag, errorBox, inr, messageOf, page, td, th } from "./crm-ui";
 
@@ -103,7 +105,10 @@ export function LeadsPage({ firmSlug }: { firmSlug: string }) {
           <h1 style={{ fontSize: 22, fontWeight: 700, color: C.text, margin: 0 }}>Leads</h1>
           <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>{isAdmin ? "Everybody who may become a client." : "The leads given to you."}</div>
         </div>
-        <button type="button" style={{ ...btn(true), display: "inline-flex", alignItems: "center", gap: 6 }} onClick={() => setForm({ lead: null })}><Plus size={15} /> Add lead</button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {canPropose(role) && <Link href={`/${firmSlug}/crm/proposals`} style={{ ...btn(false), display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Proposals</Link>}
+          <button type="button" style={{ ...btn(true), display: "inline-flex", alignItems: "center", gap: 6 }} onClick={() => setForm({ lead: null })}><Plus size={15} /> Add lead</button>
+        </div>
       </div>
 
       {q.isError ? <div role="alert" style={errorBox}>{messageOf(q.error)} <button type="button" style={btn(false)} onClick={() => q.refetch()}>Try again</button></div>

@@ -43,7 +43,7 @@ function getPageTitle(pathname: string): string {
   if (primary === "meetings") return "Meetings";
   if (primary === "rfi") return "RFIs";
   if (primary === "site-reports") return "Site Reports";
-  if (primary === "crm") return "Leads";
+  if (primary === "crm") return routeSegments[1] === "proposals" ? "Proposals" : "Leads";
   if (primary === "clients") return "Clients";
   if (primary === "finance") return "Finance";
   if (primary === "change-requests") return "Change Requests";

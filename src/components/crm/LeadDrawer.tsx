@@ -2,6 +2,7 @@
 /** One lead: details, stage, what happened, the next follow-up, and turning a won lead into a client and a project. */
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { toast } from "@/lib/store/toast.store";
 import { btn, C, Footer, input, label, Modal, useSubmit } from "@/components/events/EventDialogs";
@@ -9,6 +10,8 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useClientOptions } from "@/hooks/useProjects";
 import { useLead, useLeadActions, type LeadDetail, type LeadList, type LeadRecord } from "@/hooks/useCrm";
 import { canSeeLeadFee, clientLabel, isOpenStage, LEAD_SOURCES, LEAD_STAGES, LOST_REASONS, NOTE_KINDS, STAGE_LABEL, type LeadStage } from "@/lib/crm";
+import { canPropose, STATUS_LABEL as PROPOSAL_STATUS } from "@/lib/proposals";
+import { useCreateProposal } from "@/hooks/useProposals";
 import { day, DueTag, errorBox, Field, inr, messageOf, TextField, twoColumns, useClientSave } from "./crm-ui";
 
 export function LeadForm({ lead, people, today, firmId, onClose, onSaved }: {
@@ -115,6 +118,32 @@ function ConvertDialog({ lead, firmId, onClose, onReady }: { lead: LeadDetail; f
   );
 }
 
+/** Its proposals: Admin and Accounts open them (or write the first); everybody else only reads that one was sent or accepted. */
+function LeadProposals({ lead, slug }: { lead: LeadDetail; slug: string }) {
+  const router = useRouter();
+  const role = useAuthStore((s) => s.user?.role ?? "");
+  const create = useCreateProposal();
+  const mine = canPropose(role);
+  const canWrite = mine && !lead.proposals.length && !lead.project && lead.stage !== "lost";
+  if (!lead.proposals.length && !canWrite) return null;
+  const write = () => create.mutate(lead.id, { onSuccess: (p) => router.push(`/${slug}/crm/proposals/${p.id}`), onError: (e) => toast(messageOf(e), "error") });
+  return (
+    <div>
+      <div style={label}>Proposal</div>
+      {lead.proposals.map((p) => {
+        const when = p.acceptedOn ? ` ${day(p.acceptedOn)}` : p.sentDay && p.shown !== "draft" ? `, sent ${day(p.sentDay)}` : "";
+        const text = <>{p.label}: {PROPOSAL_STATUS[p.shown]}{when}</>;
+        return (
+          <div key={p.id} style={{ fontSize: 13, padding: "4px 0", color: p.shown === "superseded" ? C.muted : C.text }}>
+            {mine ? <Link href={`/${slug}/crm/proposals/${p.id}`} style={{ color: "inherit" }}>{text}</Link> : text}
+          </div>
+        );
+      })}
+      {canWrite && <button type="button" style={{ ...btn(false), width: "100%" }} disabled={create.isPending} onClick={write}>Write proposal</button>}
+    </div>
+  );
+}
+
 function NoteForm({ lead, today, firmId }: { lead: LeadDetail; today: string; firmId: string }) {
   const [kind, setKind] = useState("call");
   const [text, setText] = useState("");
@@ -192,6 +221,8 @@ export function LeadDetails({ id, today, firmId, slug, onEdit, onLost, onGone, o
             : <div style={{ fontSize: 12, color: C.muted, marginTop: 6 }}>An Admin or Team Lead can make the project now.</div>)}
         </div>
       )}
+
+      <LeadProposals lead={l} slug={slug} />
 
       <dl style={{ ...twoColumns, margin: 0 }}>
         {facts.map(([k, v]) => <div key={k}><dt style={label}>{k}</dt><dd style={{ margin: 0, fontSize: 13, color: v ? C.text : C.muted }}>{v || "Not entered"}</dd></div>)}
