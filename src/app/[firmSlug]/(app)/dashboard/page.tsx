@@ -539,11 +539,13 @@ export default function DashboardPage() {
                   <div style={{ fontSize: 12 }}>
                     On-time <b>{week?.onTimePct === null || week?.onTimePct === undefined ? "—" : `${week.onTimePct}%`}</b>
                   </div>
-                  {week && week.deltaUtilization !== null ? (
-                    <div style={{ fontSize: 12, color: week.deltaUtilization >= 0 ? "#9FE8B5" : "#FFC38A" }}>
-                      {week.deltaUtilization >= 0 ? "+" : ""}
-                      {week.deltaUtilization} pts vs last wk
+                  {/* DASH-07: no tracked time this week means no trend, and no change is not good news: both stay neutral. */}
+                  {week && week.deltaUtilization !== null && week.trackedMinutes > 0 ? (
+                    <div style={{ fontSize: 12, color: week.deltaUtilization > 0 ? "#9FE8B5" : week.deltaUtilization < 0 ? "#FFC38A" : "#CFCAC4" }}>
+                      {week.deltaUtilization === 0 ? "No change vs last wk" : `${week.deltaUtilization > 0 ? "+" : ""}${week.deltaUtilization} pts vs last wk`}
                     </div>
+                  ) : week ? (
+                    <div style={{ fontSize: 12, color: "#CFCAC4" }}>— vs last wk</div>
                   ) : null}
                 </div>
               </div>
@@ -673,10 +675,11 @@ export default function DashboardPage() {
           >
             <div className="r" style={{ justifyContent: "space-between" }}>
               <span style={{ fontSize: 15, color: "#F3F1EE" }}>Team</span>
-              <span className="s">
+              {/* DASH-06: this count is Staff and Team Leads only, so it can differ from the Team page, which counts every active user. */}
+              <span className="s" title="Counts Staff and Team Leads. Admins and Accounts are not included.">
                 Open tasks · check-in{" "}
                 <b style={{ color: "#9FE8B5" }}>
-                  {team ? (team.nonWorkingDay && team.present === 0 ? "Non-working day" : `${team.present} of ${team.total} in`) : "—"}
+                  {team ? (team.nonWorkingDay && team.present === 0 ? "Non-working day" : `${team.present} of ${team.total} staff in`) : "—"}
                 </b>
               </span>
             </div>
