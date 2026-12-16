@@ -1741,6 +1741,24 @@ export default function AttendancePage() {
                           <span style={{ fontSize: 12, color: "#8A8580" }}>
                             {req.halfDay ? `Half day (${req.halfDay} half)` : `${req.days} day${req.days !== 1 ? "s" : ""}`}
                           </span>
+                          {/* A request whose first day is gone: approving it now changes balances after the fact (LEAVE-01). */}
+                          {String(req.startDate).slice(0, 10) < todayStr && (
+                            <span
+                              data-testid="leave-dates-passed"
+                              title="These dates have passed. Approving now changes balances after the fact."
+                              style={{
+                                padding: "2px 10px",
+                                borderRadius: 99,
+                                fontSize: 11,
+                                fontWeight: 500,
+                                background: "rgba(255, 176, 122, 0.14)",
+                                color: "var(--color-status-overdue-text)",
+                                border: "1px solid rgba(255, 255, 255, 0.06)",
+                              }}
+                            >
+                              {String(req.endDate).slice(0, 10) < todayStr ? "Dates passed" : "Started"}
+                            </span>
+                          )}
                         </div>
                         <div style={{ fontSize: 12, color: "#CFCAC4", marginTop: 4 }}>
                           {format(parseISO(req.startDate), "MMM d, yyyy")} → {format(parseISO(req.endDate), "MMM d, yyyy")}
