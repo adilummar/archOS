@@ -1,6 +1,6 @@
 # Staging rollout 2026-12-16: rows 216-225 (Leave module, Me page, collections, proposals)
 
-Staging only. Production is not part of this release. **Status: Gate A DONE 2026-12-16 (read-only inspection + backups); Gates B-D not run.** Each gate
+Staging only. Production is not part of this release. **Status: Gates A and B DONE 2026-12-16; Gates C-D not run.** Each gate
 needs the owner's go-ahead in the session that runs it; approval for one gate does not carry to the next.
 
 ## What ships
@@ -70,6 +70,18 @@ All three are idempotent (`IF NOT EXISTS`, `ON CONFLICT DO NOTHING`). Schema rol
 Run the 3 migrations twice on archos_staging inside BEGIN ... ROLLBACK as the DBA role. Check: exit 0, 6 tables with RLS on and 1 policy
 each, triggers enabled, 5 leave types per firm, Annual = that firm's quota, Firm row count and task count unchanged, nothing left after
 rollback.
+
+### Gate B result (2026-12-16, owner: "Yes, run Gate B")
+The 3 migrations as committed (sha256 matches the working files) ran twice on archos_staging as the DBA role, each run in one
+BEGIN ... ROLLBACK. Both runs: psql exit 0, about 0.3 s of statements in all.
+- Inside the transaction: 6 new tables, each with RLS on and 1 policy; triggers enabled (leave adjustment guard + no-truncate, leave
+  allowance guard, invoice reminder guard, proposal guard + no-truncate); grants to the staging app, runtime and platform roles (and the
+  same-named roles without the staging prefix that exist in this shared cluster, as earlier migrations do); 5 new columns; both CHECK
+  constraints; all 14 firms on the defaults (Jan, half days on, warn, admin); no leave request has halfDay set.
+- Leave types: 70 (5 x 14 firms), no firm without 5, Annual = the firm quota for every firm (archdemo 15), other types no limit,
+  startYear 2026. (If Gate C runs on or after 1 Jan 2027, startYear becomes 2027, by design.)
+- Firms 14, tasks 583, leave requests 140, users 43: unchanged.
+- After each ROLLBACK: 0 new tables, 0 new columns, 0 new functions, migrations still 40.
 
 ## Gate C: deploy (needs go-ahead)
 1. Upload `git archive` of the release commit (src + prisma), sha256-checked; `rsync -a --delete` src; copy prisma.
