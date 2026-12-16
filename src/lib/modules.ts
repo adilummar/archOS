@@ -16,6 +16,7 @@ export const MODULES: ModuleInfo[] = [
   { key: "SITE_REPORTS", label: "Site visits", ready: true },
   { key: "ALERTS", label: "Alert Centre", ready: true },
   { key: "LEAVE", label: "Leave page", ready: true },
+  { key: "MY_PERFORMANCE", label: "Performance on Me (turn on only after the owner signs off)", ready: true },
   { key: "TIME", label: "Time (retired)", ready: false },
   { key: "CRM", label: "CRM (leads and clients)", ready: true },
   { key: "FINANCE", label: "Finance (payment schedules and invoices)", ready: true },

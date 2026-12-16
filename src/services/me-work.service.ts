@@ -6,10 +6,11 @@
  * on time / late rules: src/lib/my-done.ts.
  */
 import type { AuthContext } from "./auth.service";
-import { withAuthTx } from "@/lib/db-tx";
+import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { getDateInTimezone, getTodayInTimezone, localTimeToUtc } from "@/lib/timezone";
 import { OVERVIEW_COMPLETED_STATUSES } from "@/lib/task-overview";
 import { addDays, presetRange, rangeProblem, timelinessOf, type DonePreset, type Timeliness } from "@/lib/my-done";
+import { performanceSummary, type PerformanceSummary } from "@/lib/my-performance";
 import { httpError } from "./event.service";
 
 export interface DoneTaskRow {
@@ -33,35 +34,46 @@ export interface MyDoneWork {
   tasks: DoneTaskRow[];
 }
 
-export async function getMyDoneWork(ctx: AuthContext, q: { from?: string | null; to?: string | null; preset?: string | null }): Promise<MyDoneWork> {
+type PeriodQuery = { from?: string | null; to?: string | null; preset?: string | null };
+
+/** The firm-day period asked for (custom range checked, else this week / this month) and its UTC bounds [start, end). */
+function resolvePeriod(q: PeriodQuery, tz: string) {
+  const today = getTodayInTimezone(tz);
+  let from: string, to: string;
+  if (q.from || q.to) {
+    const problem = rangeProblem(q.from, q.to);
+    if (problem) throw httpError(problem, 422, "VALIDATION_ERROR");
+    from = q.from as string;
+    to = q.to as string;
+  } else {
+    const preset: DonePreset = q.preset === "month" ? "month" : "week";
+    ({ from, to } = presetRange(preset, today));
+  }
+  // Firm-day bounds as UTC instants: [from 00:00, the day after `to` 00:00).
+  return { today, from, to, start: localTimeToUtc(from, "00:00", tz), end: localTimeToUtc(addDays(to, 1), "00:00", tz) };
+}
+
+/** The caller's own finished tasks in [start, end): the one set both the Done list and the performance numbers use. */
+const ownFinishedWhere = (ctx: AuthContext, start: Date, end: Date) => ({
+  firmId: ctx.firmId,
+  assigneeId: ctx.userId,
+  isArchived: false,
+  status: { in: [...OVERVIEW_COMPLETED_STATUSES] },
+  completedAt: { gte: start, lt: end },
+});
+
+async function firmTimezone(tx: AuthTx, firmId: string): Promise<string> {
+  const firm = await tx.firm.findFirst({ where: { id: firmId }, select: { timezone: true } });
+  return firm?.timezone || "Asia/Kolkata";
+}
+
+export async function getMyDoneWork(ctx: AuthContext, q: PeriodQuery): Promise<MyDoneWork> {
   return withAuthTx(ctx, async (tx) => {
-    const firm = await tx.firm.findFirst({ where: { id: ctx.firmId }, select: { timezone: true } });
-    const tz = firm?.timezone || "Asia/Kolkata";
-    const today = getTodayInTimezone(tz);
-
-    let from: string, to: string;
-    if (q.from || q.to) {
-      const problem = rangeProblem(q.from, q.to);
-      if (problem) throw httpError(problem, 422, "VALIDATION_ERROR");
-      from = q.from as string;
-      to = q.to as string;
-    } else {
-      const preset: DonePreset = q.preset === "month" ? "month" : "week";
-      ({ from, to } = presetRange(preset, today));
-    }
-
-    // Firm-day bounds as UTC instants: [from 00:00, the day after `to` 00:00).
-    const start = localTimeToUtc(from, "00:00", tz);
-    const end = localTimeToUtc(addDays(to, 1), "00:00", tz);
+    const tz = await firmTimezone(tx, ctx.firmId);
+    const { today, from, to, start, end } = resolvePeriod(q, tz);
 
     const rows = await tx.task.findMany({
-      where: {
-        firmId: ctx.firmId,
-        assigneeId: ctx.userId,
-        isArchived: false,
-        status: { in: [...OVERVIEW_COMPLETED_STATUSES] },
-        completedAt: { gte: start, lt: end },
-      },
+      where: ownFinishedWhere(ctx, start, end),
       select: {
         id: true, title: true, projectId: true, dueDate: true, completedAt: true, approvedAt: true, lastSubmittedAt: true, revisionCount: true,
         project: { select: { name: true } },
@@ -85,5 +97,27 @@ export async function getMyDoneWork(ctx: AuthContext, q: { from?: string | null;
       };
     });
     return { from, to, today, tasks };
+  });
+}
+
+export interface MyPerformance extends PerformanceSummary {
+  from: string;
+  to: string;
+  today: string;
+}
+
+/**
+ * GET /api/v1/me/performance — on-time % and rework for the caller's own finished tasks in a period (plan step 6). Same task
+ * set and period rules as getMyDoneWork, without its 1,000-row display cap. Formulas: src/lib/my-performance.ts.
+ */
+export async function getMyPerformance(ctx: AuthContext, q: PeriodQuery): Promise<MyPerformance> {
+  return withAuthTx(ctx, async (tx) => {
+    const tz = await firmTimezone(tx, ctx.firmId);
+    const { today, from, to, start, end } = resolvePeriod(q, tz);
+    const rows = await tx.task.findMany({
+      where: ownFinishedWhere(ctx, start, end),
+      select: { dueDate: true, completedAt: true, approvedAt: true, lastSubmittedAt: true, revisionCount: true },
+    });
+    return { from, to, today, ...performanceSummary(rows, tz) };
   });
 }

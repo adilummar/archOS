@@ -2,12 +2,14 @@
 /**
  * MeDoneList — the "Done" half of the Me page's My Work tab: the caller's own tasks finished in a period (this week, this month,
  * or a custom range of firm days), each with project, completed date, on time or late and times sent back. Data: GET
- * /api/v1/me/work (own tasks only; rules in src/lib/my-done.ts). Per-task labels only: no on-time totals or percentages until
- * the owner signs off the formula (docs/ME_TAB_PLAN.md step 6).
+ * /api/v1/me/work (own tasks only; rules in src/lib/my-done.ts). On-time % and rework tiles for the same period appear only when
+ * the firm has the MY_PERFORMANCE module, turned on after the owner signs off the formulas (docs/ME_TAB_PLAN.md step 6; formulas
+ * in src/lib/my-performance.ts, data from GET /api/v1/me/performance).
  */
 import { useState } from "react";
 import Link from "next/link";
 import { useMyDoneWork, type DoneQuery, type DoneTaskRow } from "@/hooks/useMyDoneWork";
+import { useMyPerformance, type MyPerformance } from "@/hooks/useMyPerformance";
 import { projectTasksHref } from "@/lib/project-links";
 import { rangeProblem } from "@/lib/my-done";
 
@@ -36,13 +38,39 @@ function Timeliness({ t }: { t: DoneTaskRow }) {
   return <span style={{ color: C.muted }}>no due date</span>;
 }
 
-export function MeDoneList({ firmId, firmSlug, onOpenTask, canOpenProject }: { firmId: string; firmSlug: string; onOpenTask: (id: string) => void; canOpenProject: (id: string) => boolean }) {
+function Tile({ label, value, sub, testId, color }: { label: string; value: string; sub: string; testId: string; color?: string }) {
+  return (
+    <div data-testid={testId} style={{ flex: "1 1 140px", minWidth: 0, background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 12px" }}>
+      <div style={{ fontSize: 11, color: C.muted, textTransform: "uppercase", letterSpacing: 0.4 }}>{label}</div>
+      <div style={{ fontSize: 20, fontWeight: 600, color: color ?? C.text, marginTop: 2 }}>{value}</div>
+      <div style={{ fontSize: 11.5, color: C.sub, marginTop: 2 }}>{sub}</div>
+    </div>
+  );
+}
+
+function PerformanceTiles({ p }: { p: MyPerformance }) {
+  if (p.finished === 0) return null;
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  return (
+    <div data-testid="me-perf" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+      <Tile testId="me-perf-ontime" label="On time" value={p.onTimePct === null ? "–" : `${p.onTimePct}%`} color={p.onTimePct === null ? C.muted : C.green}
+        sub={p.withDueDate === 0 ? "no task had a due date" : `${p.onTime} of ${plural(p.withDueDate, "task", "tasks")} with a due date${p.noDueDate ? ` · ${p.noDueDate} without` : ""}`} />
+      <Tile testId="me-perf-late" label="Late" value={String(p.late)} color={p.late ? C.warn : C.text}
+        sub={p.averageDaysLate === null ? "none late" : `${p.averageDaysLate} ${p.averageDaysLate === 1 ? "day" : "days"} late on average`} />
+      <Tile testId="me-perf-rework" label="Sent back" value={p.sentBackPct === null ? "–" : `${p.sentBackPct}%`} color={p.tasksSentBack ? C.amber : C.text}
+        sub={p.tasksSentBack === 0 ? "nothing sent back" : `${plural(p.tasksSentBack, "task", "tasks")}, ${plural(p.timesSentBack, "time", "times")} in all`} />
+    </div>
+  );
+}
+
+export function MeDoneList({ firmId, firmSlug, onOpenTask, canOpenProject, showPerformance = false }: { firmId: string; firmSlug: string; onOpenTask: (id: string) => void; canOpenProject: (id: string) => boolean; showPerformance?: boolean }) {
   const [mode, setMode] = useState<Mode>("week");
   const [draft, setDraft] = useState({ from: "", to: "" });
   const [custom, setCustom] = useState<{ from: string; to: string } | null>(null);
   const query: DoneQuery = mode === "custom" && custom ? custom : { preset: mode === "month" ? "month" : "week" };
   const enabled = mode !== "custom" || !!custom;
   const { data, isLoading, isError } = useMyDoneWork(firmId, query, enabled);
+  const perf = useMyPerformance(firmId, query, enabled && showPerformance);
   const draftProblem = draft.from || draft.to ? rangeProblem(draft.from, draft.to) : null;
 
   const pick = (m: Mode) => {
@@ -89,6 +117,7 @@ export function MeDoneList({ firmId, firmSlug, onOpenTask, canOpenProject }: { f
             {data.tasks.length} {data.tasks.length === 1 ? "task" : "tasks"} finished · {data.from === data.to ? fmt(data.from) : `${fmtShort(data.from)} – ${fmt(data.to)}`}
             {data.tasks.length >= 1000 && <span style={{ color: C.amber }}> · showing the latest 1,000: choose a shorter period</span>}
           </div>
+          {showPerformance && perf.data && <PerformanceTiles p={perf.data} />}
           {data.tasks.length === 0 ? (
             <div data-testid="me-done-empty" style={{ fontSize: 13, color: C.muted }}>Nothing of yours was finished in this period.</div>
           ) : (

@@ -39,6 +39,7 @@ const TASK_VIEWS = [
   "staff", // staff directory counts and staff profile task tabs
   "staff-project-stats",
   "client-revisions", // revision queue/overlay reference the task
+  "me-work", // Me page Done list and performance numbers
   ...SUMMARIES,
 ] as const;
 

@@ -371,7 +371,7 @@ export default function MePage() {
           </div>
         )}
         {tab === "work" && workView === "done" && (
-          <MeDoneList firmId={firmId} firmSlug={firmSlug} onOpenTask={setOpenTaskId} canOpenProject={(id) => projectById.has(id)} />
+          <MeDoneList firmId={firmId} firmSlug={firmSlug} onOpenTask={setOpenTaskId} canOpenProject={(id) => projectById.has(id)} showPerformance={flags.includes("MY_PERFORMANCE")} />
         )}
         {tab === "work" && workView === "pending" && (
           <section data-testid="me-work">
