@@ -3,7 +3,7 @@
 Asked for by the owner on 2026-12-11: "for a firm they need accounts related things also crm also like new lead conversion, also payments also
 milestone based payments, and much more". Status: owner accepted every suggestion on 2026-12-11. Step 1 is built
 locally (b7d4f16, migration 20261221_clients_leads) and step 2 too (01a8540, migration 20261222_payment_schedule), both on staging since 2026-12-11 (01a8540). The modules CRM and FINANCE are on for archdemo only.
-Step 3a (invoices) is on staging since 2026-12-14. Step 3b (payments received, TDS, advances, credit notes; migration 20261225_receipts) and the payment hold (migration 20261226) are on staging since 2026-12-15 (9c8e879); numbers are RC/yy-yy/nnnn and CN/yy-yy/nnnn without the firm prefix (GST 16-character limit). Step 3c (who owes what, statements, reminders, overdue alert; migration 20261228_invoice_reminders, TASKS row 221) and step 4 (proposals; migration 20261229_proposals, TASKS row 224) are on staging since 2026-12-16 (c37e427, docs/STAGING_ROLLOUT_2026-12-16_ME_LEAVE.md). Step 5 (expenses and project profit; migration 20261230_expenses) is built locally 2026-12-16 (TASKS row 226), migration applied to local archos_cr_test only, not on staging. Step 6 is not built.
+Step 3a (invoices) is on staging since 2026-12-14. Step 3b (payments received, TDS, advances, credit notes; migration 20261225_receipts) and the payment hold (migration 20261226) are on staging since 2026-12-15 (9c8e879); numbers are RC/yy-yy/nnnn and CN/yy-yy/nnnn without the firm prefix (GST 16-character limit). Step 3c (who owes what, statements, reminders, overdue alert; migration 20261228_invoice_reminders, TASKS row 221) and step 4 (proposals; migration 20261229_proposals, TASKS row 224) are on staging since 2026-12-16 (c37e427, docs/STAGING_ROLLOUT_2026-12-16_ME_LEAVE.md). Step 5 (expenses and project profit; migration 20261230_expenses) is built locally 2026-12-16 (TASKS row 226), migration applied to local archos_cr_test only, not on staging. Step 6 (extra work; migration 20261231_variation_orders) is built locally 2026-12-16 (TASKS row 227), migration applied to local archos_cr_test only, not on staging.
 
 This is the firm's own business with its clients. It is separate from Super Admin billing (ARCH OS invoicing the firms, docs/SAAS_PLAN.md).
 
@@ -81,7 +81,7 @@ Advances are kept against the client and project and used up on the next invoice
 - Fixed costs of the firm (rent, software) and payments to consultants per project.
 - **Project profit:** fee received and billed, minus expenses, minus staff time (hours already recorded x cost rate). Admin only.
 
-### Step 6. Extra work (variation orders)
+### Step 6. Extra work (variation orders): DONE locally 2026-12-16 (see "Step 6 decisions" below)
 - Extra scope with fee and days. Client's approval is recorded by the firm. Approved: adds to the agreed fee and makes a new milestone.
 
 ### Later, when needed
@@ -128,6 +128,14 @@ for large firms, recurring (monthly retainer) invoices, receipt photos (needs fi
 - A payment has a stage (ready when it is finished) or only a date (ready on that day). A completed project makes everything ready.
 - The app marks a stage WITHOUT tasks as completed as soon as any task is finished; isStageDone() ignores that until the stages before it are done.
 - Step 3 must add Billed / Part paid / Paid, lock billed payments, stop the ready-to-bill alert once billed (then its severity can become "warning"), refuse deleting a project with invoices, and label the module "Finance".
+
+## Step 6 decisions (owner, 2026-12-16)
+- Admin and Accounts write extra work on a project (title, date, client, the work, extra fee without GST, extra days), mark it as sent and record the client's answer (approved or rejected, day, how: signed copy, email, WhatsApp, other). The app sends nothing; the firm prints it or saves it as PDF.
+- "Mark as sent" gives it the next number of its project (VO-01, VO-02) and freezes the firm's details and GST rate; the database then refuses changes. A sent one can be withdrawn with a reason; its number stays used. Only drafts can be deleted.
+- Approved: the fee is added to the agreed fee and kept in the fee history ("Extra work VO-01 approved"); one payment "Extra work VO-01: title" for the full fee joins the end of the schedule, ready to bill from the approval day (Admin can split or move it in the schedule editor later); the project's expected end date moves by the extra days, if it has one. The project log notes it without amounts.
+- The project's Team Lead and team see approved extra work (number, title, extra days) on the Description tab, never the fee. Admin and Accounts see everything on the Extra work page (menu, module FINANCE) and in the project's Payments tab.
+- The sample Variation orders page, its store and demo rows are retired. The old VARIATION_ORDERS flag no longer gates anything (the page follows FINANCE).
+- A project with sent extra work cannot be deleted (cancel it instead); drafts go with it.
 
 ## Sample screens
 The existing CRM and Finance screens give the starting layout. Their sample data in the browser is not imported. The Salary tab is removed
