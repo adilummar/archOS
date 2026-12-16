@@ -3,7 +3,7 @@
 Asked for by the owner on 2026-12-11: "for a firm they need accounts related things also crm also like new lead conversion, also payments also
 milestone based payments, and much more". Status: owner accepted every suggestion on 2026-12-11. Step 1 is built
 locally (b7d4f16, migration 20261221_clients_leads) and step 2 too (01a8540, migration 20261222_payment_schedule), both on staging since 2026-12-11 (01a8540). The modules CRM and FINANCE are on for archdemo only.
-Step 3a (invoices) is on staging since 2026-12-14. Step 3b (payments received, TDS, advances, credit notes; migration 20261225_receipts) and the payment hold (migration 20261226) are on staging since 2026-12-15 (9c8e879); numbers are RC/yy-yy/nnnn and CN/yy-yy/nnnn without the firm prefix (GST 16-character limit). Step 3c (who owes what, statements, reminders, overdue alert; migration 20261228_invoice_reminders) is built locally 2026-12-16 (TASKS row 221), migration applied to local archos_cr_test only, not on staging. Step 4 (proposals; migration 20261229_proposals) is built locally 2026-12-16 (TASKS row 224), migration applied to local archos_cr_test only, not on staging. Steps 5 and 6 are not built.
+Step 3a (invoices) is on staging since 2026-12-14. Step 3b (payments received, TDS, advances, credit notes; migration 20261225_receipts) and the payment hold (migration 20261226) are on staging since 2026-12-15 (9c8e879); numbers are RC/yy-yy/nnnn and CN/yy-yy/nnnn without the firm prefix (GST 16-character limit). Step 3c (who owes what, statements, reminders, overdue alert; migration 20261228_invoice_reminders, TASKS row 221) and step 4 (proposals; migration 20261229_proposals, TASKS row 224) are on staging since 2026-12-16 (c37e427, docs/STAGING_ROLLOUT_2026-12-16_ME_LEAVE.md). Step 5 (expenses and project profit; migration 20261230_expenses) is built locally 2026-12-16 (TASKS row 226), migration applied to local archos_cr_test only, not on staging. Step 6 is not built.
 
 This is the firm's own business with its clients. It is separate from Super Admin billing (ARCH OS invoicing the firms, docs/SAAS_PLAN.md).
 
@@ -76,7 +76,7 @@ Advances are kept against the client and project and used up on the next invoice
 - Scope, what is included and not included, fee, payment schedule, validity date, terms. Printable, numbered, with versions (R0, R1).
 - Accepted: the fee and schedule go straight into the project (steps 1 and 2). Firms can keep standard texts.
 
-### Step 5. Expenses and project profit
+### Step 5. Expenses and project profit: DONE locally 2026-12-16 (see "Step 5 decisions" below)
 - Staff enter expenses (travel, printing, site visit), the Admin or Accounts approves, then marks it paid back. Optional "charge to the client".
 - Fixed costs of the firm (rent, software) and payments to consultants per project.
 - **Project profit:** fee received and billed, minus expenses, minus staff time (hours already recorded x cost rate). Admin only.
@@ -155,3 +155,11 @@ in step 3 (salaries come later, question 3).
 - "Client accepted" records the day, how (signed copy, email, WhatsApp, other) and a note, and marks the lead Won (cannot be undone). The project made from the lead gets the accepted fee (kept in the fee history) and the construction cost, and its payment schedule editor starts with the proposal's payments, still to be checked and saved.
 - Standard texts (scope, included, not included, terms, days valid) are kept per firm; Admin changes them, Accounts reads them. The app sends nothing: the firm prints or saves the PDF and sends it.
 - A lead with a sent proposal cannot be deleted (mark it lost instead); its drafts go with it.
+
+## Step 5 decisions (owner, 2026-12-16)
+- Everybody with the Finance module enters their own expenses: day, project (one they are on) or office, type (travel, site visit, printing, materials and samples, food, other), amount, note. They see only their own. No bill photo is kept (there is no file storage): the paper bill is kept until it is paid back.
+- Admin or Accounts approve, or reject with a reason, then mark it paid back (day, note). Nobody approves their own; an Admin's own expense is approved when entered. Admin and Accounts may also record what the firm paid directly (nothing to pay back). The owner can change a waiting or rejected expense (a rejected one goes back for approval) or delete it; an approved one is locked by the database.
+- "Charge it to the client" (project expenses only): once approved, it shows in the project's invoice drafts under "Expenses to charge" and goes on as a line with the expense's amount. On an issued invoice it counts as billed and is never offered again; cancelling the invoice frees it.
+- Consultant payments are recorded per project (Admin and Accounts), optionally linked to one of the project's consultants, and count in that project's costs. Fixed costs (rent, software, electricity / internet / phone, salaries, other) are recorded per month for the firm and shown on Finance > Costs by month, not split over projects.
+- Project profit (Admin only, Project > Costs): billed without GST (issued invoices less credit notes; received shown too) minus approved expenses, consultant payments and staff time. Staff time = hours from the task timers x each person's cost rate today (Settings); a new rate counts for all hours. People with hours and no rate are flagged. Profit is shown on what was billed so far and on the agreed fee. Accounts see the expenses and consultant payments of a project, not staff cost or profit.
+- A project with approved expenses or consultant payments cannot be deleted (cancel it instead). No amounts go into the activity log.
