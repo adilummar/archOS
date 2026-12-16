@@ -264,6 +264,8 @@ export async function getAlertCentre(ctx: AuthContext, now = new Date()): Promis
   return withAuthTx(ctx, async (tx) => {
     const { today, alerts, visible, snap } = await compute(tx, ctx, now);
     const shown = alerts.filter((a) => !a.snoozed);
+    // The centre already has the bell's number: keep it, so the next bell refresh needs no rebuild (ALERT-03).
+    rememberAlertCount(ctx, shown.filter((a) => !a.read && a.toMe).length);
     const byArea = { projects: { total: 0, critical: 0 }, tasks: { total: 0, critical: 0 }, staff: { total: 0, critical: 0 }, events: { total: 0, critical: 0 }, leads: { total: 0, critical: 0 }, payments: { total: 0, critical: 0 } };
     for (const a of shown) { byArea[a.area].total++; if (a.severity === "critical") byArea[a.area].critical++; }
     return {
@@ -296,6 +298,12 @@ function forgetAlertCounts(match: { userId?: string; firmId?: string }) {
   for (const [key, v] of countCache) if ((match.userId && key === match.userId) || (match.firmId && v.firmId === match.firmId)) countCache.delete(key);
 }
 
+function rememberAlertCount(ctx: AuthContext, unread: number) {
+  if (COUNT_TTL_MS <= 0) return;
+  if (countCache.size > 5000) countCache.clear();
+  countCache.set(ctx.userId, { unread, firmId: ctx.firmId, expires: Date.now() + COUNT_TTL_MS });
+}
+
 export async function getUnreadAlertCount(ctx: AuthContext, now = new Date()): Promise<{ unread: number }> {
   const hit = countCache.get(ctx.userId);
   if (COUNT_TTL_MS > 0 && hit && hit.firmId === ctx.firmId && hit.expires > Date.now()) return { unread: hit.unread };
@@ -303,10 +311,7 @@ export async function getUnreadAlertCount(ctx: AuthContext, now = new Date()): P
     const { alerts } = await compute(tx, ctx, now);
     return { unread: alerts.filter((a) => a.toMe && !a.read && !a.snoozed).length };
   });
-  if (COUNT_TTL_MS > 0) {
-    if (countCache.size > 5000) countCache.clear();
-    countCache.set(ctx.userId, { unread: result.unread, firmId: ctx.firmId, expires: Date.now() + COUNT_TTL_MS });
-  }
+  rememberAlertCount(ctx, result.unread);
   return result;
 }
 

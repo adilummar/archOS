@@ -468,7 +468,7 @@ export function AlertCentre({ firmId, firmSlug }: { firmId: string; firmSlug: st
   };
 
   const live = data?.alerts.filter((a) => !a.snoozed) ?? [];
-  const tabCount = (t: TabId) => (isArea(t) ? live.filter((a) => a.area === t).length : null);
+  const tabCount = (t: TabId) => (isArea(t) && data ? live.filter((a) => a.area === t).length : null);
   const current = TABS.find((t) => t.id === tab)!;
   const hasLeads = useAuthStore((s) => !!s.firm?.enabledFeatures?.includes("CRM"));
   const hasPayments = useAuthStore((s) => !!s.firm?.enabledFeatures?.includes("FINANCE") && s.user?.role !== "staff");
