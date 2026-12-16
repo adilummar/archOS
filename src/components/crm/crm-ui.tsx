@@ -13,7 +13,8 @@ export const th: CSSProperties = { padding: "10px 14px", textAlign: "left", font
 export const td: CSSProperties = { padding: "12px 14px", fontSize: 13, color: C.text, borderBottom: `1px solid ${C.line}`, verticalAlign: "top" };
 export const errorBox: CSSProperties = { padding: "8px 10px", borderRadius: 8, background: "rgba(255,154,143,0.1)", color: C.red, fontSize: 12 };
 
-export const inr = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+/** "-₹40,345.17", not "₹-40,345.17" (PROJ-02). */
+export const inr = (n: number) => `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 export const day = (d: string, f = "d MMM yyyy") => format(parseISO(d), f);
 export const messageOf = (e: unknown) => (e instanceof Error && e.message) || "Something went wrong. Please try again.";
 
