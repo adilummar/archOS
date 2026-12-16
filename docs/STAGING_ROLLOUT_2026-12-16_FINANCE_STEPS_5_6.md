@@ -1,6 +1,6 @@
 # Staging rollout 2026-12-16: rows 226-227 (expenses and profit, extra work)
 
-Staging only. Production is not part of this release. Owner asked 2026-12-16: "push rows 226 and 227 to staging". Migrations need their
+Staging only. Production is not part of this release. **Status: GATES A-C DONE 2026-12-16: staging runs `3702af2` with 45 migrations; server-side checks pass. Gate D (owner sign-in) not done.** Owner asked 2026-12-16: "push rows 226 and 227 to staging". Migrations need their
 own approval (CLAUDE.md), so Gates B and C wait for it.
 
 ## What ships
@@ -53,6 +53,14 @@ Browser checks on cr-demo: see TASKS rows 226-227.
 Run both migrations twice on archos_staging inside BEGIN ... ROLLBACK as the DBA role. Check: exit 0; 4 new tables with RLS on and
 1 policy each; triggers enabled; the new column; counts unchanged; nothing left after rollback.
 
+### Gate B result (2026-12-16, owner: "Rehearse, then deploy")
+Both migrations as committed (sha256 matches) ran in one BEGIN ... ROLLBACK as the DBA role, three times (the third only to read two
+check lines a grep had hidden). Every run exit 0. Inside: 4 new tables, each RLS on with 1 policy; triggers enabled (consultant payment
+guard, expense guard + no-truncate, invoice line guard + no-truncate, variation order guard + no-truncate); `InvoiceLine.expenseId`
+present; VariationOrder granted to the staging app, runtime, platform and DBA roles and the same-named roles without the staging prefix.
+Counts unchanged (14 firms, 34 projects, 10 milestones, 1 invoice, 0 invoice lines, 43 users). After each rollback: 0 new tables, no
+new column, no new functions, 43 migrations.
+
 ## Gate C: deploy (needs go-ahead)
 1. Upload `git archive` of the release commit (src + prisma), sha256-checked; `rsync -a --delete` src; copy prisma.
 2. `npx prisma generate`, then `npm run build` (build before migrate: a failed build leaves staging untouched).
@@ -63,6 +71,21 @@ Run both migrations twice on archos_staging inside BEGIN ... ROLLBACK as the DBA
 
 If the build fails: restore src from release_prev and `.next` from next_prev, no restart. If the migration fails after the build:
 restore src/.next and restart; the dump restores the database if needed.
+
+### Gate C result (2026-12-16, same go-ahead)
+- Release commit `3702af2`. `git archive` of src + prisma (1130 entries, 45 migration files, no vo.store / VoTab, no .env), sha256
+  `572697f4...` matched on the server.
+- `rsync -a --delete` src (669 files), `rsync -a` prisma; `prisma generate`; `npm run build` exit 0 in 80 s (compiled 30 s,
+  90/90 pages), new BUILD_ID `ZafIvgV5VxYTvJ-Lk2ntV`.
+- `prisma migrate deploy` (DBA role): applied 20261230_expenses and 20261231_variation_orders; exit 0.
+- `pm2 restart archos-staging` only; health 200 after about 4 s; RELEASE_COMMIT = 3702af2. archos-prod online, 0 restarts, health 200
+  (not touched).
+- Server-side checks through the app code with read-only contexts (temporary files removed after), 19/19 PASS: 45 migrations, none
+  unfinished; RLS on with 1 policy on the 4 new tables; for each FINANCE firm (archdemo, dummy-1, testing-1, zplus-studio24-gmail-com)
+  the Admin loads expenses, costs by month, the extra work list (only their own firm's projects: 25 / 2 / 0 / 1), a project's costs and
+  extra work, and gets 404 on another firm's project; the Team Lead (3 firms that have one) gets 403 on the extra work list and 200 on
+  their own expenses. The new tables are empty; nothing was written. Unauthenticated: login 200, /archdemo/variation-orders 307 to
+  login, /api/v1/variation-orders 401.
 
 ## Gate D: signed-in checks (owner signs in at the staging HTTPS address)
 Admin (archdemo), look only unless the owner wants test records: Expenses page, a project's Costs tab, Finance > Costs by month,
