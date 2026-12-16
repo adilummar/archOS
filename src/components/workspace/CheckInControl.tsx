@@ -17,8 +17,11 @@
 import { useRef, useState } from "react";
 import { LogIn } from "lucide-react";
 import type { AssignedTaskItem } from "@/hooks/useStaffWorkspace";
+import { useAuthStore } from "@/lib/store/auth.store";
 
 export const NO_TASK_MESSAGE = "No task assigned to you yet, ask your Team Lead.";
+/** A Team Lead or Admin has nobody to ask: they assign themselves (ROLE-03). */
+export const NO_TASK_MESSAGE_LEAD = "No task assigned to you yet. Add yourself to a task to check in on it.";
 
 interface CheckInControlProps {
   tasks: AssignedTaskItem[];
@@ -37,6 +40,8 @@ const selectStyle: React.CSSProperties = {
 };
 
 export function CheckInControl({ tasks, onCheckIn, isPending, buttonLabel = "Check In", buttonStyle, hintColor = "rgba(255,255,255,0.75)" }: CheckInControlProps) {
+  const role = useAuthStore((st) => st.user?.role);
+  const assignsOwn = role === "team_lead" || role === "admin";
   const eligible = tasks.filter((t) => t.isEligibleToStart);
   const [open, setOpen] = useState(false);
   const [pick, setPick] = useState("");
@@ -76,7 +81,7 @@ export function CheckInControl({ tasks, onCheckIn, isPending, buttonLabel = "Che
   if (eligible.length === 0) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-start" }}>
-        <div style={hint} role="status">{NO_TASK_MESSAGE} You can still check in.</div>
+        <div style={hint} role="status">{assignsOwn ? NO_TASK_MESSAGE_LEAD : NO_TASK_MESSAGE} You can still check in.</div>
         <button type="button" style={buttonStyle} disabled={disabled} onClick={() => run(null)}>
           <LogIn size={15} /> {disabled ? "Checking in..." : buttonLabel}
         </button>
