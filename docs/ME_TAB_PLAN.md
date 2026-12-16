@@ -105,6 +105,10 @@ Staff panel's project cards and upcoming blocks moved over unchanged, so nothing
 - Server endpoint GET /api/v1/me/work?from&to (own tasks only, assigneeId = me) so "done" is not limited by the
   client-side task list.
 
+**Status 2026-12-16: DONE locally** (7e3d42e; TASKS row 220). On time = handed in (firm day) on or before the current due
+date; for a task that went through review, "handed in" is its last submission, not the approval (src/lib/my-done.ts). Shown
+per task only: no totals or percentages until step 6. Owner to confirm this definition before step 6. Not on staging.
+
 ### Step 5: My Attendance + My Leave tabs
 - Attendance: month calendar, each day present / late / absent / on leave / holiday / weekly off; hours per day;
   month totals (days present, late count, hours worked, average check-in); my correction requests and their status.
