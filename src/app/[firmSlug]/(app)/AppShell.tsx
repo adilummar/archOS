@@ -1,0 +1,164 @@
+"use client";
+/**
+ * (firm-app) layout — wraps all firm portal pages with Sidebar + Topbar.
+ * Redirects to login if no auth session.
+ * Route group (app) ensures login page is NOT wrapped by this shell.
+ * Task 2.3 + 2.4.
+ */
+
+import { useEffect, useState } from "react";
+import { useParams, usePathname, useRouter } from "next/navigation";
+import { Sidebar } from "@/components/layout/Sidebar";
+import { Topbar } from "@/components/layout/Topbar";
+import { ToastProvider } from "@/components/shared/Toast";
+import { useAuthStore } from "@/lib/store/auth.store";
+import { DBProvider } from "@/components/providers/DBProvider";
+import { SampleDataBanner } from "@/components/shared/SampleDataBanner";
+import { isSampleDataPage } from "@/lib/sample-data-pages";
+import { clearTenantPersistedState } from "@/lib/reset-tenant-state";
+import { SubscriptionBanner, SuspendedScreen } from "@/components/shared/SubscriptionBanner";
+import { requiredFeatureForPath } from "@/lib/module-routes";
+
+/** Map pathname segment → human readable page title */
+function getPageTitle(pathname: string): string {
+  const segments = pathname.split("/").filter(Boolean);
+  // Remove firmSlug (first segment)
+  const routeSegments = segments.slice(1);
+  if (routeSegments.length === 0) return "Dashboard";
+
+  const primary = routeSegments[0];
+  if (primary === "dashboard") return "Dashboard";
+  if (primary === "staff") {
+    return routeSegments.length > 1 ? "Team Profile" : "Team Directory";
+  }
+  if (primary === "projects") {
+    return routeSegments.length > 1 ? "Project Workspace" : "Projects";
+  }
+  if (primary === "tasks") return "Tasks & Approvals";
+  if (primary === "me" || primary === "my-desk") return "Me";
+  if (primary === "notifications") return "Alert Centre";
+  if (primary === "attendance") return "Attendance";
+  if (primary === "settings") return "Settings";
+  if (primary === "time") return "Time Tracker";
+  if (primary === "leave") return "Leave";
+  if (primary === "meetings") return "Meetings";
+  if (primary === "rfi") return "RFIs";
+  if (primary === "site-reports") return "Site Reports";
+  if (primary === "crm") return routeSegments[1] === "proposals" ? "Proposals" : "Leads";
+  if (primary === "clients") return "Clients";
+  if (primary === "finance") return "Finance";
+  if (primary === "change-requests") return "Change Requests";
+  if (primary === "variation-orders") return "Extra work";
+
+  return primary.charAt(0).toUpperCase() + primary.slice(1);
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const params = useParams<{ firmSlug: string }>();
+  const pathname = usePathname();
+  const user = useAuthStore((s) => s.user);
+  const firm = useAuthStore((s) => s.firm);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  // Intercept uncompleted onboarding and unauthorized feature access
+  useEffect(() => {
+    if (!firm) return;
+    if (firm.onboardingState !== "COMPLETED") {
+      if (!pathname.includes("/onboarding")) {
+        router.replace(`/${params.firmSlug}/onboarding`);
+      }
+      return;
+    }
+
+    // Pages of a module the firm does not have go back to the dashboard. The server layout does the same on a full page load (ISO-03).
+    const requiredFeature = requiredFeatureForPath(pathname);
+    if (requiredFeature && !requiredFeature.split("|").some((f) => firm.enabledFeatures.includes(f))) {
+      router.replace(`/${params.firmSlug}/dashboard`);
+    }
+  }, [firm, pathname, params.firmSlug, router]);
+
+  // Client-side redirect removed to prevent race conditions on hard reload.
+
+  if (!user || !firm) {
+    // DBProvider MUST be mounted here too (perf audit F-02c): on a fresh tab the persisted
+    // (sessionStorage) auth store is empty, and nothing else would ever call /api/auth/me.
+    // It stays at child index 0 in both returns so React preserves it across the swap.
+    return (
+      <>
+      <DBProvider firmSlug={params.firmSlug} />
+      <div
+        style={{
+          minHeight: "100vh",
+          background: "var(--color-bg-canvas)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <span
+          style={{
+            width: 24,
+            height: 24,
+            border: "2px solid var(--color-border-strong)",
+            borderTopColor: "var(--color-accent)",
+            borderRadius: "50%",
+            animation: "spin 0.7s linear infinite",
+            display: "block",
+          }}
+        />
+        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+      </div>
+      </>
+    );
+  }
+
+  if (firm.subscription?.state === "suspended") {
+    const signOut = async () => {
+      await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+      useAuthStore.getState().logout();
+      clearTenantPersistedState();
+      window.location.href = `/${params.firmSlug}/login`;
+    };
+    return (
+      <>
+        <DBProvider firmSlug={params.firmSlug} />
+        <SuspendedScreen firm={firm} onSignOut={signOut} />
+      </>
+    );
+  }
+
+  const pageTitle = getPageTitle(pathname);
+
+  return (
+    <>
+      {/* DB data bridge — fetches from PostgreSQL and hydrates Zustand (kept at index 0, see above) */}
+      <DBProvider firmSlug={params.firmSlug} />
+      <ToastProvider />
+      <div className="m-shell flex h-screen overflow-hidden bg-[#080808]">
+        <Sidebar
+          firmSlug={params.firmSlug}
+          collapsed={sidebarCollapsed}
+          onToggle={() => setSidebarCollapsed((v) => !v)}
+          mobileOpen={mobileOpen}
+          onCloseMobile={() => setMobileOpen(false)}
+        />
+        <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden relative">
+          <Topbar title={pageTitle} firmSlug={params.firmSlug} onToggleMobile={() => setMobileOpen(true)} />
+          <main
+            data-app-scroll
+            className="flex-1 overflow-y-auto"
+            style={{
+              background: "var(--color-bg-canvas)",
+            }}
+          >
+            <SubscriptionBanner firm={firm} isAdmin={user.role === "admin"} />
+            {isSampleDataPage(pathname) && <SampleDataBanner />}
+            {children}
+          </main>
+        </div>
+      </div>
+    </>
+  );
+}

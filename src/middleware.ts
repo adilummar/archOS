@@ -16,6 +16,7 @@ function pass(req: NextRequest): NextResponse {
   const csp = buildCsp(nonce);
   const headers = new Headers(req.headers);
   headers.set("x-nonce", nonce);
+  headers.set("x-pathname", req.nextUrl.pathname); // for server layouts, which are not told the path (ISO-01)
   headers.set("Content-Security-Policy", csp);
   const res = NextResponse.next({ request: { headers } });
   res.headers.set("Content-Security-Policy", csp);
