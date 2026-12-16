@@ -122,12 +122,21 @@ weekly offs) and the person page's calendar (only "has attendance") do not use i
 sees there, so it is a separate change. Not on staging.
 
 ### Step 6: Performance numbers (only when proven accurate)
-- On-time % = completed tasks whose first submission for review (`firstSubmittedAt`, or `completedAt` for tasks with no
-  review) is on or before the due date as it stood **before** any review-time due-date move, in the firm timezone.
+- On-time % = finished tasks handed in on or before the due date, firm timezone, over the tasks that had a due date.
+  "Handed in" = the last submission for review for a reviewed task, else the completion time, compared with the task's
+  current due date (owner decision 2026-12-16; this replaces the earlier "first submission / due date before review moves").
 - Rework = number of times sent back (`revisionCount`), and share of tasks sent back at least once.
 - Tests on fixtures covering: no due date (excluded), due date moved during review, reassigned tasks, archived tasks,
   timezone edge at midnight. Then a check of the numbers against the real local DB for two or three people by hand.
   The tiles are shown only after that check passes and the owner signs off.
+
+**Status 2026-12-16: built locally, waiting for sign-off** (abc4485; TASKS row 223). Formulas in src/lib/my-performance.ts,
+GET /api/v1/me/performance (own finished tasks, same set and period as the Done list), three tiles on the Done view (On
+time %, Late with average days late, Sent back %). Hidden behind a new module, MY_PERFORMANCE, off for every firm; Super
+Admin turns it on per firm after sign-off. Proof: test_me_performance.ts 32/32 (no due date, due date moved in review,
+reassigned both ways, archived, cancelled, reopened, IST midnight edge, an independent SQL calculation); the read-only
+check_me_performance_real.ts matched for 3 people on the local DB, but local data has no late or sent-back tasks, so the
+real-data check still has to run on staging data (needs approval). A reassigned task counts for whoever holds it at finish.
 
 ### Step 7: Team Lead extras
 - Team Lead keeps My Projects, My Team and Schedule as tabs on Me (moved from My Desk, unchanged).
