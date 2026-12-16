@@ -228,3 +228,15 @@ export function localTimeToUtc(dateStr: string, timeStr: string, timeZone: strin
   return exactUtc;
 }
 
+/** "16 Dec 2026, 11:50 PM" for a timestamp, read in the given zone rather than the viewer's device clock (audit CRM-02). */
+export function formatDateTimeInTimezone(dateInput: Date | string, timeZone = "Asia/Kolkata"): string {
+  const date = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  if (isNaN(date.getTime())) return "—";
+  try {
+    const day = new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", year: "numeric" }).format(date);
+    const time = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit", hour12: true }).format(date);
+    return `${day}, ${time}`;
+  } catch {
+    return date.toISOString().slice(0, 16).replace("T", " ");
+  }
+}

@@ -1,5 +1,6 @@
 "use client";
 /** One lead: details, stage, what happened, the next follow-up, and turning a won lead into a client and a project. */
+import { formatDateTimeInTimezone } from "@/lib/timezone";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -180,6 +181,7 @@ export function LeadDetails({ id, today, firmId, slug, onEdit, onLost, onGone, o
   onDialog: (open: boolean) => void;
 }) {
   const role = useAuthStore((s) => s.user?.role ?? "");
+  const firmTimezone = useAuthStore((s) => s.firm?.timezone || "Asia/Kolkata"); // note times in the firm's zone (CRM-02)
   const canMakeProject = useAuthStore((s) => !!s.firm?.enabledFeatures?.includes("PROJECTS")) && (role === "admin" || role === "team_lead");
   const q = useLead(id);
   const { post, remove } = useLeadActions(firmId);
@@ -239,7 +241,7 @@ export function LeadDetails({ id, today, firmId, slug, onEdit, onLost, onGone, o
         {l.notes.map((n) => (
           <div key={n.id} style={{ padding: "10px 0", borderBottom: `1px solid ${C.line}` }}>
             <div style={{ fontSize: 13, color: n.kind === "change" ? C.muted : C.text, whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{n.kind in NOTE_KINDS && <b>{NOTE_KINDS[n.kind as keyof typeof NOTE_KINDS]}: </b>}{n.text}</div>
-            <div style={{ fontSize: 11, color: C.muted, marginTop: 3 }}>{n.by} · {day(n.at, "d MMM yyyy, h:mm a")}</div>
+            <div style={{ fontSize: 11, color: C.muted, marginTop: 3 }}>{n.by} · {formatDateTimeInTimezone(n.at, firmTimezone)}</div>
           </div>
         ))}
       </div>
