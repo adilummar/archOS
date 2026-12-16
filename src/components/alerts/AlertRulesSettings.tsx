@@ -11,6 +11,13 @@ import { toast } from "@/lib/store/toast.store";
 import { ALERT_RULE_DEFAULTS, ALERT_SEVERITIES, ALERT_RECIPIENTS, type AlertRuleKey } from "@/lib/alerts";
 import { useAlertRules, useSaveAlertRules, useSetProjectInactiveDays, type AlertRuleView, type AlertRulePatch, type ProjectInactivityLimit } from "@/hooks/useAlerts";
 
+/** "1 days after the visit" reads "1 day after the visit" (ALERT-04). */
+function dayWord(n: number, label: string): string {
+  return n === 1 ? label.replace(/^days\b/, "day") : label;
+}
+
+const FEATURE_NAME: Record<string, string> = { CRM: "CRM", FINANCE: "Finance", MEETINGS: "Meetings", SITE_REPORTS: "Site reports", ATTENDANCE: "Attendance" };
+
 const SEV_COLOR: Record<string, string> = { critical: C.red, warning: C.amber, update: C.blue, done: C.green };
 const SEV_LABEL: Record<string, string> = { critical: "Critical", warning: "Warning", update: "Update", done: "Done" };
 const RECIPIENT_LABEL: Record<string, string> = { assignee: "Assignee", team_lead: "Team lead", admin: "Admin", creator: "Organiser" };
@@ -57,7 +64,7 @@ function rangeError(v: string, range: [number, number] | null): string | null {
 
 function firesAfter(r: AlertRuleView) {
   if (r.kind === "update") return "As it happens";
-  const parts = [r.days !== null ? `${r.days} ${r.daysLabel ?? "days"}` : "", r.threshold !== null ? `${r.threshold} ${r.thresholdLabel ?? ""}` : ""].filter(Boolean);
+  const parts = [r.days !== null ? `${r.days} ${dayWord(r.days, r.daysLabel ?? "days")}` : "", r.threshold !== null ? `${r.threshold} ${r.thresholdLabel ?? ""}` : ""].filter(Boolean);
   return parts.length ? parts.join(" · ") : "As it happens";
 }
 
@@ -136,7 +143,7 @@ function RuleEditor({ rules }: { rules: AlertRuleView[] }) {
                 <td style={cell}><input type="checkbox" checked={d.enabled} onChange={(e) => set(r.key, { enabled: e.target.checked })} aria-label={`${r.label}: on`} style={{ accentColor: C.green, width: 16, height: 16 }} /></td>
                 <td style={{ ...cell, opacity: d.enabled ? 1 : 0.5 }}>
                   {r.label}
-                  {r.feature && <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>Needs {r.feature.toLowerCase().replace("_", " ")}</div>}
+                  {r.feature && <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>Needs {FEATURE_NAME[r.feature] ?? r.feature}</div>}
                 </td>
                 <td data-label="Fires after" style={{ ...cell, opacity: d.enabled ? 1 : 0.5 }}>
                   {r.kind === "update" && !r.daysRange && !r.thresholdRange ? <span style={{ color: C.muted }}>As it happens</span> : (
@@ -145,7 +152,7 @@ function RuleEditor({ rules }: { rules: AlertRuleView[] }) {
                         <label style={{ display: "flex", alignItems: "center", gap: 6, color: C.muted, fontSize: 12 }}>
                           <input type="number" inputMode="numeric" min={r.daysRange[0]} max={r.daysRange[1]} value={d.days} onChange={(e) => set(r.key, { days: e.target.value })}
                             aria-label={`${r.label}: ${r.daysLabel}`} style={{ ...num, borderColor: rangeError(d.days, r.daysRange) ? C.red : C.line }} />
-                          {r.daysLabel}
+                          {dayWord(Number(d.days), r.daysLabel ?? "days")}
                         </label>
                       )}
                       {r.thresholdRange && (
