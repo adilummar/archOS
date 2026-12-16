@@ -7,6 +7,7 @@ import type { AuthContext } from "./auth.service";
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { httpError } from "./event.service";
 import { createClientTx, matchingClientsTx } from "./client.service";
+import { clearLeadProposalsTx, leadProposalNotesTx, type LeadProposalNote } from "./proposal.service";
 import { getDateInTimezone, getTodayInTimezone } from "@/lib/timezone";
 import { dayLabel } from "@/lib/alerts";
 import {
@@ -36,6 +37,8 @@ export interface LeadDetail extends LeadRecord {
   project: { id: string; name: string; code: string | null } | null;
   /** Existing clients with the same phone or email (won leads without a client). */
   matches: Array<{ id: string; label: string; same: string }>;
+  /** Its proposals (step 4), newest first, without the fee: everybody who sees the lead may see that one was sent or accepted. */
+  proposals: LeadProposalNote[];
 }
 
 const findRow = (tx: AuthTx, ctx: AuthContext, id: string) =>
@@ -91,14 +94,15 @@ async function detail(tx: AuthTx, ctx: AuthContext, id: string): Promise<LeadDet
   const tz = await firmTz(tx, ctx.firmId);
   const row = await findRow(tx, ctx, id);
   if (!row) throw httpError("Lead not found", 404);
-  const [notes, client, project, matches] = await Promise.all([
+  const [notes, client, project, matches, proposals] = await Promise.all([
     tx.leadNote.findMany({ where: { leadId: id, firmId: ctx.firmId }, include: { createdBy: { select: { name: true } } }, orderBy: [{ createdAt: "desc" }, { id: "asc" }] }),
     row.clientId ? tx.client.findFirst({ where: { id: row.clientId, firmId: ctx.firmId }, select: { id: true, name: true, company: true } }) : null,
     row.projectId ? tx.project.findFirst({ where: { id: row.projectId, firmId: ctx.firmId }, select: { id: true, name: true, code: true } }) : null,
     row.stage === "won" && !row.clientId ? matchingClientsTx(tx, ctx.firmId, row) : [],
+    leadProposalNotesTx(tx, ctx.firmId, id, getTodayInTimezone(tz)),
   ]);
   return {
-    ...out(ctx, row, tz), project, matches, client: client && { id: client.id, label: clientLabel(client) },
+    ...out(ctx, row, tz), project, matches, proposals, client: client && { id: client.id, label: clientLabel(client) },
     notes: notes.map((n) => ({ id: n.id, kind: n.kind, text: n.text, at: n.createdAt.toISOString(), by: n.createdBy.name })),
   };
 }
@@ -169,6 +173,7 @@ export async function deleteLead(ctx: AuthContext, id: string) {
   return withAuthTx(ctx, async (tx) => {
     const lead = await lockLead(tx, ctx, id);
     if (lead.projectId) throw httpError("This lead became a project, so it stays in the records", 409);
+    await clearLeadProposalsTx(tx, ctx.firmId, id);
     await tx.lead.delete({ where: { id } });
     await tx.activityLog.create({ data: { firmId: ctx.firmId, userId: ctx.userId, entity: "lead", entityId: id, action: "deleted", description: "A lead was deleted" } });
   });

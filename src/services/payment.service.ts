@@ -11,6 +11,7 @@ import { addDays } from "@/lib/staff-calendar";
 import { getDateInTimezone, getTodayInTimezone } from "@/lib/timezone";
 import { canChangeFee, canMarkPaid, canReleaseHold, canSeeMoney, canSeeSchedule, holdsStage, milestoneState, parsePaymentAction, parseSchedule, sumAmounts, type MilestoneState } from "@/lib/payments";
 import { addMoney, invoiceBalance } from "@/lib/receipts";
+import { acceptedProposalTx } from "./proposal.service";
 
 export interface PaymentRow extends MilestoneState {
   id: string; name: string; stageId: string | null; stageName: string | null; expectedDate: string | null;
@@ -36,8 +37,11 @@ export interface ProjectPayments {
     /** What was written on the lead this project came from. */
     leadFee: number | null;
     stages: Array<{ id: string; name: string }>;
-    /** The template's payment stages, as a start for a project without a schedule. */
+    /** A start for a project without a schedule: the accepted proposal's payments (step 4), else the template's payment stages. */
     suggested: Array<{ name: string; percent: number; stageId: string }>;
+    suggestedFrom: "proposal" | "template" | null;
+    /** "PR/26-27/0001 R1" when the project came from a lead with an accepted proposal. */
+    proposal: string | null;
     history: Array<{ id: string; at: string; by: string; from: number | null; to: number; reason: string }>;
   };
 }
@@ -126,20 +130,25 @@ async function load(tx: AuthTx, ctx: AuthContext, projectId: string): Promise<Pr
 
   const stages = p.stages.filter((s) => !s.isArchived);
   const [lead, history, template] = await Promise.all([
-    tx.lead.findFirst({ where: { projectId, firmId: ctx.firmId }, select: { expectedFee: true } }),
+    tx.lead.findFirst({ where: { projectId, firmId: ctx.firmId }, select: { id: true, expectedFee: true } }),
     tx.projectFeeChange.findMany({ where: { projectId, firmId: ctx.firmId }, include: { createdBy: { select: { name: true } } }, orderBy: [{ createdAt: "desc" }, { id: "asc" }] }),
     p.templateId && !payments.length ? tx.templateStage.findMany({ where: { templateId: p.templateId, isPaymentMilestone: true }, orderBy: { order: "asc" }, select: { name: true, paymentPercentage: true } }) : [],
   ]);
   const fee = rupee(p.feeAgreed);
+  const offer = lead ? await acceptedProposalTx(tx, ctx.firmId, lead.id) : null;
+  const fromTemplate = template.flatMap((t) => {
+    const stage = stages.find((s) => sameName(s.name, t.name));
+    return stage && (t.paymentPercentage ?? 0) > 0 ? [{ name: t.name, percent: t.paymentPercentage!, stageId: stage.id }] : [];
+  });
+  // The proposal's payments link to a stage of the same name, when there is one.
+  const fromProposal = !payments.length && offer ? offer.schedule.map((s) => ({ name: s.name, percent: s.percent, stageId: stages.find((st) => sameName(st.name, s.name))?.id ?? "" })) : [];
+  const suggested = fromProposal.length ? fromProposal : fromTemplate;
   return {
     ...base,
     money: {
       version: versionOf(fee, p.paymentMilestones), fee, leadFee: lead?.expectedFee == null ? null : Number(lead.expectedFee),
       stages: stages.map((s) => ({ id: s.id, name: s.name })),
-      suggested: template.flatMap((t) => {
-        const stage = stages.find((s) => sameName(s.name, t.name));
-        return stage && (t.paymentPercentage ?? 0) > 0 ? [{ name: t.name, percent: t.paymentPercentage!, stageId: stage.id }] : [];
-      }),
+      suggested, suggestedFrom: fromProposal.length ? "proposal" : fromTemplate.length ? "template" : null, proposal: offer?.label ?? null,
       history: history.map((h) => ({ id: h.id, at: h.createdAt.toISOString(), by: h.createdBy.name, from: h.oldFee === null ? null : Number(h.oldFee), to: Number(h.newFee), reason: h.reason })),
     },
   };

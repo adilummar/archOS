@@ -8,6 +8,7 @@ import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { PROJECT_COMPLETED_MESSAGE } from "@/lib/project-usage";
 import { assertProjectSlotTx, getProjectUsageTx } from "./project-limit.service";
 import { claimLeadTx } from "./lead.service";
+import { acceptedProposalTx } from "./proposal.service";
 import { assertNoStaleOrAmbiguousSessionsTx, closeSpecificWorkSessionTx, closeOpenSessionsTx, assertNoOpenSessionsBlockingRemovalTx } from "@/lib/work-session-coordinator";
 import { randomUUID } from "crypto";
 import { createManyChunked, createdAtSequence } from "@/lib/batch-writes";
@@ -1546,6 +1547,11 @@ export async function instantiateProjectFromTemplate(ctx: AuthContext, data: {
     }
 
     const linkLead = data.leadId ? await claimLeadTx(tx, ctx, String(data.leadId), data.clientId) : null;
+    // Step 4: the accepted proposal sets the agreed fee (and the construction cost of a percentage fee) unless an Admin typed one.
+    const offer = linkLead ? await acceptedProposalTx(tx, ctx.firmId, String(data.leadId)) : null;
+    const typedFee = canViewProjectFinance(ctx.role) && data.feeAgreed ? data.feeAgreed : undefined;
+    const feeAgreed = typedFee ?? offer?.fee ?? undefined;
+    const projectValue = (canViewProjectFinance(ctx.role) ? data.projectValue : undefined) ?? offer?.constructionCost ?? undefined;
     await assertProjectSlotTx(tx, ctx.firmId); // every new project is live (active or on hold)
     const code = await allocateProjectCodeTx(tx, ctx.firmId);
 
@@ -1581,8 +1587,8 @@ export async function instantiateProjectFromTemplate(ctx: AuthContext, data: {
         startDate: data.startDate ? new Date(data.startDate) : undefined,
         expectedEndDate: data.expectedEndDate ? new Date(data.expectedEndDate) : undefined,
         // Project money is Admin-only: a Team Lead creating a project cannot set it (any value sent is ignored).
-        feeAgreed: canViewProjectFinance(ctx.role) ? data.feeAgreed : undefined,
-        projectValue: canViewProjectFinance(ctx.role) ? data.projectValue : undefined,
+        feeAgreed,
+        projectValue,
         feeStructure: template.feeStructure,
         fileRequestWindowDays: template.defaultFileRequestWindowDays,
         staffMembers: {
@@ -1592,6 +1598,7 @@ export async function instantiateProjectFromTemplate(ctx: AuthContext, data: {
     });
 
     await linkLead?.(project);
+    if (offer && typedFee === undefined && offer.fee > 0) await recordFeeChangeTx(tx, ctx, project.id, null, offer.fee, `Accepted proposal ${offer.label}`);
 
     // Perf audit C6.1: build every row up front and insert stages -> tasks -> subtasks with createMany (3 statements
     // for the whole template) instead of one INSERT per row (96 tasks + 384 subtasks = ~510 round trips).
