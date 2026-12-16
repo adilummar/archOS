@@ -48,7 +48,7 @@ export function MyWorkday({ firmSlug }: { firmSlug: string }) {
           <AlertTriangle size={16} color="#FFA64D" style={{ flexShrink: 0, marginTop: 1 }} />
           <div style={{ fontSize: 12.5, color: C.sub }}>
             <b style={{ color: "#FFA64D", fontWeight: 600 }}>{stale.length} work session{stale.length === 1 ? "" : "s"} from an earlier day {stale.length === 1 ? "was" : "were"} left open.</b>{" "}
-            It is not a running timer and is not counted until an Admin resolves it (Tasks → Approvals). A missed check-out can be corrected from{" "}
+            It is not a running timer and is not counted until it is resolved. {user?.role === "team_lead" ? "An Admin will resolve it (Tasks → Approvals)" : "Your Admin or Team Lead will resolve it (Tasks → Approvals)"}; tell them when you really stopped. A missed check-out can be corrected from{" "}
             <Link href={`/${firmSlug}/attendance`} style={{ color: C.text }}>Attendance</Link>.
           </div>
         </div>

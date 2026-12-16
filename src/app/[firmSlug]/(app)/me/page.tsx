@@ -59,9 +59,12 @@ const dueLabel = (due: string | null | undefined, tz: string, today: string) => 
 };
 const shortDate = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
-function Tile({ label, value, tone, testId }: { label: string; value: number; tone?: string; testId?: string }) {
+/** Says what the count covers, so it can be told apart from "Open tasks" on the profile, which includes review (ROLE-07). */
+const ACTIVE_HINT = "Your tasks not started, in progress or sent back. Tasks waiting for review are not counted.";
+
+function Tile({ label, value, tone, testId, hint }: { label: string; value: number; tone?: string; testId?: string; hint?: string }) {
   return (
-    <div data-testid={testId} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: "12px 14px", minWidth: 110, flex: "1 1 110px" }}>
+    <div data-testid={testId} title={hint} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: "12px 14px", minWidth: 110, flex: "1 1 110px" }}>
       <div className="staff-label-caps" style={{ color: C.muted }}>{label}</div>
       <div className="staff-mono" style={{ fontSize: 24, color: value > 0 && tone ? tone : C.text, marginTop: 4 }}>{value}</div>
     </div>
@@ -259,7 +262,7 @@ export default function MePage() {
             <MyWorkday firmSlug={firmSlug} />
             {isLead ? (
               <div data-testid="me-numbers" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                <Tile label="My active" value={mine?.active ?? 0} />
+                <Tile label="To work on" value={mine?.active ?? 0} hint={ACTIVE_HINT} />
                 <Tile label="Overdue" value={mine?.overdue ?? 0} tone={C.warn} />
                 <Tile label="Due today" value={mine?.dueToday ?? 0} tone={C.amber} />
                 <Tile label="This week" value={mine?.dueThisWeek ?? 0} />
@@ -268,7 +271,7 @@ export default function MePage() {
               </div>
             ) : (
               <div data-testid="me-numbers" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                <Tile label="My active" value={summary.active} />
+                <Tile label="To work on" value={summary.active} hint={ACTIVE_HINT} />
                 <Tile label="Overdue" value={summary.overdue} tone={C.warn} />
                 <Tile label="Due today" value={summary.dueToday} tone={C.amber} />
                 <Tile label="This week" value={summary.dueThisWeek} />

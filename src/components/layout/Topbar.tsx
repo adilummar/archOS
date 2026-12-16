@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useAlertCount } from "@/hooks/useAlerts";
 import { Bell, Search, LogOut, ChevronDown, User, Settings, ArrowLeft, Menu } from "lucide-react";
 import { useAuthStore } from "../../lib/store/auth.store";
+import { ROLE_LABEL } from "@/lib/staff-profile-shared";
 import { clearTenantPersistedState } from "../../lib/reset-tenant-state";
 import { Avatar } from "../shared/Avatar";
 import { useState } from "react";
@@ -307,7 +308,7 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
                       textTransform: "capitalize",
                     }}
                   >
-                    {user?.designation}
+                    {[user?.role ? ROLE_LABEL[user.role] ?? user.role : "", user?.designation].filter(Boolean).join(" · ")}
                   </p>
                 </div>
                 {/* Profile item */}

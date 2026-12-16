@@ -680,7 +680,7 @@ export default function StaffDetailPage() {
             </div>
             <div>
               <div className="staff-mono" style={{ fontSize: 22, fontWeight: 700, color: "#F5F2EB" }}>{stats.totalPending}</div>
-              <div className="staff-label-caps" style={{ color: "#8C877D" }}>Open tasks</div>
+              <div className="staff-label-caps" style={{ color: "#8C877D" }} title="Every task not done yet, including tasks waiting for review">Open tasks</div>
             </div>
             <div>
               <div className="staff-mono" style={{ fontSize: 22, fontWeight: 700, color: "#F5F2EB" }}>{staffProjects.length}</div>
