@@ -11,6 +11,7 @@ import { btn, C, Footer, input, Modal, useSubmit } from "@/components/events/Eve
 import { card, errorBox, Field, inr, messageOf, page, td, th, twoColumns } from "@/components/crm/crm-ui";
 import { Figure, figures } from "@/components/payments/payments-ui";
 import { useFirmCostAction, useFirmMonth } from "@/hooks/useExpenses";
+import { SkeletonCard } from "@/components/shared/Skeleton";
 
 const small = { ...btn(false), minHeight: 30, padding: "0 10px", fontSize: 12 } as const;
 const shift = (month: string, by: number) => { const [y, m] = month.split("-").map(Number); const d = new Date(Date.UTC(y, m - 1 + by, 1)); return d.toISOString().slice(0, 7); };
@@ -60,7 +61,7 @@ export function FirmCostsPage({ firmSlug }: { firmSlug: string }) {
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <Link href={`/${firmSlug}/expenses`} style={{ ...btn(false), display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Expenses</Link>
-          {d && <button type="button" style={btn(true)} onClick={() => setAdding(true)}>Add fixed cost</button>}
+          <button type="button" style={btn(true)} disabled={!d} onClick={() => setAdding(true)}>Add fixed cost</button>
         </div>
       </header>
       {shown && (
@@ -72,7 +73,7 @@ export function FirmCostsPage({ firmSlug }: { firmSlug: string }) {
         </div>
       )}
       {q.isError && !d && <div role="alert" style={errorBox}>{messageOf(q.error)}</div>}
-      {!d && !q.isError && <div aria-busy="true" style={{ color: C.muted, fontSize: 13 }}>Loading…</div>}
+      {!d && !q.isError && <div role="status" aria-busy="true" aria-label="Loading costs"><SkeletonCard count={3} height={72} /></div>}
       {d && (
         <>
           <div style={figures}>

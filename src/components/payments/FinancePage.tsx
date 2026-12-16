@@ -7,6 +7,7 @@ import { Receipt } from "lucide-react";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { C } from "@/components/events/EventDialogs";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { SkeletonCard } from "@/components/shared/Skeleton";
 import { card, day, errorBox, inr, messageOf, page, td, th } from "@/components/crm/crm-ui";
 import { isLiveStatus } from "@/lib/project-usage";
 import { sumAmounts } from "@/lib/payments";
@@ -94,13 +95,13 @@ export function FinancePage({ firmSlug }: { firmSlug: string }) {
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <Link href={`/${firmSlug}/finance/costs`} style={{ ...btn(false), display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Costs by month</Link>
           <button type="button" style={btn(false)} onClick={() => setSettings(true)}>Invoice settings</button>
-          {!!d?.projects.length && <button type="button" style={btn(true)} onClick={() => setRecording(true)}>Record payment</button>}
+          {(!d || d.projects.length > 0) && <button type="button" style={btn(true)} disabled={!d} onClick={() => setRecording(true)}>Record payment</button>}
         </div>
       </header>
       {recording && d && <RecordPaymentDialog firmSlug={firmSlug} projects={d.projects.map((p) => ({ id: p.id, name: p.name }))} onClose={() => setRecording(false)} />}
       {settings && <InvoiceSettingsDialog firmSlug={firmSlug} onClose={() => setSettings(false)} />}
       {q.isError && !d && <div role="alert" style={errorBox}>{messageOf(q.error)}</div>}
-      {!d && !q.isError && <div aria-busy="true" style={{ color: C.muted, fontSize: 13 }}>Loading…</div>}
+      {!d && !q.isError && <div role="status" aria-busy="true" aria-label="Loading finance"><SkeletonCard count={3} height={72} /></div>}
       {d && !d.projects.length && <div style={card}><EmptyState icon={Receipt} title="No projects yet" description="Payments are planned on a project. Make a project first, then open its Payments tab." /></div>}
       {d && d.projects.length > 0 && (
         <>

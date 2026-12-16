@@ -11,6 +11,7 @@ import { EXPENSE_CATEGORIES, sumMoney, type ExpenseCategory } from "@/lib/expens
 import { btn, C, Footer, input, label, Modal, useSubmit } from "@/components/events/EventDialogs";
 import { card, day, errorBox, Field, inr, messageOf, page, td, th, twoColumns } from "@/components/crm/crm-ui";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { SkeletonCard } from "@/components/shared/Skeleton";
 import { Figure, figures } from "@/components/payments/payments-ui";
 import { useExpenseAction, useExpenses, type ExpenseList, type ExpenseRow } from "@/hooks/useExpenses";
 
@@ -199,15 +200,15 @@ export function ExpensesPage({ firmSlug }: { firmSlug: string }) {
       <header className="m-wrap" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
         <div>
           <h2 style={{ margin: 0, fontSize: 24, fontWeight: 600, color: C.text }}>Expenses</h2>
-          {d && <p style={{ margin: "4px 0 0", fontSize: 13, color: C.muted }}>{d.canManage ? "Money the team spent for the firm: approve it, then pay it back." : "Money you spent for the firm. An Admin or Accounts approves it and pays you back."}</p>}
+          <p style={{ margin: "4px 0 0", fontSize: 13, color: C.muted, minHeight: 18 }}>{!d ? "" : d.canManage ? "Money the team spent for the firm: approve it, then pay it back." : "Money you spent for the firm. An Admin or Accounts approves it and pays you back."}</p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {d?.canManage && <Link href={`/${firmSlug}/finance/costs`} style={{ ...btn(false), display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Fixed costs by month</Link>}
-          {d && <button type="button" style={btn(true)} onClick={() => setDialog({ kind: "new" })}>Add expense</button>}
+          <button type="button" style={btn(true)} disabled={!d} onClick={() => setDialog({ kind: "new" })}>Add expense</button>
         </div>
       </header>
       {q.isError && !d && <div role="alert" style={errorBox}>{messageOf(q.error)}</div>}
-      {!d && !q.isError && <div aria-busy="true" style={{ color: C.muted, fontSize: 13 }}>Loading…</div>}
+      {!d && !q.isError && <div role="status" aria-busy="true" aria-label="Loading expenses"><SkeletonCard count={3} height={72} /></div>}
       {d && (
         <>
           <div style={figures}>
