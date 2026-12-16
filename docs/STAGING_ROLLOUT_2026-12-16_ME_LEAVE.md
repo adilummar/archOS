@@ -1,6 +1,6 @@
 # Staging rollout 2026-12-16: rows 216-225 (Leave module, Me page, collections, proposals)
 
-Staging only. Production is not part of this release. **Status: Gates A, B and C DONE 2026-12-16: staging runs `c37e427` with 43 migrations. Gate D (owner sign-ins) pending.** Each gate
+Staging only. Production is not part of this release. **Status: ALL GATES DONE 2026-12-16: staging runs `c37e427` with 43 migrations. Admin checked in the browser; Team Lead and Staff checked on the server (owner choice).** Each gate
 needs the owner's go-ahead in the session that runs it; approval for one gate does not carry to the next.
 
 ## What ships
@@ -115,6 +115,22 @@ restore src/.next and restart; the dump restores the database if needed.
 - Team Lead: Me page, 7 tabs; My Team and Schedule; old My Desk link.
 - Staff: Me page, My Work Done, My Attendance month, My Leave (apply form opened, not sent).
 Earlier releases skipped Team Lead / Staff sign-ins; this release changes their main page, so they are worth doing here.
+
+### Gate D result (2026-12-16, owner: "Yes, do Gate D")
+- **Admin (archdemo), browser, owner signed in, look only:** Settings > Leave & Policies shows January year (2026), Annual 15, Casual /
+  Sick / Unpaid / Other no limit, over-balance warn, extra leave Admin only. Attendance > Leave Balances: 15 people, per-type
+  numbers (e.g. Annual 10 / 15), person detail "15 allowed − 5 taken" with Change allowance / Extra leave. Finance: Who owes what
+  loads ("Nobody owes you money on an issued invoice": archdemo has no unpaid invoices); the printable statement for client SUKU
+  renders (1 Apr - 16 Dec 2026, ₹0.00). Leads > Proposals loads empty. No console errors from the app.
+- Not done (would create records on staging; not asked for): extra leave, a half-day leave request, a proposal draft.
+- **Team Lead and Staff:** the owner's Team Lead sign-in was refused ("Invalid email or password", 3 tries); owner chose "Check on the
+  server". Read-only run through the app code (readOnly contexts) for 3 archdemo Team Leads and 3 Staff, all PASS:
+  - Team Lead: lead overview (7-9 projects, 4-5 people, reviews and leave waiting), My Team never lists themself, My Projects / task
+    list / Schedule events only within their own projects, team leave and holidays load, My Attendance Dec, My Work Done, My Leave
+    per type, MY_PERFORMANCE refused.
+  - Staff: Today data (staff workspace), own pending tasks only, My Attendance Dec and Nov, Done week / month, My Leave per type,
+    a colleague's leave refused (404), own leave requests only.
+- Browser screens for Team Lead and Staff were not seen on staging (local browser checks passed before the release).
 
 ## After
 - Production untouched. MY_PERFORMANCE stays off until the owner signs off the formulas.
