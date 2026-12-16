@@ -227,6 +227,7 @@ model User {
   invoicesCancelled Invoice[] @relation("InvoiceCancelledBy")
   receiptsCreated   Receipt[] @relation("ReceiptCreatedBy")
   receiptsCancelled Receipt[] @relation("ReceiptCancelledBy")
+  invoiceReminders  InvoiceReminder[]
   receiptAllocations ReceiptAllocation[]
   creditNotes       CreditNote[]
   alertStates                   AlertState[]
@@ -504,6 +505,7 @@ model Invoice {
   lines         InvoiceLine[]
   allocations   ReceiptAllocation[]
   creditNotes   CreditNote[]
+  reminders     InvoiceReminder[]
 
   @@unique([id, firmId])
   @@unique([firmId, financialYear, sequence])
@@ -615,6 +617,22 @@ model CreditNote {
   @@unique([firmId, number])
   @@index([invoiceId])
   @@index([projectId])
+}
+
+/// A payment reminder sent by the firm through WhatsApp or email (migration 20261228). Append-only; the app sends nothing itself.
+model InvoiceReminder {
+  id          String   @id @default(uuid())
+  firmId      String
+  invoiceId   String
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  sentOn      String // YYYY-MM-DD
+  channel     String // whatsapp, email, other
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime @default(now())
+
+  @@index([invoiceId])
+  @@index([firmId])
 }
 
 /// A contractor or consultant attached to a project (free text name + discipline), entered in New project setup.
