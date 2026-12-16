@@ -1,25 +1,9 @@
 import type { NextConfig } from "next";
 
-const isDev = process.env.NODE_ENV !== "production";
-
 /**
- * A basic Content-Security-Policy. Next's own bootstrap scripts are inline, so script-src needs 'unsafe-inline'
- * (a nonce would make every page dynamic); everything else is locked to this site. Dev mode also needs 'unsafe-eval'.
+ * The Content-Security-Policy is not set here: src/middleware.ts sets it per request with a nonce (audit SEC-03, src/lib/csp.ts),
+ * so scripts need no 'unsafe-inline'. Static files under /_next/static are not documents and need none.
  */
-const csp = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self' data:",
-  "connect-src 'self'",
-  "worker-src 'self' blob:",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-].join("; ");
-
 const securityHeaders = [
   // Browsers only honour HSTS on https, so sending it on plain-http local runs is harmless.
   { key: "Strict-Transport-Security", value: "max-age=31536000" },
@@ -27,7 +11,6 @@ const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-  { key: "Content-Security-Policy", value: csp },
 ];
 
 const nextConfig: NextConfig = {

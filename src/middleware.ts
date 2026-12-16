@@ -4,14 +4,33 @@ import { getIronSession } from "iron-session";
 import { sessionOptions, type SessionData, platformSessionOptions, type PlatformSessionData } from "@/lib/session";
 import { demoPortalsEnabled, isDemoPortalPath, isPlatformPath, isPublicPath } from "@/lib/public-paths";
 import { isReservedSlug } from "@/lib/platform-firm-input";
+import { buildCsp, newNonce } from "@/lib/csp";
+
+/**
+ * Lets the request through with a per-request nonce CSP (SEC-03). The policy goes on the request too, because that is where Next
+ * reads the nonce it adds to the page's scripts, and on the response, where the browser enforces it.
+ */
+function pass(req: NextRequest): NextResponse {
+  const nonce = newNonce();
+  const csp = buildCsp(nonce);
+  const headers = new Headers(req.headers);
+  headers.set("x-nonce", nonce);
+  headers.set("Content-Security-Policy", csp);
+  const res = NextResponse.next({ request: { headers } });
+  res.headers.set("Content-Security-Policy", csp);
+  return res;
+}
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
+  // The public front door.
+  if (pathname === "/") return pass(req);
+
   // Platform routes
   if (isPlatformPath(pathname)) {
     if (pathname === "/super-admin/login") {
-      return NextResponse.next();
+      return pass(req);
     }
     const platformSession = await getIronSession<PlatformSessionData>(await cookies(), platformSessionOptions);
     if (!platformSession.platformAdminId) {
@@ -25,7 +44,7 @@ export async function middleware(req: NextRequest) {
       }
       return NextResponse.redirect(new URL("/super-admin/login", req.url));
     }
-    return NextResponse.next();
+    return pass(req);
   }
 
 
@@ -36,11 +55,10 @@ export async function middleware(req: NextRequest) {
 
   // Always allow public paths through
   if (isPublicPath(pathname)) {
-    return NextResponse.next();
+    return pass(req);
   }
 
   // Read session — iron-session decrypts and verifies the cookie server-side
-  const res = NextResponse.next();
   const session = await getIronSession<SessionData>(await cookies(), sessionOptions);
 
   // No valid session → redirect to login
@@ -60,7 +78,7 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  return res;
+  return pass(req);
 }
 
 export const config = {
@@ -68,8 +86,9 @@ export const config = {
     /*
      * Match all paths except:
      * - Static files (_next/static, _next/image, favicon, etc.)
-     * - The root landing page (/)
+     * The root landing page (/) is matched too, so it gets the nonce CSP (SEC-03).
      */
+    "/",
     "/((?!_next/static|_next/image|favicon.ico|$).*)",
   ],
 };
