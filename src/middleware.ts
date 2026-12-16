@@ -6,6 +6,7 @@ import { demoPortalsEnabled, isDemoPortalPath, isPlatformPath, isPublicPath } fr
 import { isReservedSlug } from "@/lib/platform-firm-input";
 import { buildCsp, newNonce } from "@/lib/csp";
 import { isCrossSiteWrite } from "@/lib/origin-check";
+import { retiredPathRedirect } from "@/lib/retired-paths";
 
 /**
  * Lets the request through with a per-request nonce CSP (SEC-03). The policy goes on the request too, because that is where Next
@@ -84,6 +85,10 @@ export async function middleware(req: NextRequest) {
     const loginUrl = new URL(`/${firmSlug}/login`, req.url);
     return NextResponse.redirect(loginUrl);
   }
+
+  // Retired pages go straight to their new home, before the app frame renders (PORT-03).
+  const moved = retiredPathRedirect(pathname, req.nextUrl.search);
+  if (moved && !isReservedSlug(pathname.split("/")[1] ?? "")) return NextResponse.redirect(new URL(moved, req.url));
 
   return pass(req);
 }

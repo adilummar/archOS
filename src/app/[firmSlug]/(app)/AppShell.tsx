@@ -39,7 +39,6 @@ function getPageTitle(pathname: string): string {
   if (primary === "notifications") return "Alert Centre";
   if (primary === "attendance") return "Attendance";
   if (primary === "settings") return "Settings";
-  if (primary === "time") return "Time Tracker";
   if (primary === "leave") return "Leave";
   if (primary === "meetings") return "Meetings";
   if (primary === "rfi") return "RFIs";
