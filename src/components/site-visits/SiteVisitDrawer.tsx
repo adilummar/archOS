@@ -37,7 +37,7 @@ const VIEW_KEY = "archos.siteVisit.view";
 
 const STATE_COLOR: Record<SectionState, string> = { not_started: C.muted, in_progress: C.amber, completed: C.green };
 
-const prettyDay = (d: string) => { try { return format(parseISO(d), "EEE, MMM d"); } catch { return d; } };
+const prettyDay = (d: string) => { try { return format(parseISO(d), "EEE d MMM yyyy"); } catch { return d; } };
 const addMinutes = (time: string, mins: number) => { const [h, m] = time.split(":").map(Number); const t = h * 60 + m + mins; return t; };
 const overlaps = (aTime: string, aDur: number, bTime: string, bDur: number) => {
   const a0 = addMinutes(aTime, 0), a1 = a0 + aDur, b0 = addMinutes(bTime, 0), b1 = b0 + bDur;

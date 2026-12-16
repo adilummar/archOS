@@ -14,6 +14,7 @@
  * Roles mirror the API: Admin, the project's Team Lead and the project's staff schedule and edit meetings; only the organiser,
  * the project's Team Lead or an Admin cancels one.
  */
+import { inviteSummary } from "@/lib/invite-summary";
 import React, { useMemo, useState, useSyncExternalStore } from "react";
 import { format, parseISO } from "date-fns";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, ExternalLink, Loader2, Plus, RefreshCw, X } from "lucide-react";
@@ -39,7 +40,8 @@ const MODES: MeetingMode[] = ["in_person", "phone", "google_meet", "teams"];
 const ONLINE = (m: MeetingMode) => m === "google_meet" || m === "teams";
 const STATE_COLOR: Record<SectionState, string> = { not_started: C.muted, in_progress: C.amber, completed: C.green };
 
-const prettyDay = (d: string) => { try { return format(parseISO(d), "EEE, MMM d"); } catch { return d; } };
+// Same date format as the meeting cards (MEET-01).
+const prettyDay = (d: string) => { try { return format(parseISO(d), "EEE d MMM yyyy"); } catch { return d; } };
 const toMin = (time: string) => { const [h, m] = time.split(":").map(Number); return h * 60 + m; };
 const overlaps = (aTime: string, aDur: number, bTime: string, bDur: number) => toMin(aTime) < toMin(bTime) + bDur && toMin(bTime) < toMin(aTime) + aDur;
 const mapsLink = (place: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`;
@@ -179,7 +181,7 @@ function DrawerBody({ onClose, projectId: fixedProjectId, projects, meeting, mem
     time: tState?.label ?? "",
     follow: fState?.label ?? "",
     details: { completed: "Completed", in_progress: "In progress", not_started: "Not started" }[state.details],
-    team: invitedCount > 0 ? `${invitedCount} invited` : "Nobody invited",
+    team: invitedCount > 0 ? `${inviteSummary(chosen.length, !!client, consultants.length)} invited` : "Nobody invited",
     actions: !actionSummary ? "" : actionSummary.total === 0 ? "None yet" : actionSummary.open === 0 ? "All done"
       : `${actionSummary.open} open${actionSummary.overdue ? ` · ${actionSummary.overdue} overdue` : ""}`,
     status: { scheduled: "Scheduled", held: "Held", cancelled: "Cancelled" }[isNew ? "scheduled" : target],

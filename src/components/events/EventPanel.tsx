@@ -6,6 +6,7 @@
  * only, and schedule / edit MEETINGS of their own projects (only the organiser, the project's Team Lead or an Admin cancels one);
  * Accounts see counts only. Meetings open in the MeetingDrawer (schedule, edit, held); site visits keep the dialogs. A record that is still scheduled but whose time has passed is flagged overdue.
  */
+import { inviteSummary } from "@/lib/invite-summary";
 import { isHttpUrl } from "@/lib/safe-link";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -257,7 +258,7 @@ function EventCard({ kind, event: e, firmSlug, showProject, today, isAdmin, open
             <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><Clock size={12} /> {prettyDate(e.date)} · {e.time} · {e.durationMinutes} min</span>
             {kind === "meeting" && e.mode && <span>{MODE_LABEL[e.mode] ?? e.mode}</span>}
             {e.location && <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><MapPin size={12} /> {e.location}</span>}
-            {e.attendees.length > 0 && <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><Users size={12} /> {e.status === "held" ? `${attendedCount} of ${e.attendees.length} attended` : `${e.attendees.length} invited`}</span>}
+            {(e.attendees.length > 0 || (kind === "meeting" && (e.clientAttending || (e.consultants?.length ?? 0) > 0))) && <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><Users size={12} /> {e.status === "held" && e.attendees.length > 0 ? `${attendedCount} of ${e.attendees.length} attended` : kind === "meeting" ? `${inviteSummary(e.attendees.length, e.clientAttending, e.consultants?.length ?? 0)} invited` : `${e.attendees.length} invited`}</span>}
             {showProject && e.projectName && <Link href={`/${firmSlug}/projects/${e.projectId}?tab=${kind === "meeting" ? "meetings" : "site-visits"}`} onClick={(ev) => ev.stopPropagation()} style={{ color: C.green, textDecoration: "none" }} className="hover:underline">{e.projectName}</Link>}
           </div>
         </div>
