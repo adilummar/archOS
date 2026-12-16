@@ -42,6 +42,11 @@ model Firm {
   // Minutes after officeStartTime during which a check-in still counts as on time (0 = none). Admin-editable in Settings.
   lateGraceMinutes Int     @default(0)
   annualLeaveQuota Int     @default(21)
+  // Leave policy (docs/ME_TAB_PLAN.md). Migration 20261227.
+  leaveYearStartMonth Int     @default(1) // 1 = January year; 4 = April-March year
+  allowHalfDayLeave   Boolean @default(true)
+  leaveOverBalance    String  @default("warn") // warn | block
+  leaveGrantBy        String  @default("admin") // admin | admin_and_lead
   workweekDays     Int[]   @default([1, 2, 3, 4, 5])
   saturdayPolicy   String  @default("all_off") // all_off, all_working, second_fourth_off, first_third_off
 
@@ -52,6 +57,9 @@ model Firm {
   clients          Client[]
   activityLogs     ActivityLog[]
   leaveRequests    LeaveRequest[]
+  leaveTypes       LeaveType[]
+  leaveAllowances  LeaveAllowance[]
+  leaveAdjustments LeaveAdjustment[]
   holidays         FirmHoliday[]
   alertRules       AlertRule[]
   alertStates      AlertState[]
@@ -191,6 +199,10 @@ model User {
   assignmentOverridesTargeted   TaskAssignmentOverride[]      @relation("OverrideTarget")
   leaveRequests                 LeaveRequest[]                @relation("UserLeaveRequests")
   reviewedLeaveRequests         LeaveRequest[]                @relation("LeaveReviewer")
+  leaveAllowances               LeaveAllowance[]              @relation("LeaveAllowanceUser")
+  leaveAllowancesSet            LeaveAllowance[]              @relation("LeaveAllowanceSetBy")
+  leaveAdjustments              LeaveAdjustment[]             @relation("LeaveAdjustmentUser")
+  leaveAdjustmentsGiven         LeaveAdjustment[]             @relation("LeaveAdjustmentBy")
   sessionAdjustments            TaskWorkSessionAdjustment[]   @relation("WorkSessionAdjuster")
   reviewedDeclarations          TaskWorkSessionDeclaration[]  @relation("DeclarationReviewer")
   attendanceCorrections         AttendanceCorrectionRequest[] @relation("AttendanceCorrectionRequester")
@@ -1213,7 +1225,8 @@ model LeaveRequest {
   type          String    @default("annual") // annual | sick | unpaid | casual | other
   startDate     String // YYYY-MM-DD
   endDate       String // YYYY-MM-DD
-  days          Int // Business days count
+  days          Int // Business days count (a half-day request stores 1; halfDay says which half)
+  halfDay       String? // first | second; only on a one-day request. Migration 20261227.
   reason        String?
   status        String    @default("pending") // pending | approved | rejected | cancelled
   reviewedById  String?
@@ -1230,6 +1243,60 @@ model LeaveRequest {
   @@index([status])
   @@index([startDate, endDate])
   @@index([firmId, status])
+}
+
+/// A kind of leave a firm offers (Annual, Sick ...). `code` is what LeaveRequest.type holds. yearlyDays null = no limit, only counted.
+model LeaveType {
+  id              String   @id @default(uuid())
+  firmId          String
+  firm            Firm     @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  code            String
+  name            String
+  yearlyDays      Decimal? @db.Decimal(5, 1)
+  carryForwardMax Decimal  @default(0) @db.Decimal(5, 1) // unused days that move to the next leave year, at most; 0 = lapse
+  startYear       Int // first leave year the policy applies to (nothing is carried from before it)
+  sortOrder       Int      @default(0)
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([firmId, code])
+  @@index([firmId])
+}
+
+/// Admin's allowance for one person, one type, one leave year (replaces the type's yearlyDays for them). Latest row wins.
+model LeaveAllowance {
+  id        String   @id @default(uuid())
+  firmId    String
+  firm      Firm     @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation("LeaveAllowanceUser", fields: [userId], references: [id], onDelete: Cascade)
+  typeCode  String
+  year      Int // leave year, named by the calendar year it starts in
+  days      Decimal  @db.Decimal(5, 1)
+  setById   String
+  setBy     User     @relation("LeaveAllowanceSetBy", fields: [setById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+
+  @@index([firmId, userId, year])
+}
+
+/// Extra leave: days given (+) or taken back (-) with a reason. Append-only (guard trigger); a mistake is fixed by an opposite entry.
+model LeaveAdjustment {
+  id        String   @id @default(uuid())
+  firmId    String
+  firm      Firm     @relation(fields: [firmId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation("LeaveAdjustmentUser", fields: [userId], references: [id], onDelete: Restrict)
+  typeCode  String
+  year      Int
+  days      Decimal  @db.Decimal(5, 1)
+  reason    String
+  givenById String
+  givenBy   User     @relation("LeaveAdjustmentBy", fields: [givenById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+
+  @@index([firmId, userId, year])
 }
 
 // ─── PROJECT TEMPLATES ─────────────────────────────────────────────────────
