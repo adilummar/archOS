@@ -534,7 +534,9 @@ export default function AttendancePage() {
           {/* Tab Navigation */}
           <div
             ref={tabStripRef}
-            className="m-scroll"
+            className="m-scroll m-scroll-hint"
+            role="tablist"
+            aria-label="Attendance sections"
             style={{
               display: "flex",
               gap: 20,
@@ -546,6 +548,8 @@ export default function AttendancePage() {
             {isPrivileged && (
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === "daily"}
                 data-active={activeTab === "daily"}
               onClick={() => switchTab("daily")}
                 style={{
@@ -571,6 +575,8 @@ export default function AttendancePage() {
             {isPrivileged && (
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === "weekly"}
                 data-active={activeTab === "weekly"}
               onClick={() => switchTab("weekly")}
                 style={{
@@ -595,7 +601,9 @@ export default function AttendancePage() {
 
             <button
               type="button"
-              data-active={activeTab === "leave"}
+              role="tab"
+                aria-selected={activeTab === "leave"}
+                data-active={activeTab === "leave"}
               onClick={() => switchTab("leave")}
               style={{
                 border: "none",
@@ -638,6 +646,8 @@ export default function AttendancePage() {
             {isPrivileged && (
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === "balances"}
                 data-active={activeTab === "balances"}
                 onClick={() => switchTab("balances")}
                 style={{
@@ -662,7 +672,9 @@ export default function AttendancePage() {
 
             <button
               type="button"
-              data-active={activeTab === "my"}
+              role="tab"
+                aria-selected={activeTab === "my"}
+                data-active={activeTab === "my"}
               onClick={() => switchTab("my")}
               style={{
                 border: "none",
@@ -686,6 +698,8 @@ export default function AttendancePage() {
             {isPrivileged && (
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === "missed"}
                 data-active={activeTab === "missed"}
               onClick={() => switchTab("missed")}
                 style={{
@@ -1205,10 +1219,11 @@ export default function AttendancePage() {
               ) : !session ? (
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                   <div>
-                    <label style={{ display: "block", fontSize: 11, fontWeight: 500, color: "#CFCAC4", marginBottom: 6 }}>
+                    <label htmlFor="att-project-1" style={{ display: "block", fontSize: 11, fontWeight: 500, color: "#CFCAC4", marginBottom: 6 }}>
                       Select Project
                     </label>
                     <select
+                      id="att-project-1"
                       value={selectedProjectId}
                       onChange={(e) => {
                         setSelectedProjectId(e.target.value);
@@ -1233,10 +1248,11 @@ export default function AttendancePage() {
                   </div>
 
                   <div>
-                    <label style={{ display: "block", fontSize: 11, fontWeight: 500, color: "#CFCAC4", marginBottom: 6 }}>
+                    <label htmlFor="att-task-1" style={{ display: "block", fontSize: 11, fontWeight: 500, color: "#CFCAC4", marginBottom: 6 }}>
                       Select Task
                     </label>
                     <select
+                      id="att-task-1"
                       value={selectedTaskId}
                       onChange={(e) => setSelectedTaskId(e.target.value)}
                       disabled={!selectedProjectId}
@@ -2135,10 +2151,11 @@ export default function AttendancePage() {
             ) : !session ? (
               <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 12, alignItems: "end", maxWidth: 700 }}>
                 <div>
-                  <label style={{ display: "block", fontSize: 11, fontWeight: 500, color: "#CFCAC4", marginBottom: 6 }}>
+                  <label htmlFor="att-project-2" style={{ display: "block", fontSize: 11, fontWeight: 500, color: "#CFCAC4", marginBottom: 6 }}>
                     Select Project
                   </label>
                   <select
+                      id="att-project-2"
                     value={selectedProjectId}
                     onChange={(e) => {
                       setSelectedProjectId(e.target.value);
@@ -2163,10 +2180,11 @@ export default function AttendancePage() {
                 </div>
 
                 <div>
-                  <label style={{ display: "block", fontSize: 11, fontWeight: 500, color: "#CFCAC4", marginBottom: 6 }}>
+                  <label htmlFor="att-task-2" style={{ display: "block", fontSize: 11, fontWeight: 500, color: "#CFCAC4", marginBottom: 6 }}>
                     Select Task
                   </label>
                   <select
+                      id="att-task-2"
                     value={selectedTaskId}
                     onChange={(e) => setSelectedTaskId(e.target.value)}
                     disabled={!selectedProjectId}
