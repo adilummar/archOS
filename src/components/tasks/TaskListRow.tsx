@@ -6,6 +6,7 @@
  * (task / project come from cached lists) or stable state setters.
  */
 
+import { normalizeTaskPriority, taskPriorityLabel } from "@/lib/task-priority";
 import { memo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -47,9 +48,9 @@ function TaskListRowImpl({ task, project, firmTimezone, todayLocalStr, onOpen, o
   const projectName = project?.name || "General Project";
 
   const priorityColor =
-    task.priority === "high"
+    normalizeTaskPriority(task.priority) === "high"
       ? "#FF9A8F"
-      : task.priority === "normal" || (task.priority as string) === "medium"
+      : normalizeTaskPriority(task.priority) === "normal"
       ? "#FFC38A"
       : "#8C877D";
 
@@ -193,7 +194,7 @@ function TaskListRowImpl({ task, project, firmTimezone, todayLocalStr, onOpen, o
             padding: "2px 10px",
           }}
         >
-          {task.priority || "Normal"}
+          {taskPriorityLabel(task.priority)}
         </span>
       </div>
       <div>

@@ -4,6 +4,7 @@
  * the card/column components are code-split and only downloaded when the Kanban view is opened.
  */
 
+import { normalizeTaskPriority } from "@/lib/task-priority";
 import { memo, useCallback, useState } from "react";
 import Link from "next/link";
 import { format, parseISO } from "date-fns";
@@ -122,7 +123,7 @@ const SortableKanbanCard = memo(function SortableKanbanCard({
           style={{
             flex: 1,
             height: 2,
-            background: PRIORITY_DOT[task.priority] ?? "transparent",
+            background: PRIORITY_DOT[normalizeTaskPriority(task.priority)] ?? "transparent",
             borderRadius: 1,
             opacity: 0.8,
           }}

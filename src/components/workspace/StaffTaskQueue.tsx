@@ -1,5 +1,6 @@
 "use client";
 
+import { taskPriorityLabel } from "@/lib/task-priority";
 import { useState } from "react";
 import { Play, Pause, CheckSquare, Clock, Calendar, AlertTriangle, Layers, RotateCcw } from "lucide-react";
 import type { AssignedTaskItem, ClientRevisionItem, ActiveTaskSession } from "@/hooks/useStaffWorkspace";
@@ -186,7 +187,7 @@ export function StaffTaskQueue({
                             color: pStyle.color,
                           }}
                         >
-                          {task.priority}
+                          {taskPriorityLabel(task.priority)}
                         </span>
                         {task.status === "revision_requested" && (
                           <span

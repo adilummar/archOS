@@ -1,4 +1,5 @@
 "use client";
+import { taskPriorityLabel } from "@/lib/task-priority";
 import { statusLabel } from "@/lib/status-label";
 
 import { useActiveTabInView } from "@/hooks/useActiveTabInView";
@@ -1293,7 +1294,7 @@ export default function StaffDetailPage() {
                               fontSize: 11,
                             }}
                           >
-                            {task.priority || "Medium"}
+                            {taskPriorityLabel(task.priority)}
                           </span>
                         </div>
                         <div>
