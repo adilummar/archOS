@@ -1,4 +1,5 @@
 import { withAuthTx } from "@/lib/db-tx";
+import { CLOSED_TASK_STATUSES, COMPLETED_TASK_STATUSES } from "@/lib/task-utils";
 import { leadProjectScope, activeMembership } from "@/lib/lead-scope";
 import { AuthContext } from "./auth.service";
 import { prisma } from "@/lib/db";
@@ -72,7 +73,7 @@ async function taskCountsByUser(tx: any, firmId: string, userIds: string[], tz: 
   const rows = await tx.task.findMany({
     where: {
       firmId, isArchived: false, assigneeId: { in: userIds },
-      status: { notIn: ["completed", "done", "approved", "cancelled"] },
+      status: { notIn: [...CLOSED_TASK_STATUSES] },
       ...(projectIds ? { projectId: { in: projectIds } } : {}),
     },
     select: { assigneeId: true, status: true, dueDate: true, isBlocked: true },
@@ -171,11 +172,7 @@ export async function getStaffWithAttendance(
             take: 1
           },
           assignedTasks: {
-            where: {
-              status: {
-                not: "done"
-              }
-            },
+            where: { status: { notIn: [...CLOSED_TASK_STATUSES] } },
             include: {
               project: {
                 select: {
@@ -300,11 +297,7 @@ export async function getTeamLeadStaffWithAttendance(ctx: AuthContext, leadId: s
               take: 1
             },
             assignedTasks: {
-              where: {
-                status: {
-                  not: "done"
-                }
-              },
+              where: { status: { notIn: [...CLOSED_TASK_STATUSES] } },
               include: {
                 project: {
                   select: {
@@ -536,7 +529,7 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
           firmId: ctx.firmId,
           assigneeId: userId,
           isArchived: false,
-          status: "done",
+          status: { in: [...COMPLETED_TASK_STATUSES] },
           ...taskProjectScope,
         }
       }),
@@ -545,9 +538,7 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
           firmId: ctx.firmId,
           assigneeId: userId,
           isArchived: false,
-          status: {
-            notIn: ["done", "cancelled"]
-          },
+          status: { notIn: [...CLOSED_TASK_STATUSES] },
           ...taskProjectScope,
         }
       }),

@@ -257,6 +257,9 @@ export const CANONICAL_COMPLETED_STATUS = "completed" as const;
 export const COMPLETED_TASK_STATUSES = ["completed", "done", "approved"] as const;
 export type CompletedTaskStatus = typeof COMPLETED_TASK_STATUSES[number];
 
+/** Statuses that are no longer open work: finished in any spelling, or cancelled (audit STAFF-01: one list for every count). */
+export const CLOSED_TASK_STATUSES = [...COMPLETED_TASK_STATUSES, "cancelled"] as const;
+
 export function isTaskCompleted(status: string | null | undefined): boolean {
   if (!status) return false;
   return (COMPLETED_TASK_STATUSES as readonly string[]).includes(status);
