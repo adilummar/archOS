@@ -26,7 +26,7 @@ const C = { card: "#141414", line: "#2B2B2B", text: "#F5F2EB", muted: "#8C877D",
 const STATUS_STYLE: Record<EventStatus, { color: string; label: string }> = { scheduled: { color: C.blue, label: "Scheduled" }, held: { color: C.green, label: "Held" }, cancelled: { color: C.red, label: "Cancelled" } };
 
 const pill = (color: string): React.CSSProperties => ({ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 9px", borderRadius: 99, fontSize: 11, fontWeight: 600, color, border: `1px solid ${color}55`, background: `${color}18` });
-const smallBtn = (danger = false, disabled = false): React.CSSProperties => ({ minHeight: 30, padding: "0 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.5 : 1, background: "transparent", color: danger ? C.red : C.text, border: `1px solid ${danger ? "rgba(255,154,143,0.4)" : C.line}` });
+const smallBtn = (danger = false, disabled = false): React.CSSProperties => ({ minHeight: 30, display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap", padding: "0 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.5 : 1, background: "transparent", color: danger ? C.red : C.text, border: `1px solid ${danger ? "rgba(255,154,143,0.4)" : C.line}` });
 
 function prettyDate(date: string) { try { return format(parseISO(date), "EEE d MMM yyyy"); } catch { return date; } }
 
@@ -153,7 +153,7 @@ export function EventPanel({ kind, projectId, firmSlug, renderExtra }: { kind: E
       <div className="pw-card" style={{ padding: 24 }} role="alert" data-testid="events-error">
         <div style={{ color: C.red, fontWeight: 600 }}>Could not load {ui.one}s</div>
         <div style={{ color: C.muted, fontSize: 12, margin: "6px 0 12px" }}>{eventsQ.error instanceof Error ? eventsQ.error.message : "Unexpected error"}</div>
-        <button type="button" onClick={() => eventsQ.refetch()} style={smallBtn()}><RefreshCw size={12} style={{ verticalAlign: "-2px" }} /> Retry</button>
+        <button type="button" className="m-touch" onClick={() => eventsQ.refetch()} style={smallBtn()}><RefreshCw size={12} style={{ verticalAlign: "-2px" }} /> Retry</button>
       </div>
     );
   }
@@ -193,7 +193,7 @@ export function EventPanel({ kind, projectId, firmSlug, renderExtra }: { kind: E
           {section("Scheduled", scheduled, C.blue, `No upcoming ${ui.one}s.`, overdueCount > 0 ? <span style={pill(C.amber)} data-testid="overdue-summary">{overdueCount} overdue</span> : null)}
           {section("Held", held, C.green, `No ${ui.one} has been held yet.`)}
           <section aria-label={`Cancelled ${ui.one}s`}>
-            <button type="button" onClick={() => setShowCancelled((v) => !v)} style={{ ...smallBtn(), display: "inline-flex", gap: 6, alignItems: "center", marginBottom: 8 }} aria-expanded={showCancelled}>
+            <button type="button" className="m-touch" onClick={() => setShowCancelled((v) => !v)} style={{ ...smallBtn(), display: "inline-flex", gap: 6, alignItems: "center", marginBottom: 8 }} aria-expanded={showCancelled}>
               {showCancelled ? <ChevronUp size={12} /> : <ChevronDown size={12} />} Cancelled ({cancelled.length})
             </button>
             {showCancelled && (cancelled.length === 0 ? <div style={{ padding: "14px 16px", border: `1px dashed ${C.line}`, borderRadius: 10, fontSize: 12, color: C.muted }}>No cancelled {ui.one}s.</div>
@@ -249,7 +249,9 @@ function EventCard({ kind, event: e, firmSlug, showProject, today, isAdmin, open
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start", cursor: "pointer" }} onClick={onToggle}>
         <div style={{ minWidth: 0 }}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <span style={{ fontSize: 14, fontWeight: 600, color: C.text, textDecoration: e.status === "cancelled" ? "line-through" : "none" }}>{titleOf(e)}</span>
+            {/* The title is the keyboard way to expand the card; the header's own click stays for the mouse (MEET-02). */}
+            <button type="button" aria-expanded={open} onClick={(ev) => { ev.stopPropagation(); onToggle(); }} className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+              style={{ all: "unset", cursor: "pointer", fontSize: 14, fontWeight: 600, color: C.text, textDecoration: e.status === "cancelled" ? "line-through" : "none" }}>{titleOf(e)}</button>
             <span style={pill(st.color)}>{st.label}</span>
             {e.overdue && <span style={pill(C.amber)} data-testid="overdue-badge" title="Its date has passed: mark it held or cancel it">Overdue — mark held or cancel</span>}
             {e.scheduleChanges.length > 0 && <span style={pill(C.muted)}>Rescheduled ×{e.scheduleChanges.length}</span>}
@@ -288,14 +290,14 @@ function EventCard({ kind, event: e, firmSlug, showProject, today, isAdmin, open
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 2 }}>
               {e.canManage && e.status === "scheduled" && (
                 <>
-                  <button type="button" style={smallBtn()} onClick={() => onAction("edit")}><Pencil size={11} style={{ verticalAlign: "-1px" }} /> {kind === "meeting" ? "Open" : "Edit"}</button>
-                  <button type="button" style={smallBtn()} onClick={() => onAction("reschedule")}>Reschedule</button>
-                  <button type="button" style={smallBtn(false, future)} disabled={future} title={future ? `Can be marked held from ${e.date}` : undefined} onClick={() => onAction("held")}>Mark held</button>
-                  {(kind !== "meeting" || e.canCancel) && <button type="button" style={smallBtn(true)} onClick={() => onAction("cancel")}>Cancel</button>}
+                  <button type="button" className="m-touch" style={smallBtn()} onClick={() => onAction("edit")}><Pencil size={11} style={{ verticalAlign: "-1px" }} /> {kind === "meeting" ? "Open" : "Edit"}</button>
+                  <button type="button" className="m-touch" style={smallBtn()} onClick={() => onAction("reschedule")}>Reschedule</button>
+                  <button type="button" className="m-touch" style={smallBtn(false, future)} disabled={future} title={future ? `Can be marked held from ${e.date}` : undefined} onClick={() => onAction("held")}>Mark held</button>
+                  {(kind !== "meeting" || e.canCancel) && <button type="button" className="m-touch" style={smallBtn(true)} onClick={() => onAction("cancel")}>Cancel</button>}
                 </>
               )}
-              {e.canManage && e.status === "held" && <button type="button" style={smallBtn()} onClick={() => onAction("notes")}>Amend notes</button>}
-              {canDelete && <button type="button" style={smallBtn(true)} onClick={() => onAction("delete")}><Trash2 size={11} style={{ verticalAlign: "-1px" }} /> Delete</button>}
+              {e.canManage && e.status === "held" && <button type="button" className="m-touch" style={smallBtn()} onClick={() => onAction("notes")}>Amend notes</button>}
+              {canDelete && <button type="button" className="m-touch" style={smallBtn(true)} onClick={() => onAction("delete")}><Trash2 size={11} style={{ verticalAlign: "-1px" }} /> Delete</button>}
             </div>
           )}
         </div>
