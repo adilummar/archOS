@@ -73,6 +73,9 @@ export function LeadsPage({ firmSlug }: { firmSlug: string }) {
   const [lost, setLost] = useState<Pick<LeadRecord, "id" | "name"> | null>(null);
   const [project, setProject] = useState<LeadDetail | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  // A deleted lead closes its drawer at once, before the address change catches up (CRM-03).
+  const [goneId, setGoneId] = useState<string | null>(null);
+  const shownId = openId && openId !== goneId ? openId : null;
   const [over, setOver] = useState<LeadStage | null>(null);
 
   const today = q.data?.today ?? "";
@@ -184,9 +187,9 @@ export function LeadsPage({ firmSlug }: { firmSlug: string }) {
           </>
         )}
 
-      <Drawer open={!!openId && !project} onClose={() => { if (!form && !lost && !dialogOpen) setOpenId(null); }} title="Lead" width={480}>
-        {openId && (
-          <LeadDetails key={openId} id={openId} today={today} firmId={firmId} slug={firmSlug} onEdit={(lead) => setForm({ lead })} onLost={setLost} onGone={() => setOpenId(null)} onProject={setProject} onDialog={setDialogOpen} />
+      <Drawer open={!!shownId && !project} onClose={() => { if (!form && !lost && !dialogOpen) setOpenId(null); }} title="Lead" width={480}>
+        {shownId && (
+          <LeadDetails key={shownId} id={shownId} today={today} firmId={firmId} slug={firmSlug} onEdit={(lead) => setForm({ lead })} onLost={setLost} onGone={() => { setGoneId(openId); setOpenId(null); }} onProject={setProject} onDialog={setDialogOpen} />
         )}
       </Drawer>
       {form && <LeadForm lead={form.lead} people={people} today={today} firmId={firmId} onClose={() => setForm(null)} onSaved={setOpenId} />}
