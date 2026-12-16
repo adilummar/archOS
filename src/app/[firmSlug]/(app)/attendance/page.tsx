@@ -47,7 +47,7 @@ import {
   Search,
   Filter,
 } from "lucide-react";
-import { getTimeInTimezone } from "@/lib/timezone";
+import { getTimeInTimezone, getTodayInTimezone } from "@/lib/timezone";
 import { describeLate } from "@/hooks/useStaffWorkspace";
 import { formatSeconds } from "@/lib/attendance-timer";
 import { ElapsedTimer, ActiveWorkTimer } from "@/components/attendance/AttendanceTimers";
@@ -157,13 +157,13 @@ export default function AttendancePage() {
   const [showCreateLeaveModal, setShowCreateLeaveModal] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
 
-  // ── Dates and Times ──
-  const todayStr = useMemo(() => format(new Date(), "yyyy-MM-dd"), []);
-  const todayDateFormatted = useMemo(() => format(new Date(), "EEEE, d MMMM yyyy"), []);
-
   // Firm attendance policy defaults
   const firmPolicy = staffList[0]?.firmPolicy || (firm as any);
   const firmTimezone = firmPolicy?.timezone || (firm as any)?.timezone || "Asia/Kolkata";
+
+  // ── Dates and Times ── "Today" is the firm's day, not the viewer's device clock (ATT-01).
+  const todayStr = useMemo(() => getTodayInTimezone(firmTimezone), [firmTimezone]);
+  const todayDateFormatted = useMemo(() => format(parseISO(todayStr), "EEEE, d MMMM yyyy"), [todayStr]);
   const firmOfficeStartTime = firmPolicy?.officeStartTime || (firm as any)?.officeStartTime || "09:15";
   const firmWorkweekDays: number[] = firmPolicy?.workweekDays || (firm as any)?.workweekDays || [1, 2, 3, 4, 5];
 
@@ -2481,8 +2481,9 @@ export default function AttendancePage() {
                         {format(parseISO(h.date), "EEEE, MMMM d, yyyy")}
                       </div>
                       <div style={{ fontSize: 11, color: "#8A8580", marginTop: 2 }}>
-                        {format(new Date(h.checkInTime), "hh:mm a")}
-                        {h.checkOutTime && ` → ${format(new Date(h.checkOutTime), "hh:mm a")}`}
+                        {/* Times in the firm's zone, like the rest of the page (ATT-01). */}
+                        {getTimeInTimezone(h.checkInTime, firmTimezone).formatted}
+                        {h.checkOutTime && ` → ${getTimeInTimezone(h.checkOutTime, firmTimezone).formatted}`}
                       </div>
                     </div>
 
