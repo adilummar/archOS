@@ -71,7 +71,7 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
           aria-label="Open menu"
           data-testid="topbar-menu"
           onClick={onToggleMobile}
-          style={{ width: 44, height: 44, flex: "none", alignItems: "center", justifyContent: "center", border: 0, borderRadius: 10, background: "transparent", color: "#E8E5E1", marginRight: -8 }}
+          style={{ width: 44, height: 44, flex: "none", alignItems: "center", justifyContent: "center", border: 0, borderRadius: 10, background: "transparent", color: "var(--color-text-head)", marginRight: -8 }}
         >
           <Menu size={22} strokeWidth={1.8} />
         </button>
@@ -88,21 +88,21 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
               borderRadius: "6px",
               background: "rgba(255, 255, 255, 0.05)",
               border: "1px solid #2B2B2B",
-              color: "#CFCAC4",
+              color: "var(--color-text-secondary)",
               fontSize: 12,
               fontWeight: 500,
               textDecoration: "none",
               transition: "all 150ms ease",
             }}
             onMouseEnter={(e) => {
-              e.currentTarget.style.color = "#FFFFFF";
+              e.currentTarget.style.color = "var(--color-text-primary)";
               e.currentTarget.style.background = "rgba(255, 255, 255, 0.1)";
-              e.currentTarget.style.borderColor = "#3D3D3D";
+              e.currentTarget.style.borderColor = "var(--color-border-strong)";
             }}
             onMouseLeave={(e) => {
-              e.currentTarget.style.color = "#CFCAC4";
+              e.currentTarget.style.color = "var(--color-text-secondary)";
               e.currentTarget.style.background = "rgba(255, 255, 255, 0.05)";
-              e.currentTarget.style.borderColor = "#2B2B2B";
+              e.currentTarget.style.borderColor = "var(--color-border)";
             }}
           >
             <ArrowLeft size={13} strokeWidth={2} />
@@ -206,7 +206,7 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
           <Bell size={17} strokeWidth={1.5} />
           {unreadAlerts > 0 && (
             <span data-testid="topbar-bell-count" aria-hidden="true" style={{ position: "absolute", top: 3, right: 2, minWidth: 16, height: 16, padding: "0 4px", borderRadius: 8,
-              background: "#FF9A8F", color: "#0B0B0B", fontSize: 10, fontWeight: 800, lineHeight: "16px", textAlign: "center", boxSizing: "border-box" }}>
+              background: "var(--color-status-over-text)", color: "var(--color-bg-sidebar)", fontSize: 10, fontWeight: 800, lineHeight: "16px", textAlign: "center", boxSizing: "border-box" }}>
               {unreadAlerts > 99 ? "99+" : unreadAlerts}
             </span>
           )}

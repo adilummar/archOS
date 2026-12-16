@@ -226,7 +226,7 @@ export function Sidebar({
         padding: "20px 0",
         gap: 8,
         boxSizing: "border-box",
-        background: "#0B0B0B",
+        background: "var(--color-bg-sidebar)",
         zIndex: 40,
         flexShrink: 0,
       }}
@@ -337,7 +337,7 @@ export function Sidebar({
                       borderRadius: 8,
                       fontSize: 13,
                       fontFamily: "var(--font-sans)",
-                      color: isSecActive ? "#6FC08F" : "#E8E5E1",
+                      color: isSecActive ? "#6FC08F" : "var(--color-text-head)",
                       background: isSecActive ? "#16241C" : "transparent",
                       textDecoration: "none",
                       transition: "background 150ms ease, color 150ms ease",

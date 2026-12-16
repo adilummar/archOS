@@ -12,7 +12,7 @@ export function SampleDataBanner() {
         borderRadius: 8,
         border: "1px solid var(--color-border-strong)",
         background: "rgba(255, 195, 138, 0.10)",
-        color: "#FFC38A",
+        color: "var(--color-status-high-text)",
         fontSize: 13,
         lineHeight: 1.4,
       }}

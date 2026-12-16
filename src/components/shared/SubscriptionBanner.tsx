@@ -4,7 +4,7 @@ import type { Firm } from "@/lib/store/types";
 
 const TONE = {
   info: { border: "var(--color-border-strong)", background: "rgba(96, 165, 250, 0.10)", color: "#93C5FD" },
-  warning: { border: "var(--color-border-strong)", background: "rgba(255, 195, 138, 0.10)", color: "#FFC38A" },
+  warning: { border: "var(--color-border-strong)", background: "rgba(255, 195, 138, 0.10)", color: "var(--color-status-high-text)" },
   danger: { border: "rgba(248, 113, 113, 0.4)", background: "rgba(248, 113, 113, 0.10)", color: "#FCA5A5" },
 } as const;
 
