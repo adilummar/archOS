@@ -77,6 +77,22 @@ import { applySingleStaffAutoAssignment } from "./task.service";
 import type { ProjectTemplate } from "@/lib/store/types";
 
 // â”€â”€ GET all projects for a firm â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+/** The stage fields the project list carries (PERF-01). updatedAt stays: the scope editor sends it back as its concurrency check. */
+const PROJECT_LIST_STAGE_SELECT = {
+  id: true,
+  name: true,
+  order: true,
+  status: true,
+  isClientApprovalRequired: true,
+  clientApprovalStatus: true,
+  clientApprovedAt: true,
+  startDate: true,
+  plannedEndDate: true,
+  actualEndDate: true,
+  isCustom: true,
+  updatedAt: true,
+} as const;
+
 export async function getProjects(ctx: AuthContext, firmId: string) {
   return withAuthTx(ctx, async tx => {
     let where: any = { firmId };
@@ -102,8 +118,11 @@ export async function getProjects(ctx: AuthContext, firmId: string) {
             avatarColor: true
           }
         },
+        // PERF-01: only what the list and its consumers read. The full stage (description, approval note, ...) comes from the project page.
         staffMembers: {
-          include: {
+          select: {
+            userId: true,
+            status: true,
             user: {
               select: {
                 id: true,
@@ -118,7 +137,8 @@ export async function getProjects(ctx: AuthContext, firmId: string) {
           where: { isArchived: false },
           orderBy: {
             order: "asc"
-          }
+          },
+          select: PROJECT_LIST_STAGE_SELECT,
         },
         category: {
           select: {
