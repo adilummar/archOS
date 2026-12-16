@@ -86,6 +86,8 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
       crm: "CRM",
       clients: "CRM|FINANCE",
       finance: "FINANCE",
+      expenses: "FINANCE",
+      costs: "FINANCE",
       "change-requests": "CHANGE_REQUESTS",
       "variation-orders": "VARIATION_ORDERS"
     };

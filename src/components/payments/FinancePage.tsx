@@ -92,6 +92,7 @@ export function FinancePage({ firmSlug }: { firmSlug: string }) {
           <p style={{ margin: "4px 0 0", fontSize: 13, color: C.muted }}>The payments agreed with your clients, your invoices and the money received.</p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Link href={`/${firmSlug}/finance/costs`} style={{ ...btn(false), display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Costs by month</Link>
           <button type="button" style={btn(false)} onClick={() => setSettings(true)}>Invoice settings</button>
           {!!d?.projects.length && <button type="button" style={btn(true)} onClick={() => setRecording(true)}>Record payment</button>}
         </div>

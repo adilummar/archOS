@@ -39,6 +39,7 @@ import {
   X,
   Settings,
   UserRound,
+  Wallet,
 } from "lucide-react";
 
 interface NavItem {
@@ -114,6 +115,14 @@ export function Sidebar({
       icon: <Receipt size={18} strokeWidth={1.8} />,
       requiredFeature: "FINANCE",
       allowedRoles: ["admin", "accounts"],
+    },
+    {
+      id: "expenses",
+      label: "Expenses",
+      href: `/${firmSlug}/expenses`,
+      icon: <Wallet size={18} strokeWidth={1.8} />,
+      requiredFeature: "FINANCE",
+      allowedRoles: ["admin", "team_lead", "staff", "accounts"],
     },
     {
       id: "crm",

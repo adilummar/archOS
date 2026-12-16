@@ -37,6 +37,7 @@ const TasksTab = dynamic(() => import("@/components/project/TasksTab").then((m) 
 const MeetingsTab = dynamic(() => import("@/components/project/MeetingsTab").then((m) => m.MeetingsTab), { ssr: false, loading: () => <TabSkeleton /> });
 const SiteVisitsTab = dynamic(() => import("@/components/project/SiteVisitsTab").then((m) => m.SiteVisitsTab), { ssr: false, loading: () => <TabSkeleton /> });
 const CalendarTab = dynamic(() => import("@/components/project/CalendarTab").then((m) => m.CalendarTab), { ssr: false, loading: () => <TabSkeleton /> });
+const ProjectCostsTab = dynamic(() => import("@/components/expenses/ProjectCostsTab").then((m) => m.ProjectCostsTab), { ssr: false, loading: () => <TabSkeleton /> });
 const PaymentsTab = dynamic(() => import("@/components/payments/PaymentsTab").then((m) => m.PaymentsTab), { ssr: false, loading: () => <TabSkeleton /> });
 const EditProjectDrawer = dynamic(() => import("@/components/project/EditProjectDrawer").then((m) => m.EditProjectDrawer), { ssr: false });
 const NewTaskDrawer = dynamic(() => import("@/components/drawers/NewTaskDrawer").then((m) => m.NewTaskDrawer), { ssr: false });
@@ -52,6 +53,7 @@ const TABS = [
   { id: "site-visits", label: "Site Visits" },
   { id: "calendar",    label: "Calendar" },
   { id: "payments",    label: "Payments" },
+  { id: "costs",       label: "Costs" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -218,7 +220,7 @@ export default function ProjectDetailPage() {
   // Payments: Admin, Accounts and the Team Lead of this project (the API checks the same).
   // Payments: Admin and Accounts only (owner, 2026-12-15). Others only see "Waiting for payment" on a held stage.
   const showPayments = !!firm?.enabledFeatures?.includes("FINANCE") && canSeeMoney(user?.role);
-  const tabs = TABS.filter((t) => t.id !== "payments" || showPayments);
+  const tabs = TABS.filter((t) => (t.id !== "payments" && t.id !== "costs") || showPayments);
 
   const client = clients.find((c) => c.id === project?.clientId);
 
@@ -445,6 +447,9 @@ export default function ProjectDetailPage() {
         );
       case "payments":
         if (showPayments) return <PaymentsTab projectId={project.id} />;
+      // falls through: somebody without access who opened the link
+      case "costs":
+        if (showPayments) return <ProjectCostsTab projectId={project.id} projectName={project.name} />;
       // falls through: somebody without access who opened the link
       default:
         return (
