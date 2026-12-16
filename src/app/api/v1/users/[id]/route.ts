@@ -15,7 +15,8 @@ export const GET = withAuth(async (ctx, req: any, { params }: any) => {
     }
     return NextResponse.json({ data: user });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    // Anything else goes to withAuth, which maps input errors to 422, duplicates to 409 and hides database details (SET-03).
+    throw error;
   }
 });
 
@@ -36,6 +37,7 @@ export const PATCH = withAuth(async (ctx, req: any, { params }: any) => {
     if (error.message === "Not found") {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    // Anything else goes to withAuth, which maps input errors to 422, duplicates to 409 and hides database details (SET-03).
+    throw error;
   }
 });
