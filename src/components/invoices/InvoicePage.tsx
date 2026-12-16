@@ -23,7 +23,7 @@ const STATES = Object.entries(GST_STATES).sort((a, b) => a[1].localeCompare(b[1]
 const num = (s: string) => (Number.isFinite(Number(s)) ? Number(s) : 0);
 const iconButton = { minHeight: 38, width: 34, padding: 0, display: "grid", placeItems: "center", background: "transparent", border: 0, color: C.muted, cursor: "pointer" } as const;
 let nextKey = 0;
-interface Line { key: number; milestoneId: string | null; description: string; amount: string }
+interface Line { key: number; milestoneId: string | null; expenseId: string | null; description: string; amount: string }
 
 function Problems({ i, firmSlug, onSettings }: { i: InvoiceView; firmSlug: string; onSettings: () => void }) {
   if (!i.problems.length) return null;
@@ -45,16 +45,18 @@ function DraftEditor({ i, firmSlug }: { i: InvoiceView; firmSlug: string }) {
   const router = useRouter();
   const act = useInvoiceAction(i.id);
   const [f, setF] = useState(() => ({ ...i.buyer, invoiceDate: i.invoiceDate, dueDate: i.dueDate, notes: i.notes }));
-  const [lines, setLines] = useState<Line[]>(() => i.lines.map((l) => ({ key: ++nextKey, milestoneId: l.milestoneId, description: l.description, amount: String(l.amount) })));
+  const [lines, setLines] = useState<Line[]>(() => i.lines.map((l) => ({ key: ++nextKey, milestoneId: l.milestoneId, expenseId: l.expenseId, description: l.description, amount: String(l.amount) })));
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState<"issue" | "delete" | null>(null);
   const [settings, setSettings] = useState(false);
   const busy = act.save.isPending || act.issue.isPending || act.remove.isPending;
-  const amountOf = (l: Line) => (l.milestoneId ? i.available.find((m) => m.id === l.milestoneId)?.amount ?? num(l.amount) : num(l.amount));
+  const amountOf = (l: Line) => (l.milestoneId ? i.available.find((m) => m.id === l.milestoneId)?.amount ?? num(l.amount)
+    : l.expenseId ? i.availableExpenses.find((x) => x.id === l.expenseId)?.amount ?? num(l.amount) : num(l.amount));
   const totals = invoiceTotals(lines.map(amountOf), { gstin: i.seller.gstin, stateCode: i.seller.stateCode, gstRate: i.draftGstRate }, f.stateCode);
   const unused = i.available.filter((m) => !lines.some((l) => l.milestoneId === m.id));
+  const unusedExpenses = i.availableExpenses.filter((x) => !lines.some((l) => l.expenseId === x.id));
 
-  const body = () => ({ version: i.version, invoiceDate: f.invoiceDate, dueDate: f.dueDate, notes: f.notes, buyer: { name: f.name, address: f.address, gstin: f.gstin, stateCode: f.stateCode }, lines: lines.map(({ milestoneId, description, amount }) => ({ milestoneId, description, amount })) });
+  const body = () => ({ version: i.version, invoiceDate: f.invoiceDate, dueDate: f.dueDate, notes: f.notes, buyer: { name: f.name, address: f.address, gstin: f.gstin, stateCode: f.stateCode }, lines: lines.map(({ milestoneId, expenseId, description, amount }) => ({ milestoneId, expenseId, description, amount })) });
   const save = async (e?: FormEvent) => {
     e?.preventDefault();
     if (busy) return null;
@@ -105,8 +107,8 @@ function DraftEditor({ i, firmSlug }: { i: InvoiceView; firmSlug: string }) {
             {lines.map((l) => (
               <div key={l.key} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 140px 34px", gap: 8, alignItems: "center" }}>
                 <input aria-label="Description" style={input} required maxLength={300} value={l.description} onChange={(e) => setLine(l.key, { description: e.target.value })} />
-                {l.milestoneId
-                  ? <div style={{ fontSize: 13, color: C.text, textAlign: "right" }} title="From the payment schedule">{inr(amountOf(l))}</div>
+                {l.milestoneId || l.expenseId
+                  ? <div style={{ fontSize: 13, color: C.text, textAlign: "right" }} title={l.expenseId ? "An approved expense" : "From the payment schedule"}>{inr(amountOf(l))}</div>
                   : <input aria-label="Amount" style={{ ...input, textAlign: "right" }} inputMode="decimal" required value={l.amount} onChange={(e) => setLine(l.key, { amount: e.target.value })} placeholder="Amount" />}
                 <button type="button" aria-label={`Remove ${l.description || "line"}`} style={iconButton} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><X size={16} /></button>
               </div>
@@ -116,12 +118,18 @@ function DraftEditor({ i, firmSlug }: { i: InvoiceView; firmSlug: string }) {
           {lines.length < MAX_LINES && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
               {unused.length > 0 && (
-                <select aria-label="Add a payment of the schedule" style={{ ...input, width: "auto", minWidth: 220 }} value="" onChange={(e) => { const m = unused.find((x) => x.id === e.target.value); if (m) setLines((ls) => [...ls, { key: ++nextKey, milestoneId: m.id, description: m.name, amount: String(m.amount) }]); }}>
+                <select aria-label="Add a payment of the schedule" style={{ ...input, width: "auto", minWidth: 220 }} value="" onChange={(e) => { const m = unused.find((x) => x.id === e.target.value); if (m) setLines((ls) => [...ls, { key: ++nextKey, milestoneId: m.id, expenseId: null, description: m.name, amount: String(m.amount) }]); }}>
                   <option value="">Add a payment of the schedule…</option>
                   {unused.map((m) => <option key={m.id} value={m.id}>{m.name} ({inr(m.amount)})</option>)}
                 </select>
               )}
-              <button type="button" style={{ ...btn(false), display: "inline-flex", alignItems: "center", gap: 6 }} onClick={() => setLines((ls) => [...ls, { key: ++nextKey, milestoneId: null, description: "", amount: "" }])}><Plus size={14} /> Other line</button>
+              {unusedExpenses.length > 0 && (
+                <select aria-label="Add an expense to charge" style={{ ...input, width: "auto", minWidth: 220 }} value="" onChange={(e) => { const x = unusedExpenses.find((y) => y.id === e.target.value); if (x) setLines((ls) => [...ls, { key: ++nextKey, milestoneId: null, expenseId: x.id, description: x.label, amount: String(x.amount) }]); }}>
+                  <option value="">Expenses to charge ({unusedExpenses.length})…</option>
+                  {unusedExpenses.map((x) => <option key={x.id} value={x.id}>{x.label} ({inr(x.amount)})</option>)}
+                </select>
+              )}
+              <button type="button" style={{ ...btn(false), display: "inline-flex", alignItems: "center", gap: 6 }} onClick={() => setLines((ls) => [...ls, { key: ++nextKey, milestoneId: null, expenseId: null, description: "", amount: "" }])}><Plus size={14} /> Other line</button>
             </div>
           )}
         </div>

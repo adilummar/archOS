@@ -48,7 +48,8 @@ export function parseInvoiceSettings(body: unknown): InvoiceSettingsInput {
 
 // ── A draft ─────────────────────────────────────────────────────────────────────────────────────
 
-export interface LineInput { milestoneId: string | null; description: string; amount: number }
+/** A line is a payment of the schedule, an approved expense charged to the client (step 5), or a free line. */
+export interface LineInput { milestoneId: string | null; expenseId: string | null; description: string; amount: number }
 export interface DraftInput {
   invoiceDate: string; dueDate: string; notes: string; version: string;
   buyer: { name: string; address: string; gstin: string; stateCode: string };
@@ -68,13 +69,17 @@ export function parseDraft(body: unknown): DraftInput {
   const lines = b.lines.map((raw, i): LineInput => {
     const l = asObject(raw ?? {});
     const milestoneId = typeof l.milestoneId === "string" && l.milestoneId ? l.milestoneId : null;
+    const expenseId = !milestoneId && typeof l.expenseId === "string" && l.expenseId ? l.expenseId : null;
     const description = parseText(l.description, `The description of line ${i + 1}`, 300, true);
-    const amount = milestoneId ? 0 : parseAmount(l.amount, `The amount of "${description}"`);
-    if (!milestoneId && amount <= 0) throw inputError(`Enter an amount for "${description}"`);
-    return { milestoneId, description, amount };
+    const linked = !!(milestoneId || expenseId);
+    const amount = linked ? 0 : parseAmount(l.amount, `The amount of "${description}"`);
+    if (!linked && amount <= 0) throw inputError(`Enter an amount for "${description}"`);
+    return { milestoneId, expenseId, description, amount };
   });
   const ids = lines.flatMap((l) => l.milestoneId ?? []);
   if (new Set(ids).size !== ids.length) throw inputError("A payment can be on the invoice only once");
+  const exp = lines.flatMap((l) => l.expenseId ?? []);
+  if (new Set(exp).size !== exp.length) throw inputError("An expense can be on the invoice only once");
   return {
     invoiceDate, dueDate, notes: parseText(b.notes, "Notes", 600, false), version: typeof b.version === "string" ? b.version : "",
     buyer: {
