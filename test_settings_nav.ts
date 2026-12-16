@@ -2,6 +2,7 @@
  * Settings sidebar structure and role filter (pure). Run: .\scripts\predeploy-check.ps1 -Tests test_settings_nav.ts
  */
 import { SETTINGS_NAV_GROUPS, getVisibleSettingsNav, normalizeSettingsSection, resolveActiveSection, TEAM_LEAD_SECTIONS } from "./src/lib/settings-nav";
+import { canManageTemplates } from "./src/lib/template-permissions";
 
 let passed = 0, failed = 0;
 function assert(c: boolean, m: string) { if (c) { passed++; console.log(`  ✓ ${m}`); } else { failed++; console.error(`  ✗ ${m}`); } }
@@ -45,5 +46,8 @@ assert(resolveActiveSection("notifications", "team_lead") === "notifications", "
 assert(resolveActiveSection("project-templates", "team_lead") === "project-templates", "team lead: templates opens");
 assert(resolveActiveSection("bogus", "admin") === "general-profile" && resolveActiveSection(null, "admin") === "general-profile", "admin: unknown or missing -> general-profile");
 
+// ROLE-01: one rule for the screen and the server: Admin and super_admin manage templates, nobody else.
+for (const r of ["admin", "super_admin"]) assert(canManageTemplates(r), `${r} manages templates`);
+for (const r of ["team_lead", "staff", "accounts", undefined, null, ""]) assert(!canManageTemplates(r as any), `${String(r)} sees templates read-only`);
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

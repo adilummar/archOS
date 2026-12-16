@@ -13,6 +13,7 @@ import { createManyChunked, createdAtSequence } from "@/lib/batch-writes";
 import { seedDefaultCategoriesIfEmpty } from "./category.service";
 import { recordFeeChangeTx } from "./payment.service";
 import { canViewProjectFinance, redactProjectFinance, redactTemplateFinance, stripProjectFinanceInput } from "@/lib/project-finance";
+import { canManageTemplates } from "@/lib/template-permissions";
 import {
   CREATE_STATUSES,
   PROJECT_CODE_PREFIX,
@@ -1919,8 +1920,15 @@ export async function getTemplatesByFirm(ctx: AuthContext, _firmId?: string): Pr
   });
 }
 
+function templateForbidden(action: string): Error {
+  const err = new Error(`Only an Admin can ${action} templates.`) as Error & { statusCode: number; safe: boolean };
+  err.statusCode = 403;
+  err.safe = true;
+  return err;
+}
+
 export async function createTemplate(ctx: AuthContext, data: CreateTemplateInput): Promise<ProjectTemplate> {
-  if (ctx.role !== "admin") throw new Error("Unauthorized: Only Admin can create templates");
+  if (!canManageTemplates(ctx.role)) throw templateForbidden("create");
   if (!data.name?.trim()) throw new Error("Template name is required");
 
   return withAuthTx(ctx, async (tx) => {
@@ -1955,7 +1963,7 @@ export async function updateFirmTemplate(
   templateId: string,
   data: UpdateTemplateInput
 ): Promise<ProjectTemplate> {
-  if (ctx.role !== "admin") throw new Error("Unauthorized: Only Admin can update templates");
+  if (!canManageTemplates(ctx.role)) throw templateForbidden("update");
 
   return withAuthTx(ctx, async (tx) => {
     const existing = await tx.projectTemplate.findFirst({
@@ -1999,9 +2007,7 @@ export async function updateFirmTemplate(
 }
 
 export async function deleteTemplate(ctx: AuthContext, templateId: string): Promise<ProjectTemplate> {
-  if (ctx.role !== "admin") {
-    throw new Error("Unauthorized: Only Admin can delete templates");
-  }
+  if (!canManageTemplates(ctx.role)) throw templateForbidden("delete");
   if (!templateId?.trim()) {
     throw new Error("Template ID is required");
   }
