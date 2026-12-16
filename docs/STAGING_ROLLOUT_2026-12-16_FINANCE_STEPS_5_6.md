@@ -1,6 +1,6 @@
 # Staging rollout 2026-12-16: rows 226-227 (expenses and profit, extra work)
 
-Staging only. Production is not part of this release. **Status: GATES A-C DONE 2026-12-16: staging runs `3702af2` with 45 migrations; server-side checks pass. Gate D (owner sign-in) not done.** Owner asked 2026-12-16: "push rows 226 and 227 to staging". Migrations need their
+Staging only. Production is not part of this release. **Status: ALL GATES DONE 2026-12-16: staging runs `3702af2` with 45 migrations. Gate D checked on the server (owner choice); screens not seen in a browser on staging.** Owner asked 2026-12-16: "push rows 226 and 227 to staging". Migrations need their
 own approval (CLAUDE.md), so Gates B and C wait for it.
 
 ## What ships
@@ -90,3 +90,18 @@ restore src/.next and restart; the dump restores the database if needed.
 ## Gate D: signed-in checks (owner signs in at the staging HTTPS address)
 Admin (archdemo), look only unless the owner wants test records: Expenses page, a project's Costs tab, Finance > Costs by month,
 Extra work page and a project's Payments tab section.
+
+### Gate D result (2026-12-16, owner: "Yes, do Gate D", then "Check on the server")
+The owner chose server-side checks instead of signing in. Read-only run through the app code for archdemo (1 Admin, 0 Accounts,
+3 Team Leads, 12 Staff), temporary files removed after; 12/12 PASS:
+- Admin: Expenses page in the manage view (To approve / All, 25 projects to choose); Costs by month 2026-12 loads (billed 0, no costs:
+  archdemo has no issued invoice); project Costs tab with profit (Metro Innovation Tech Campus: fee 64,00,000, staff time for 3 people,
+  nobody without a cost rate); Extra work page empty with 25 projects to start from; Payments tab Extra work section (can write, empty).
+- Team Leads Navas, Farhan, Zayan: own expenses only, Extra work list / project costs / costs by month refused (403), own project shows
+  the team view without the fee, another team's project 404.
+- Staff Asif, Shanas, Rayan: own expenses only, Extra work list and project costs refused, project team view without rows.
+- Accounts: archdemo has no Accounts user (checked locally and in the Gate C tests only). Invoice expense picker: no draft invoice in
+  archdemo (checked in tests only).
+- Built pages present (expenses, finance/costs, variation-orders, variation-orders/[voId]); unauthenticated /archdemo/expenses and
+  /archdemo/finance/costs 307 to login, /api/v1/expenses 401; RELEASE_COMMIT 3702af2, health 200. The new tables are still empty.
+- Not done: the screens in a browser on staging (local browser checks passed before the release); no test records created.
