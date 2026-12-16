@@ -93,7 +93,7 @@ export default function ClientLoginPage() {
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Building2 size={20} style={{ color: "var(--color-accent)" }} />
           <span style={{ fontSize: "var(--text-base)", fontWeight: 700, fontFamily: "var(--font-display)", color: "var(--color-text-primary)" }}>
-            ArchStudio
+            Arch OS
           </span>
           <span style={{ fontSize: "var(--text-sm)", color: "var(--color-text-muted)", marginLeft: 4 }}>
             Client Portal

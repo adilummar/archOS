@@ -29,7 +29,7 @@ export default function ClientInvoicesPage() {
   if (!portalSession) return null;
 
   const firm = firms[0]; // Assuming firm context is handled globally or derived
-  const currency = firm?.settings.defaultCurrency || "USD";
+  const currency = firm?.settings.defaultCurrency || "INR";
 
   // Filter invoices for this specific project and client
   const clientInvoices = invoices.filter(
@@ -37,7 +37,7 @@ export default function ClientInvoicesPage() {
   ).sort((a, b) => new Date(b.issuedDate).getTime() - new Date(a.issuedDate).getTime());
 
   const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat("en-US", {
+    return new Intl.NumberFormat("en-IN", {
       style: "currency",
       currency: currency,
     }).format(amount);
