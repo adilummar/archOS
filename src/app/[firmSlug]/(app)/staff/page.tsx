@@ -287,7 +287,7 @@ export default function StaffPage() {
             <div className="staff-label-caps" style={{ color: "#CFCAC4" }}>Active team</div>
             <div className="staff-flex-row" style={{ gap: 10, marginTop: 8, alignItems: "baseline" }}>
               <span className="staff-mono" style={{ fontSize: 32, fontWeight: 700, color: "#FFFFFF", lineHeight: 1 }}>
-                {activeCount}
+                {staffLoading ? <TileSkeleton /> : activeCount}
               </span>
               <span style={{ fontSize: 12, color: "#CFCAC4" }}>
                 {todayDisplay}
@@ -300,7 +300,7 @@ export default function StaffPage() {
             <div className="staff-label-caps" style={{ color: "#CFCAC4" }}>Present</div>
             <div className="staff-flex-row" style={{ gap: 10, marginTop: 8, alignItems: "baseline" }}>
               <span className="staff-mono" style={{ fontSize: 32, fontWeight: 700, color: "#9FE8B5", lineHeight: 1 }}>
-                {presentCount}
+                {staffLoading ? <TileSkeleton /> : presentCount}
               </span>
               <span style={{ fontSize: 12, color: "#CFCAC4" }}>
                 checked in
@@ -313,7 +313,7 @@ export default function StaffPage() {
             <div className="staff-label-caps" style={{ color: "#CFCAC4" }}>Late</div>
             <div className="staff-flex-row" style={{ gap: 10, marginTop: 8, alignItems: "baseline" }}>
               <span className="staff-mono" style={{ fontSize: 32, fontWeight: 700, color: "#FFC38A", lineHeight: 1 }}>
-                {lateCount}
+                {staffLoading ? <TileSkeleton /> : lateCount}
               </span>
               <span style={{ fontSize: 12, color: "#CFCAC4" }}>
                 after {firmOfficeStartTime}
@@ -326,7 +326,7 @@ export default function StaffPage() {
             <div className="staff-label-caps" style={{ color: "#CFCAC4" }}>Absent</div>
             <div className="staff-flex-row" style={{ gap: 10, marginTop: 8, alignItems: "baseline" }}>
               <span className="staff-mono" style={{ fontSize: 32, fontWeight: 700, color: "#FF9A8F", lineHeight: 1 }}>
-                {absentCount}
+                {staffLoading ? <TileSkeleton /> : absentCount}
               </span>
               <span style={{ fontSize: 12, color: "#CFCAC4" }}>
                 {onLeaveCount > 0 ? `${onLeaveCount} approved leave` : "no check-in"}
@@ -378,7 +378,7 @@ export default function StaffPage() {
               cursor: "pointer",
             }}
           >
-            All {totalCount}
+            All {staffLoading ? "…" : totalCount}
           </button>
 
           <button
@@ -391,7 +391,7 @@ export default function StaffPage() {
               cursor: "pointer",
             }}
           >
-            ● Present {presentCount}
+            ● Present {staffLoading ? "…" : presentCount}
           </button>
 
           <button
@@ -404,7 +404,7 @@ export default function StaffPage() {
               cursor: "pointer",
             }}
           >
-            ● Late {lateCount}
+            ● Late {staffLoading ? "…" : lateCount}
           </button>
 
           <button
@@ -417,7 +417,7 @@ export default function StaffPage() {
               cursor: "pointer",
             }}
           >
-            ● Absent {absentCount}
+            ● Absent {staffLoading ? "…" : absentCount}
           </button>
 
           {inactiveCount > 0 && (
@@ -431,7 +431,7 @@ export default function StaffPage() {
                 cursor: "pointer",
               }}
             >
-              ● Inactive {inactiveCount}
+              ● Inactive {staffLoading ? "…" : inactiveCount}
             </button>
           )}
 
@@ -815,5 +815,17 @@ export default function StaffPage() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Placeholder for a tile number while the team loads, so the tiles never read 0 first (STAFF-05). */
+function TileSkeleton() {
+  return (
+    <span
+      role="status"
+      aria-label="Loading"
+      className="animate-pulse"
+      style={{ display: "inline-block", width: 36, height: 30, borderRadius: 6, background: "rgba(255,255,255,0.08)", verticalAlign: "bottom" }}
+    />
   );
 }
