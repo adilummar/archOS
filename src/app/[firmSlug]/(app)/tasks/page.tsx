@@ -931,12 +931,16 @@ export default function TasksPage() {
 
             {/* My tasks toggle */}
             {user?.role !== "staff" && (
-              <label
+              <button
+                type="button"
+                aria-pressed={showMyTasksOnly}
+                onClick={() => handleMyTasksChange(!showMyTasksOnly)}
                 style={{
                   display: "flex",
                   alignItems: "center",
                   gap: 8,
                   fontSize: 13,
+                  fontFamily: "inherit",
                   color: showMyTasksOnly ? "#9FE8B5" : "#8A8580",
                   cursor: "pointer",
                   padding: "0 16px",
@@ -948,14 +952,8 @@ export default function TasksPage() {
                   transition: "all 150ms ease",
                 }}
               >
-                <input
-                  type="checkbox"
-                  checked={showMyTasksOnly}
-                  onChange={(e) => handleMyTasksChange(e.target.checked)}
-                  style={{ display: "none" }}
-                />
                 My tasks only
-              </label>
+              </button>
             )}
           </div>
         </div>

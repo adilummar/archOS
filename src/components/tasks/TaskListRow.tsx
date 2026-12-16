@@ -126,9 +126,18 @@ function TaskListRowImpl({ task, project, firmTimezone, todayLocalStr, onOpen, o
             fontSize: 13,
           }}
         >
-          {task.title}
+          {/* A real button carries keyboard focus and opens the drawer; the row's own click stays for the mouse (TASK-04). */}
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); onOpen(task.id); }}
+            style={{ all: "unset", cursor: "pointer", font: "inherit", color: "inherit", textDecoration: "inherit" }}
+            className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            {task.title}
+          </button>
           {workSeconds ? (
             <span title="Tracked work time on this task" style={{ marginLeft: 8, fontSize: 11, color: "#6FDC95" }}>
+              <span className="sr-only">, tracked time </span>
               {formatWorkSeconds(workSeconds)}
             </span>
           ) : null}
