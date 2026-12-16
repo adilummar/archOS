@@ -1,7 +1,7 @@
 // Pure rules for the Super Admin firm form and the middleware paths (no database).
 import { parsePhone, parseEmail, normalizeFirmName, parseFirmPatch, parseNewFirm, parseNewPlan, parsePlanPatch, parseSlug, slugifyFirmName, isReservedSlug } from "./src/lib/platform-firm-input";
 import { knownModules, MODULE_KEYS } from "./src/lib/modules";
-import { isPlatformPath, isPublicPath } from "./src/lib/public-paths";
+import { demoPortalsEnabled, isDemoPortalPath, isPlatformPath, isPublicPath } from "./src/lib/public-paths";
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, label: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}`); };
@@ -52,6 +52,10 @@ rejects(() => parseNewFirm({ name: "X", adminName: "A", adminEmail: "a@b.com", p
 console.log("[4] Which pages are public");
 for (const s of ["/client", "/client/login", "/client/x/files", "/contractor/dashboard", "/cda/login", "/api/auth/login", "/api/auth/super-admin/login", "/api/health", "/_next/data"]) check(isPublicPath(s), `${s} is public`);
 for (const s of ["/client-works/dashboard", "/clientele/projects", "/contractors-hub/staff", "/api/healthy", "/cda/dashboard", "/cda/login/x"]) check(!isPublicPath(s), `${s} needs a sign-in`);
+// PORT-01: the mock portals are closed unless ENABLE_DEMO_PORTALS=true.
+for (const s of ["/client", "/client/login", "/contractor/dashboard"]) check(isDemoPortalPath(s), `${s} is a demo portal path`);
+for (const s of ["/client-works/dashboard", "/clientele", "/cda/login"]) check(!isDemoPortalPath(s), `${s} is not a demo portal path`);
+check(!demoPortalsEnabled({}) && !demoPortalsEnabled({ ENABLE_DEMO_PORTALS: "1" }) && demoPortalsEnabled({ ENABLE_DEMO_PORTALS: "true" }), "demo portals open only with ENABLE_DEMO_PORTALS=true");
 check(isPlatformPath("/super-admin") && isPlatformPath("/super-admin/firms") && isPlatformPath("/api/v1/platform/firms"), "Super Admin pages and APIs are recognised");
 check(!isPlatformPath("/super-admin-works/dashboard") && !isPlatformPath("/api/v1/platforms"), "similar names are not");
 

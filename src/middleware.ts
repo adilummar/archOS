@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getIronSession } from "iron-session";
 import { sessionOptions, type SessionData, platformSessionOptions, type PlatformSessionData } from "@/lib/session";
-import { isPlatformPath, isPublicPath } from "@/lib/public-paths";
+import { demoPortalsEnabled, isDemoPortalPath, isPlatformPath, isPublicPath } from "@/lib/public-paths";
 import { isReservedSlug } from "@/lib/platform-firm-input";
 
 export async function middleware(req: NextRequest) {
@@ -28,6 +28,11 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
+
+  // The mock client / contractor portals are closed unless a server opts in (PORT-01).
+  if (isDemoPortalPath(pathname) && !demoPortalsEnabled()) {
+    return new NextResponse("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+  }
 
   // Always allow public paths through
   if (isPublicPath(pathname)) {
