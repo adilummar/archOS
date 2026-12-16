@@ -682,7 +682,7 @@ export default function ProjectDetailPage() {
           {/* Navigation tabs */}
           <div
             ref={tabStripRef}
-            className="m-scroll"
+            className="m-scroll m-scroll-hint"
             style={{
               display: "flex",
               gap: 4,
