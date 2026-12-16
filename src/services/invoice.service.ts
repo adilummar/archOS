@@ -57,6 +57,8 @@ export interface InvoiceView extends InvoiceListRow {
     creditNotes: Array<{ id: string; number: string; noteDate: string; taxable: number; total: number; reason: string }>;
     advance: number;
     canCancel: boolean;
+    /** Step 3c: payment reminders sent for this invoice, newest first. */
+    reminders: Array<{ sentOn: string; channel: "whatsapp" | "email" | "other"; by: string }>;
   };
 }
 
@@ -156,9 +158,10 @@ async function freeMilestones(tx: AuthTx, firmId: string, projectId: string, exc
 
 /** Receipts (per receipt, what is on this invoice now) and credit notes of an invoice, and the advance its project holds. */
 async function moneyOn(tx: AuthTx, firmId: string, invoiceId: string, projectId: string, issued: boolean): Promise<InvoiceView["money"]> {
-  const [allocations, notes] = await Promise.all([
+  const [allocations, notes, reminders] = await Promise.all([
     tx.receiptAllocation.findMany({ where: { firmId, invoiceId, receipt: { status: "issued" } }, select: { amount: true, receipt: { select: { id: true, number: true, receivedOn: true } } } }),
     tx.creditNote.findMany({ where: { firmId, invoiceId }, orderBy: [{ financialYear: "asc" }, { sequence: "asc" }], select: { id: true, number: true, noteDate: true, taxable: true, total: true, reason: true } }),
+    issued ? tx.invoiceReminder.findMany({ where: { firmId, invoiceId }, orderBy: [{ sentOn: "desc" }, { createdAt: "desc" }], take: 50, select: { sentOn: true, channel: true, createdBy: { select: { name: true } } } }) : Promise.resolve([]),
   ]);
   const per = new Map<string, { id: string; number: string; receivedOn: string; amount: number }>();
   for (const a of allocations) {
@@ -170,6 +173,7 @@ async function moneyOn(tx: AuthTx, firmId: string, invoiceId: string, projectId:
   return {
     receipts, creditNotes: notes.map((c) => ({ ...c, taxable: n(c.taxable), total: n(c.total) })), advance,
     canCancel: issued && !receipts.length && !notes.length,
+    reminders: reminders.map((r) => ({ sentOn: r.sentOn, channel: r.channel as "whatsapp" | "email" | "other", by: r.createdBy.name })),
   };
 }
 
