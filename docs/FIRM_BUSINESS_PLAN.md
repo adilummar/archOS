@@ -3,7 +3,7 @@
 Asked for by the owner on 2026-12-11: "for a firm they need accounts related things also crm also like new lead conversion, also payments also
 milestone based payments, and much more". Status: owner accepted every suggestion on 2026-12-11. Step 1 is built
 locally (b7d4f16, migration 20261221_clients_leads) and step 2 too (01a8540, migration 20261222_payment_schedule), both on staging since 2026-12-11 (01a8540). The modules CRM and FINANCE are on for archdemo only.
-Step 3a (invoices) is on staging since 2026-12-14. Step 3b (payments received, TDS, advances, credit notes; migration 20261225_receipts) and the payment hold (migration 20261226) are on staging since 2026-12-15 (9c8e879); numbers are RC/yy-yy/nnnn and CN/yy-yy/nnnn without the firm prefix (GST 16-character limit). Step 3c (who owes what, statements, reminders, overdue alert; migration 20261228_invoice_reminders) is built locally 2026-12-16 (TASKS row 221), migration applied to local archos_cr_test only, not on staging. Steps 4 to 6 are not built.
+Step 3a (invoices) is on staging since 2026-12-14. Step 3b (payments received, TDS, advances, credit notes; migration 20261225_receipts) and the payment hold (migration 20261226) are on staging since 2026-12-15 (9c8e879); numbers are RC/yy-yy/nnnn and CN/yy-yy/nnnn without the firm prefix (GST 16-character limit). Step 3c (who owes what, statements, reminders, overdue alert; migration 20261228_invoice_reminders) is built locally 2026-12-16 (TASKS row 221), migration applied to local archos_cr_test only, not on staging. Step 4 (proposals; migration 20261229_proposals) is built locally 2026-12-16 (TASKS row 224), migration applied to local archos_cr_test only, not on staging. Steps 5 and 6 are not built.
 
 This is the firm's own business with its clients. It is separate from Super Admin billing (ARCH OS invoicing the firms, docs/SAAS_PLAN.md).
 
@@ -72,7 +72,7 @@ Advances are kept against the client and project and used up on the next invoice
 - **Who owes what:** outstanding per client and project, by age (0-30, 31-60, 61-90, over 90 days). Client statement.
 - **Finance dashboard:** billed, received, outstanding, ready to bill, expected in the next 30 days.
 
-### Step 4. Proposals
+### Step 4. Proposals: DONE locally 2026-12-16 (see "Step 4 decisions" below)
 - Scope, what is included and not included, fee, payment schedule, validity date, terms. Printable, numbered, with versions (R0, R1).
 - Accepted: the fee and schedule go straight into the project (steps 1 and 2). Firms can keep standard texts.
 
@@ -147,3 +147,11 @@ in step 3 (salaries come later, question 3).
 | 8 | Invoice numbers | Firm's own prefix, restart each April (CDA/26-27/0001) | Decided 2026-12-12: as suggested |
 | 9 | Money received before an invoice | Kept as an advance, used on the next invoice | Decided 2026-12-12: as suggested |
 | 10 | Correcting an issued invoice | Cancel in 3a, credit notes in 3b | Decided 2026-12-12: as suggested |
+
+## Step 4 decisions (owner, 2026-12-16)
+- Admin and Accounts write and see proposals. The person a lead is given to (Team Lead, Staff) sees only "PR/26-27/0001 R1: Sent" on the lead, never the fee or the schedule.
+- Drafts have no number. "Mark as sent" gives R0 the next number of the firm's series (PR/yy-yy/nnnn, from the proposal date, restarting each April) and locks it (database trigger). A change makes R1, a draft copy with the same number; sending it marks R0 replaced. One draft at a time per lead.
+- The fee is a fixed amount or a percentage of the estimated construction cost (the app works out the fee). GST is shown on top at the invoice settings' rate; a firm without a GSTIN shows none.
+- "Client accepted" records the day, how (signed copy, email, WhatsApp, other) and a note, and marks the lead Won (cannot be undone). The project made from the lead gets the accepted fee (kept in the fee history) and the construction cost, and its payment schedule editor starts with the proposal's payments, still to be checked and saved.
+- Standard texts (scope, included, not included, terms, days valid) are kept per firm; Admin changes them, Accounts reads them. The app sends nothing: the firm prints or saves the PDF and sends it.
+- A lead with a sent proposal cannot be deleted (mark it lost instead); its drafts go with it.

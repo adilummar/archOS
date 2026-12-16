@@ -54,6 +54,7 @@ See docs/handoff/DECISIONS_LOG.md.
 | Payment schedules and the Finance page (module FINANCE) | Database since 2026-12-11: amounts Admin + Accounts only (src/lib/payments.ts) |
 | Invoices to clients (module FINANCE) | Database since 2026-12-12 (step 3a, on staging): invoice.service.ts, locked once issued (trigger) |
 | Payments received, TDS, advances, credit notes (module FINANCE) | Database since 2026-12-14 (local, step 3b): receipt.service.ts, Admin + Accounts only, locked by triggers (receipts only cancel) |
+| Proposals to leads (module CRM) | Database since 2026-12-16 (local, step 4): proposal.service.ts, Admin + Accounts only, sent = locked by trigger, revisions R0/R1; the accepted fee and schedule go into the project made from the lead |
 | RFI, change requests, VOs, files, chat, punch list | Zustand mock (placeholder; flag-gated, permanent 'Sample data' banner) |
 | Alert Centre (was Notifications) | Database: computed on read from live data (src/lib/alerts.ts + alert.service.ts); rules (AlertRule) and per-person read/snooze (AlertState) stored; flag-gated ALERTS (bell count and page; "coming soon" page without it). No email/push yet. The old Time Tracker is retired |
 | Client portal, contractor portal | Zustand mock, simulated auth |
