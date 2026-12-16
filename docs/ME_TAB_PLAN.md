@@ -107,7 +107,7 @@ Staff panel's project cards and upcoming blocks moved over unchanged, so nothing
 
 **Status 2026-12-16: DONE locally** (7e3d42e; TASKS row 220). On time = handed in (firm day) on or before the current due
 date; for a task that went through review, "handed in" is its last submission, not the approval (src/lib/my-done.ts). Shown
-per task only: no totals or percentages until step 6. Owner to confirm this definition before step 6. Not on staging.
+per task only: no totals or percentages until step 6. Owner confirmed this definition 2026-12-16 ("handed in", not the approval date); step 6 uses it. Not on staging.
 
 ### Step 5: My Attendance + My Leave tabs
 - Attendance: month calendar, each day present / late / absent / on leave / holiday / weekly off; hours per day;
