@@ -28,7 +28,7 @@ export const ALERT_RULE_KEYS = [
   "task_submitted", "task_returned", "task_approved", "task_mention",
   "leave_clash", "staff_load", "late_checkins",
   "visit_report_missing", "minutes_missing", "meeting_reminder",
-  "lead_follow_up", "payment_ready",
+  "lead_follow_up", "payment_ready", "invoice_overdue",
   "escalation",
 ] as const;
 export type AlertRuleKey = (typeof ALERT_RULE_KEYS)[number];
@@ -79,6 +79,8 @@ export const ALERT_RULE_META: Record<AlertRuleKey, AlertRuleMeta> = {
   lead_follow_up: { label: "Lead follow-up due", area: "leads", kind: "watch", daysLabel: "days after the follow-up date (0 = on the day)", daysRange: [0, 14], feature: "CRM" },
   // Never with an amount. Accounts always receive it; a Team Lead sees it for the projects they lead; Staff never (alert.service scopes it).
   payment_ready: { label: "Payment ready to bill", area: "payments", kind: "watch", feature: "FINANCE" },
+  // Never with an amount. Only Admin and Accounts: nobody else is even sent the invoices (collections.service).
+  invoice_overdue: { label: "Invoice overdue", area: "payments", kind: "watch", daysLabel: "days after the due date (0 = the day after)", daysRange: [0, 60], feature: "FINANCE", fixedRecipients: "Admin and Accounts" },
   escalation: { label: "Unresolved alerts move up one level", area: null, kind: "setting", daysLabel: "days open before a warning becomes critical", daysRange: [1, 60] },
 };
 
@@ -105,6 +107,8 @@ export const ALERT_RULE_DEFAULTS: Record<AlertRuleKey, AlertRuleSetting> = {
   lead_follow_up: rule("lead_follow_up", 0, null, "warning", ["assignee"]),
   // "update": it does not become critical, because nothing can mark it as billed before the invoices exist (plan step 3).
   payment_ready: rule("payment_ready", null, null, "update", ["admin"]),
+  // Owner 2026-12-16: Admin + Accounts, the day after the due date, warning (critical after the escalation days).
+  invoice_overdue: rule("invoice_overdue", 0, null, "warning", []),
   // 7 days (owner 2026-12-10; the mockups said 3, which turned almost every alert critical on real data).
   escalation: rule("escalation", 7, null, "critical", []),
 };
@@ -173,6 +177,7 @@ export interface AlertLead {
 export interface AlertPayment { id: string; name: string; projectId: string; projectName: string; stageName: string | null;
   /** null = not known (the project was completed before its stage or date). */
   readyDay: string | null }
+export interface AlertOverdueInvoice { id: string; number: string; dueDate: string; projectId: string; projectName: string }
 /** A comment that mentions people; recipientIds = the mentioned people who can still open the task (the loader checks). */
 export interface AlertMention { commentId: string; taskId: string; taskTitle: string; projectId: string; projectName: string | null; authorId: string; at: Date; excerpt: string; recipientIds: string[] }
 export interface AlertProjectStatusChange { id: string; projectId: string; userId: string | null; at: Date; description: string }
@@ -199,6 +204,8 @@ export interface AlertInput {
   leads?: AlertLead[];
   /** Payments that can be billed now (absent = the firm has no Finance). */
   payments?: AlertPayment[];
+  /** Issued invoices past their due date that still ask for money (absent = not Finance, or not Admin / Accounts). */
+  overdueInvoices?: AlertOverdueInvoice[];
   /** Task comments inside the update window that mention someone (absent = none loaded). */
   mentions?: AlertMention[];
 }
@@ -206,7 +213,7 @@ export interface AlertInput {
 // ── Output ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** projectTasks = a project's task list (for alerts about several tasks of one project); id is the project id. */
-export interface AlertLink { kind: "task" | "projectTasks" | "project" | "meeting" | "siteVisit" | "staff" | "lead" | "payment"; id: string; projectId?: string | null }
+export interface AlertLink { kind: "task" | "projectTasks" | "project" | "meeting" | "siteVisit" | "staff" | "lead" | "payment" | "invoice"; id: string; projectId?: string | null }
 export interface Alert {
   /** Stable while the same problem lasts; a new occurrence of the same problem gets a new key (and is unread again). */
   key: string;
@@ -633,6 +640,23 @@ export function computeAlerts(input: AlertInput): AlertOutput {
         badge: null, projectId: m.projectId, projectName: m.projectName, subjectUserId: null,
         recipientIds: [...new Set([...resolve(rules.payment_ready.sentTo, { projectId: m.projectId }), ...accounts])],
         link: { kind: "payment", id: m.id, projectId: m.projectId }, dueDay: null,
+      });
+    }
+  }
+
+  // Invoice overdue: N days after the due date, while the invoice still asks for money. No amounts in the text.
+  if (on("invoice_overdue")) {
+    const money = input.people.filter((p) => p.role === "admin" || p.role === "accounts").map((p) => p.id);
+    const after = rules.invoice_overdue.days ?? 0;
+    for (const i of input.overdueInvoices ?? []) {
+      const fired = addDays(i.dueDate, after + 1);
+      if (fired > today) continue;
+      const late = dayDiff(i.dueDate, today);
+      push({
+        key: `invoice_overdue:${i.id}:${i.dueDate}`, rule: "invoice_overdue", firedDay: fired, firedAt: `${fired}T00:00:00.000Z`,
+        title: `Invoice overdue: ${i.number}`, detail: `It was due on ${dayLabel(i.dueDate)}, ${plural(late, "day")} ago, and is not fully paid.`,
+        badge: null, projectId: i.projectId, projectName: i.projectName, subjectUserId: null, recipientIds: money,
+        link: { kind: "invoice", id: i.id, projectId: i.projectId }, dueDay: i.dueDate,
       });
     }
   }

@@ -7,6 +7,7 @@ import { getAlertCentre, getUnreadAlertCount, setAlertState, getAlertRules, upda
 import { withAuthTx } from "./src/lib/db-tx";
 import { getTodayInTimezone } from "./src/lib/timezone";
 import { addDays } from "./src/lib/staff-calendar";
+import { ALERT_RULE_KEYS } from "./src/lib/alerts";
 
 const DAY = 86_400_000;
 const status = (code: number) => (e: any) => e?.statusCode === code;
@@ -112,7 +113,7 @@ async function main() {
 
   console.log("\n[rules]");
   const r0 = await getAlertRules(ctxOf(s1));
-  check(!r0.canEdit && r0.rules.every((x) => x.isDefault) && r0.rules.length === 17, "everyone can read the 17 rules (defaults); Staff cannot edit");
+  check(!r0.canEdit && r0.rules.every((x) => x.isDefault) && r0.rules.length === ALERT_RULE_KEYS.length, `everyone can read the ${ALERT_RULE_KEYS.length} rules (defaults); Staff cannot edit`);
   await expectError(() => updateAlertRules(ctxOf(s1), { rules: [{ key: "task_untouched", days: 20 }] }), status(403), "Staff cannot change rules");
   await expectError(() => updateAlertRules(ctxOf(lead), { rules: [{ key: "task_untouched", days: 20 }] }), status(403), "Team Lead cannot change rules");
   await expectError(() => updateAlertRules(ctxOf(admin), { rules: [{ key: "task_untouched", days: 0 }] }), status(422), "days out of range refused");

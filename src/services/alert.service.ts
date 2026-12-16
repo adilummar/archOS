@@ -9,12 +9,14 @@
  *  - Staff: only alerts addressed to them; their own load; activity about them.
  *  - Accounts: staff alerts only (late check-ins, leave clashes) with no project or task details.
  *  - Payments ready to bill: Admin, Accounts, and the Team Lead of the project (never an amount).
+ *  - Invoices overdue: Admin and Accounts only (never an amount); nobody else is sent the invoices at all.
  *  - Lead follow-ups: Admin, and the person who has the lead. Nobody else, whatever the rule says.
  */
 import type { AuthContext } from "./auth.service";
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { httpError } from "./event.service";
 import { readyPaymentsTx } from "./payment.service";
+import { overdueInvoicesTx } from "./collections.service";
 import { leadProjectScope, isLeadOfProject } from "@/lib/lead-scope";
 import { getTodayInTimezone } from "@/lib/timezone";
 import { addDays } from "@/lib/staff-calendar";
@@ -27,7 +29,7 @@ import {
 const isAdmin = (ctx: AuthContext) => ctx.role === "admin" || ctx.role === "super_admin";
 const COMPLETED = ["completed", "done", "approved"];
 /** Accounts may see these rules only, without project details. */
-const ACCOUNTS_RULES: readonly AlertRuleKey[] = ["late_checkins", "leave_clash", "payment_ready"];
+const ACCOUNTS_RULES: readonly AlertRuleKey[] = ["late_checkins", "leave_clash", "payment_ready", "invoice_overdue"];
 const UPCOMING_DAYS = 30;
 
 export interface AlertView extends Alert { toMe: boolean; read: boolean; snoozed: boolean }
@@ -114,7 +116,7 @@ async function loadSnapshot(tx: AuthTx, ctx: AuthContext, now: Date) {
   const stageIds = stages.map((s) => s.id);
   const visitIds = visits.map((v) => v.id);
   const monthStart = `${today.slice(0, 7)}-01`;
-  const [sessions, lastCycles, cycles, stageCounts, reports, leave, late, leads, payments] = await Promise.all([
+  const [sessions, lastCycles, cycles, stageCounts, reports, leave, late, leads, payments, overdueInvoices] = await Promise.all([
     taskIds.length ? tx.taskWorkSession.groupBy({ by: ["taskId"], where: { taskId: { in: taskIds } }, _max: { startedAt: true, endedAt: true } }) : none,
     taskIds.length ? tx.taskReviewCycle.groupBy({ by: ["taskId"], where: { taskId: { in: taskIds } }, _max: { createdAt: true } }) : none,
     taskIds.length ? tx.taskReviewCycle.findMany({
@@ -135,6 +137,7 @@ async function loadSnapshot(tx: AuthTx, ctx: AuthContext, now: Date) {
       select: { id: true, name: true, followUpDate: true, followUpNote: true, ownerId: true, createdById: true },
     }) : none,
     features.includes("FINANCE") ? readyPaymentsTx(tx, ctx, today, tz) : none,
+    features.includes("FINANCE") ? overdueInvoicesTx(tx, ctx, today) : none,
   ]);
 
   // Comments that mention the viewer (only their own mentions are loaded: a mention is personal, even for Admins).
@@ -194,6 +197,7 @@ async function loadSnapshot(tx: AuthTx, ctx: AuthContext, now: Date) {
     lateCounts: late.map((l) => ({ userId: l.userId, count: l._count._all })),
     leads: leads.map((l) => ({ ...l, followUpDate: l.followUpDate!, ownerId: people.some((p) => p.id === l.ownerId) ? l.ownerId : null })),
     payments,
+    overdueInvoices,
     mentions,
     projectStatusChanges: statusLogs.filter((s) => s.projectId).map((s) => ({ id: s.id, projectId: s.projectId as string, userId: s.userId, at: s.createdAt, description: s.description })),
   };
