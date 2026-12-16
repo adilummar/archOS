@@ -12,7 +12,7 @@ import { firmStatusOf, SUBSCRIPTION_SELECT } from "@/services/subscription.servi
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { email, password } = body as { email: string; password: string };
+    const { email, password, firmSlug } = body as { email: string; password: string; firmSlug?: unknown };
 
     if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
       return NextResponse.json(
@@ -48,7 +48,10 @@ export async function POST(req: NextRequest) {
     // 2. Verify the password first. Unknown, disabled and not-yet-activated accounts all give the same answer, in the same
     //    time, so this page never tells a stranger which accounts exist or which firms are suspended.
     const passwordMatch = await verifyPassword(password, user?.passwordHash);
-    if (!user || user.status !== "active" || !passwordMatch) {
+    // SEC-06: the sign-in page of one firm signs in only that firm's people. A mismatch gets the same answer as a wrong password,
+    // so this check tells nobody which firm an account belongs to. (A caller that sends no firmSlug is not checked.)
+    const wrongFirm = typeof firmSlug === "string" && !!user && user.firm.slug !== firmSlug.trim().toLowerCase();
+    if (!user || user.status !== "active" || !passwordMatch || wrongFirm) {
       return NextResponse.json(
         { error: "Invalid email or password." },
         { status: 401 }
