@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Role scoping of everything the Staff "My Work" panel reads, through the REAL API routes: a staff member only ever receives their own
  * tasks, time, attendance, leave and workspace; a colleague's data is refused or absent; meeting expense notes are never in the payload;

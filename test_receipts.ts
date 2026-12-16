@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Payments received, TDS, advances and credit notes (docs/FIRM_BUSINESS_PLAN.md step 3b, migration 20261225): rules, numbers, balances,
  * advances, credit notes, the database locks, who may do what, firm isolation and the routes.

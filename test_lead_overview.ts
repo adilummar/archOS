@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * GET /api/v1/lead/overview ("My Desk") through the REAL route. Rules under test:
  *   - Team Lead only: Admin, Accounts and Staff get 403.

@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Subscriptions, read-only enforcement, payments and invoices (docs/SAAS_PLAN.md step 3, migration 20261218_subscriptions_billing) against
  * the real local database. WRITES test rows: test_ws_kit refuses anything but archos_remed* / archos_cr_test.

@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Meetings and site visits (services + routes): lifecycle (create / edit / reschedule / cancel / held / amend / delete), role scoping,
  * tenant isolation, counts (held vs scheduled vs overdue), site reports, project cancel / delete hooks. Both kinds run from ONE table.

@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Team Lead task list (GET /api/v1/tasks). THE SCOPE RULE, stated once and checked against an independent SQL-style calculation:
  *

@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Adding a subtask uses the same authorization as toggling / deleting one (Admin, the project's lead or active-member lead, the assignee,
  * an ACTIVE member); everyone else, including a member who left the project, is refused, and another firm's task is "not found".

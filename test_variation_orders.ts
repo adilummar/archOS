@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Extra work (variation orders, docs/FIRM_BUSINESS_PLAN.md step 6, migration 20261231): rules, drafts, numbering, the lock in the
  * database, the client's answer (fee + fee history + one payment + end date), withdrawing, who may see what, firm isolation, deleting a

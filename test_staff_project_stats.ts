@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Per-project stats of one person for the Staff profile (getStaffProjectStats): tasks "theirs / project", their time on the
  * project (closed sessions + live open ones up to now, stale open sessions ignored), working now, and role scoping.

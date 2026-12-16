@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Personal and employment details (UserProfile) through the REAL routes: GET /api/v1/staff/{id}, PATCH {action:"profile"}, POST /api/v1/staff.
  * Admin: everything on anyone. The person: only their personal details (phone, date of birth, emergency contact, photo). Others: employment

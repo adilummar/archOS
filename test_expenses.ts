@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Expenses, consultant payments, fixed costs and project profit (docs/FIRM_BUSINESS_PLAN.md step 5, migration 20261230): rules, entering and
  * approving, the lock in the database, charging the client on an invoice (once), project costs and profit (Admin only), the firm's month,
