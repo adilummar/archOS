@@ -6,6 +6,7 @@
  *   row 2: Timer · Active project · This week / This month activity
  * Every number comes from GET /api/v1/dashboard/summary (role-scoped, server computed) or the Alert Centre; nothing is invented.
  */
+import { activateProps } from "@/lib/a11y";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Coffee, LogOut, Play } from "lucide-react";
@@ -119,7 +120,7 @@ function OpenTasksCard({ summary, slug, role }: { summary: DashboardSummary | un
   const go = (path: string) => (e: React.MouseEvent) => { e.stopPropagation(); router.push(path); };
   return (
     <article className="t cursor-pointer col-span-1 md:col-span-2 flex flex-col" data-testid="pd-open-tasks"
-      onClick={() => router.push(`/${slug}/tasks`)} style={{ padding: "18px 20px", gap: 12, minHeight: 236 }}>
+      {...activateProps(() => router.push(`/${slug}/tasks`))} style={{ padding: "18px 20px", gap: 12, minHeight: 236 }}>
       <div className="flex items-start justify-between gap-3">
         <div>
           <div style={overline}>open tasks</div>
@@ -164,7 +165,7 @@ function NotificationsCard({ firmId, slug, alertsOn }: { firmId: string; slug: s
   const shown = (unread.length ? unread : mine.sort((a, b) => b.firedAt.localeCompare(a.firedAt))).slice(0, 4);
   return (
     <article className="t cursor-pointer col-span-1 flex flex-col" data-testid="pd-notifications"
-      onClick={() => router.push(`/${slug}/notifications`)} style={{ padding: "18px 20px", minHeight: 236 }}>
+      {...activateProps(() => router.push(`/${slug}/notifications`))} style={{ padding: "18px 20px", minHeight: 236 }}>
       <div style={{ ...cardTitle, textAlign: "right" }}>Notifications</div>
       {!alertsOn ? (
         <div className="s" style={{ marginTop: 10, textAlign: "right" }}>Alerts are not switched on for this firm.</div>
@@ -317,7 +318,7 @@ function ProjectCard({ summary, slug }: { summary: DashboardSummary | undefined;
   const router = useRouter();
   const p = summary?.projects;
   return (
-    <article className="t cursor-pointer col-span-1 flex flex-col" data-testid="pd-projects" onClick={() => router.push(`/${slug}/projects`)}
+    <article className="t cursor-pointer col-span-1 flex flex-col" data-testid="pd-projects" {...activateProps(() => router.push(`/${slug}/projects`))}
       style={{ padding: "18px 20px", minHeight: 236 }} title="At risk = the project has an overdue open task">
       <div className="s">active project</div>
       <div style={{ ...bigNum, marginTop: 2 }}>{p ? p.active : "—"}</div>
