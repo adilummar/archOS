@@ -68,6 +68,7 @@ A request that crosses into the next leave year counts each part in its own year
 Types with no limit show days taken only.
 
 ### Step 1: Leave module, data (migration + RLS)
+**Status 2026-12-16: DONE locally** (be88b81; migration 20261227 applied to archos_cr_test only; TASKS row 216).
 - Firm: `leaveYearStartMonth` (1), `allowHalfDayLeave` (true), `leaveOverBalance` ('warn' | 'block'),
   `leaveGrantBy` ('admin' | 'admin_and_lead').
 - `LeaveType` per firm: code (matches `LeaveRequest.type`), name, `yearlyDays` (null = no limit),
@@ -80,6 +81,7 @@ Types with no limit show days taken only.
 - Needs owner approval to apply on the local DB; staging needs a backup and separate approval.
 
 ### Step 2: Leave module, screens and rules
+**Status 2026-12-16: DONE locally** (1a21914 server, 43f9cd0 screens; TASKS rows 217-218). Not on staging.
 - Settings → Leave policy (replaces the single "annual entitlement" box).
 - Attendance → Leave balances tab (Admin; Team Lead sees their team, and gives extra leave only when allowed).
 - Request form: type list from the firm's active types, half-day tick, live "days / left after".
