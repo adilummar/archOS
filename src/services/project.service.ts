@@ -864,14 +864,15 @@ export async function getProjectStages(ctx: AuthContext, projectId: string) {
     } else if (ctx.role === "staff") {
       where.staffMembers = { some: { userId: ctx.userId, status: "active" } };
     } else {
-      return [];
+      throw new Error("Project not found");
     }
 
     const project = await tx.project.findFirst({
       where,
       select: { id: true },
     });
-    if (!project) return [];
+    // ISO-02: the same 404 as every other project sub-route, never an empty list, for a project this caller cannot see.
+    if (!project) throw new Error("Project not found");
 
     return tx.projectStage.findMany({
       where: {
