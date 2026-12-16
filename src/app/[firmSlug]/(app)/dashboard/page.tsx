@@ -4,6 +4,7 @@
  * Reference: docs/design/arch-os-dashboard.html & A · Obsidian (dark).pdf
  */
 
+import { activateProps } from "@/lib/a11y";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { format } from "date-fns";
@@ -252,7 +253,7 @@ export default function DashboardPage() {
              ========================================================================= */}
           <article
             className="m-dash-tasks t cursor-pointer col-span-1 md:col-span-2 lg:col-span-2 flex flex-col justify-between"
-            onClick={() => router.push(`/${params.firmSlug}/tasks`)}
+            {...activateProps(() => router.push(`/${params.firmSlug}/tasks`))}
             style={{
               padding: "18px 20px",
               gap: 16,
@@ -430,7 +431,7 @@ export default function DashboardPage() {
           {summary && !summary.canApprove ? (
             <article
               className="m-dash-stat t cursor-pointer col-span-1 flex flex-col justify-between"
-              onClick={() => router.push(`/${params.firmSlug}/tasks`)}
+              {...activateProps(() => router.push(`/${params.firmSlug}/tasks`))}
               style={{ padding: "18px 20px", minHeight: 236 }}
             >
               <div>
@@ -456,7 +457,7 @@ export default function DashboardPage() {
           ) : (
             <article
               className="m-dash-stat t cursor-pointer col-span-1 flex flex-col justify-between"
-              onClick={() => router.push(`/${params.firmSlug}/tasks?section=approvals`)}
+              {...activateProps(() => router.push(`/${params.firmSlug}/tasks?section=approvals`))}
               style={{ padding: "18px 20px", minHeight: 236 }}
             >
               <div>
@@ -626,7 +627,7 @@ export default function DashboardPage() {
           ) : (
           <article
             className="m-dash-stat t cursor-pointer col-span-1 flex flex-col justify-between"
-            onClick={() => router.push(`/${params.firmSlug}/projects`)}
+            {...activateProps(() => router.push(`/${params.firmSlug}/projects`))}
             style={{ padding: "18px 20px", minHeight: 236 }}
           >
             <div>
@@ -667,7 +668,7 @@ export default function DashboardPage() {
           {showStaffTile && (
           <article
             className={`m-dash-team t cursor-pointer col-span-1 md:col-span-2 ${user.role === "team_lead" ? "lg:col-span-3" : "lg:col-span-2"} flex flex-col justify-between`}
-            onClick={() => router.push(`/${params.firmSlug}/staff`)}
+            {...activateProps(() => router.push(`/${params.firmSlug}/staff`))}
             style={{ padding: "16px 18px", gap: 8, minHeight: 236 }}
           >
             <div className="r" style={{ justifyContent: "space-between" }}>
