@@ -1064,13 +1064,13 @@ function AttendanceHoursSection() {
           </p>
           <ul style={{ margin: 0, padding: "0 0 0 18px", display: "flex", flexDirection: "column", gap: 4 }}>
             <li style={{ fontSize: "var(--text-xs)", color: "var(--color-text-secondary)", lineHeight: 1.5 }}>
-              <strong>One Session Per Day:</strong> Each employee has exactly one authoritative attendance session per firm-local date.
+              <strong>One check-in a day:</strong> Each person has one attendance record for each day, counted in the firm's time zone.
             </li>
             <li style={{ fontSize: "var(--text-xs)", color: "var(--color-text-secondary)", lineHeight: 1.5 }}>
-              <strong>Break & Idle Time:</strong> Pauses and meal breaks are tracked in non-overlapping intervals and excluded from billable active work.
+              <strong>Breaks:</strong> Breaks and pauses are recorded separately and do not count as working time.
             </li>
             <li style={{ fontSize: "var(--text-xs)", color: "var(--color-text-secondary)", lineHeight: 1.5 }}>
-              <strong>Automatic Checkout Prevention:</strong> Sessions unclosed at midnight trigger an administrative missed checkout preview for correction.
+              <strong>Missed check-outs:</strong> If someone is still checked in at midnight, the day is marked as a missed check-out for an Admin to correct.
             </li>
           </ul>
         </div>
@@ -2653,37 +2653,6 @@ function SettingsContent() {
         </div>
 
         <nav aria-label="Settings navigation" className="m-hide w-full md:w-[240px] shrink-0 border-b md:border-b-0 md:border-r border-[#2B2B2B] p-4 md:py-6 md:px-3 flex flex-row md:flex-col items-center md:items-stretch gap-1.5 overflow-x-auto md:overflow-y-auto whitespace-nowrap sticky top-0 md:h-[calc(100vh-52px)] z-10 bg-[#0B0B0B]">
-          <Link
-            href={`/${firmSlug}/dashboard`}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              padding: "8px 12px",
-              marginBottom: 8,
-              borderRadius: "8px",
-              border: "1px solid #2B2B2B",
-              background: "rgba(255, 255, 255, 0.04)",
-              color: "#CFCAC4",
-              fontSize: "12px",
-              fontWeight: 500,
-              textDecoration: "none",
-              transition: "all var(--duration-fast)",
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = "rgba(255, 255, 255, 0.08)";
-              e.currentTarget.style.color = "#FFFFFF";
-              e.currentTarget.style.borderColor = "#3D3D3D";
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = "rgba(255, 255, 255, 0.04)";
-              e.currentTarget.style.color = "#CFCAC4";
-              e.currentTarget.style.borderColor = "#2B2B2B";
-            }}
-          >
-            <ArrowLeft size={14} strokeWidth={1.8} />
-            <span>Back to Dashboard</span>
-          </Link>
 
           <p
             style={{
@@ -2792,7 +2761,7 @@ function SettingsContent() {
                 <span>Back to Dashboard</span>
               </Link>
             </div>
-            <h1
+            <h2
               style={{
                 fontSize: "clamp(20px, 2vw, 26px)",
                 fontFamily: "var(--font-display)",
@@ -2803,7 +2772,7 @@ function SettingsContent() {
               }}
             >
               Settings
-            </h1>
+            </h2>
             <p
               style={{
                 fontSize: "var(--text-sm)",
