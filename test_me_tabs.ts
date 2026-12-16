@@ -17,7 +17,8 @@ eq(meHrefFromMyDesk("acme", "tab=schedule"), "/acme/me?tab=schedule", "schedule 
 eq(meHrefFromMyDesk("acme", "tab=nonsense"), "/acme/me", "unknown tab → Today");
 eq(meHrefFromMyDesk("acme", "tab=tasks&x=1"), "/acme/me?x=1&tab=work", "other params kept");
 eq(meHrefFromMyDesk("acme", "?tab=team"), "/acme/me?tab=team", "leading ? accepted");
-check(ME_TAB_IDS.join() === "today,work,projects,team,schedule", "tab ids");
+check(ME_TAB_IDS.join() === "today,work,attendance,leave,projects,team,schedule", "tab ids");
+eq(meHrefFromMyDesk("acme", "tab=attendance"), "/acme/me", "a Me-only tab name is not an old My Desk tab");
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

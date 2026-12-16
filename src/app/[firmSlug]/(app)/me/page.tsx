@@ -31,6 +31,8 @@ import { groupPendingTasks, pickNextUp, summarizeMyWork, nextEventByProject, PEN
 import { ME_TAB_IDS, type MeTabId } from "@/lib/me-tabs";
 import { OVERVIEW_IN_REVIEW_STATUSES } from "@/lib/task-overview";
 import { MeDoneList } from "@/components/me/MeDoneList";
+import { MyAttendanceTab } from "@/components/me/MyAttendanceTab";
+import { MyLeaveTab } from "@/components/me/MyLeaveTab";
 
 const TaskDrawer = dynamic(() => import("@/components/drawers/TaskDrawer").then((m) => m.TaskDrawer), { ssr: false });
 
@@ -38,9 +40,11 @@ const C = { card: "#111111", border: "#2B2B2B", text: "#F5F2EB", muted: "#8C877D
 const GROUP_COLOR: Record<PendingGroupId, string> = { overdue: C.warn, due_today: C.amber, rework: C.amber, blocked: C.warn, due_week: C.sub, in_progress: C.blue, in_review: C.muted, not_started: C.muted };
 const OPEN_BY_DEFAULT: PendingGroupId[] = ["overdue", "due_today", "rework", "blocked"];
 
-const TAB_LABEL: Record<MeTabId, string> = { today: "Today", work: "My Work", projects: "My Projects", team: "My Team", schedule: "Schedule" };
+const TAB_LABEL: Record<MeTabId, string> = { today: "Today", work: "My Work", attendance: "My Attendance", leave: "My Leave", projects: "My Projects", team: "My Team", schedule: "Schedule" };
 /** Team Lead: every tab. Staff: no team or schedule (their meetings, leave and holidays are on Today). */
-const TABS_FOR: Record<"team_lead" | "staff", MeTabId[]> = { team_lead: ["today", "work", "projects", "team", "schedule"], staff: ["today", "work", "projects"] };
+const TABS_FOR: Record<"team_lead" | "staff", MeTabId[]> = { team_lead: ["today", "work", "attendance", "leave", "projects", "team", "schedule"], staff: ["today", "work", "attendance", "leave", "projects"] };
+/** Tabs that need a firm module: My Attendance (ATTENDANCE), My Leave (STAFF, like the leave pages). */
+const TAB_FEATURE: Partial<Record<MeTabId, string>> = { attendance: "ATTENDANCE", leave: "STAFF" };
 /** How far ahead the Schedule tab looks. */
 const SCHEDULE_DAYS = 14;
 const STATE_COLOR: Record<string, string> = { present: C.green, late: C.amber, leave: C.blue, absent: C.warn, off: C.muted };
@@ -90,7 +94,7 @@ export default function MePage() {
   const isLead = role === "team_lead";
   const isStaff = role === "staff";
   const tz = firm?.timezone || "Asia/Kolkata";
-  const tabs = role ? TABS_FOR[role] : [];
+  const tabs = role ? TABS_FOR[role].filter((t) => !TAB_FEATURE[t] || (firm?.enabledFeatures ?? []).includes(TAB_FEATURE[t]!)) : [];
 
   const tabParam = searchParams?.get("tab");
   const tab: MeTabId = tabParam && (ME_TAB_IDS as readonly string[]).includes(tabParam) && tabs.includes(tabParam as MeTabId) ? (tabParam as MeTabId) : "today";
@@ -206,7 +210,8 @@ export default function MePage() {
       : id === "work" ? pendingCount
       : id === "projects" ? (isLead ? overview?.projects.length ?? 0 : stats?.projects.length ?? 0)
       : id === "team" ? overview?.people.total ?? 0
-      : schedule.needsAction.length;
+      : id === "schedule" ? schedule.needsAction.length
+      : 0;
 
   return (
     <div style={{ position: "relative", minHeight: "100%", background: "#080808", color: "#FFFFFF", fontFamily: "var(--font-sans)", overflow: "hidden" }}>
@@ -394,6 +399,10 @@ export default function MePage() {
             )}
           </section>
         )}
+
+        {/* ─── MY ATTENDANCE / MY LEAVE ─── */}
+        {tab === "attendance" && <MyAttendanceTab firmId={firmId} firmSlug={firmSlug} />}
+        {tab === "leave" && <MyLeaveTab firmId={firmId} meId={meId} today={today} />}
 
         {/* ─── MY PROJECTS ─── */}
         {tab === "projects" && isLead && (

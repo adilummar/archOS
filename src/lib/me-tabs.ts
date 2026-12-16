@@ -2,7 +2,7 @@
  * Tabs of the "Me" page (src/app/[firmSlug]/(app)/me/page.tsx) and how old links map onto them. Pure, so the /my-desk redirect
  * and the page agree, and it can be unit-tested.
  */
-export const ME_TAB_IDS = ["today", "work", "projects", "team", "schedule"] as const;
+export const ME_TAB_IDS = ["today", "work", "attendance", "leave", "projects", "team", "schedule"] as const;
 export type MeTabId = (typeof ME_TAB_IDS)[number];
 
 /** Old My Desk ?tab= values → Me tabs. Anything unknown lands on Today. */

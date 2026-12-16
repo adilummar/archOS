@@ -658,3 +658,19 @@
     grid-template-columns: minmax(0, 1fr) !important;
   }
 }
+
+/* Me page, My Attendance month (phones): a coloured bar instead of the day's word, which cannot fit a 7-column grid. */
+.me-att-bar {
+  display: none;
+}
+@media (max-width: 767px) {
+  .me-att-word {
+    display: none !important;
+  }
+  .me-att-bar {
+    display: block;
+    height: 3px;
+    border-radius: 2px;
+    margin-top: 2px;
+  }
+}

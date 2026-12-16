@@ -104,6 +104,7 @@ const CALENDAR_VIEWS = [
   "projects",
   "staff",
   "attendance-weekly",
+  "me-attendance",
   ...SUMMARIES,
 ] as const;
 
