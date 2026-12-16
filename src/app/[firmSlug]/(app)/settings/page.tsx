@@ -3200,7 +3200,7 @@ function ProjectTemplatesSection() {
             title: tsk.title,
             description: tsk.description ?? "",
             order: ti,
-            priority: tsk.priority ?? "medium",
+            priority: tsk.priority ?? "normal",
           })),
         })),
       });

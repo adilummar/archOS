@@ -1,5 +1,6 @@
 "use client";
 
+import { taskPriorityLabel } from "@/lib/task-priority";
 import { useMemo, useState } from "react";
 import { format, isPast, parseISO } from "date-fns";
 import { CheckSquare, Search } from "lucide-react";
@@ -416,7 +417,7 @@ export default function StaffTasksView({
                               padding: "2px 10px",
                             }}
                           >
-                            {task.priority || "Medium"}
+                            {taskPriorityLabel(task.priority)}
                           </span>
                         </div>
                         <div>

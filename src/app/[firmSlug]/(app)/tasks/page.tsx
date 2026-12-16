@@ -7,6 +7,7 @@
  * Click row/card → TaskDrawer.
  */
 
+import { normalizeTaskPriority } from "@/lib/task-priority";
 import { useActiveTabInView } from "@/hooks/useActiveTabInView";
 import { useState, useMemo, useCallback, useDeferredValue } from "react";
 import Link from "next/link";
@@ -371,7 +372,7 @@ export default function TasksPage() {
     }
 
     if (priorityFilter !== "all") {
-      result = result.filter((t) => t.priority === priorityFilter);
+      result = result.filter((t) => normalizeTaskPriority(t.priority) === priorityFilter);
     }
 
     if (projectFilter !== "all") {

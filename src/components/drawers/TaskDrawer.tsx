@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizeTaskPriority } from "@/lib/task-priority";
 import React, { useState, useEffect, KeyboardEvent, ChangeEvent } from "react";
 import { Drawer } from "../../components/shared/Drawer";
 import { StatusBadge } from "../../components/shared/StatusBadge";
@@ -58,11 +59,7 @@ interface TaskDrawerProps {
  * The persisted priority vocabulary is low / normal / high. Older rows and templates may carry
  * "medium" (= normal) or "urgent" (= high); show those as the level they are treated as everywhere else.
  */
-function normalizePriority(p: string | null | undefined): "low" | "normal" | "high" {
-  if (p === "low") return "low";
-  if (p === "high" || p === "urgent") return "high";
-  return "normal";
-}
+const normalizePriority = normalizeTaskPriority;
 
 // ─── Reassign dropdown ──────────────────────────────────────────────────────
 
