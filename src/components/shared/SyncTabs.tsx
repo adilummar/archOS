@@ -16,7 +16,6 @@ import { useRfiStore } from "@/lib/store/rfi.store";
 import { useSitereportStore } from "@/lib/store/sitereport.store";
 import { useTaskStore } from "@/lib/store/task.store";
 import { useTimeStore } from "@/lib/store/time.store";
-import { useVoStore } from "@/lib/store/vo.store";
 
 export function SyncTabs() {
   useEffect(() => {
@@ -39,7 +38,6 @@ export function SyncTabs() {
         case "archos-sitereport": useSitereportStore.persist.rehydrate(); break;
         case "archos-task": useTaskStore.persist.rehydrate(); break;
         case "archos-time": useTimeStore.persist.rehydrate(); break;
-        case "archos-vo": useVoStore.persist.rehydrate(); break;
       }
     };
 

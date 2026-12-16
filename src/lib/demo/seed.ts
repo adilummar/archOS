@@ -15,7 +15,6 @@ import { useTimeStore } from "../store/time.store";
 import { useLeaveStore } from "../store/leave.store";
 import { useFileStore } from "../store/file.store";
 import { useRequestStore } from "../store/request.store";
-import { useVoStore } from "../store/vo.store";
 import { useRfiStore } from "../store/rfi.store";
 import { usePunchlistStore } from "../store/punchlist.store";
 import { useSitereportStore } from "../store/sitereport.store";
@@ -38,7 +37,6 @@ import type {
   ProjectFile,
   FileRevision,
   FileRequest,
-  VariationOrder,
   RFI,
   PunchListItem,
   DailySiteReport,
@@ -732,20 +730,6 @@ export const CDA_FILE_REQUESTS: FileRequest[] = [
   },
 ];
 
-// ─── CDA Variation Orders ────────────────────────────────────────────────────
-
-export const CDA_VOS: VariationOrder[] = [
-  {
-    id: "vo-001", firmId: CDA, projectId: "p-beach-club", voNumber: "VO-2025-001",
-    title: "Additional outdoor seating area — 200 sqm extension",
-    description: "Client requested 200 sqm outdoor canopy seating area not in original scope.",
-    raisedByUserId: "u-divya", affectedStageId: BC_S[5].id,
-    status: "pending_client", timelineImpactDays: 30, feeImpactAmount: 180000,
-    clientApprovalStatus: "pending",
-    createdAt: iso(-10), updatedAt: iso(-10),
-  },
-];
-
 // ─── CDA RFIs ─────────────────────────────────────────────────────────────────
 
 export const CDA_RFIS: RFI[] = [
@@ -1127,10 +1111,6 @@ export function seedAllStores(): void {
 
   useRequestStore.setState((s) => ({
     fileRequests: [...s.fileRequests, ...CDA_FILE_REQUESTS],
-  }));
-
-  useVoStore.setState((s) => ({
-    variationOrders: [...s.variationOrders, ...CDA_VOS],
   }));
 
   useRfiStore.setState((s) => ({

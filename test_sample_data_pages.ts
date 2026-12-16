@@ -10,7 +10,7 @@ function assert(c: boolean, m: string) { if (c) { passed++; console.log(`  ✓ $
 const src = (p: string) => readFileSync(p, "utf8");
 
 console.log("=== which pages carry the Sample data banner ===");
-assert(SAMPLE_DATA_SEGMENTS.join() === "rfi,variation-orders,change-requests", "the three mock modules");
+assert(SAMPLE_DATA_SEGMENTS.join() === "rfi,change-requests", "the two mock modules (variation orders are real since step 6)");
 for (const seg of SAMPLE_DATA_SEGMENTS) assert(isSampleDataPage(`/cr-demo/${seg}`) && isSampleDataPage(`/cr-demo/${seg}/`) && isSampleDataPage(`/cr-demo/${seg}?x=1`), `/${seg}: banner (also with a trailing slash or query)`);
 for (const ok of ["dashboard", "tasks", "projects", "staff", "attendance", "meetings", "site-reports", "settings", "workspace"]) assert(!isSampleDataPage(`/cr-demo/${ok}`), `/${ok}: real data, no banner`);
 assert(!isSampleDataPage("/cr-demo/projects/finance-tower") && !isSampleDataPage("/finance-firm/dashboard"), "only the LAST path segment counts (a project or firm named finance is not a mock page)");
