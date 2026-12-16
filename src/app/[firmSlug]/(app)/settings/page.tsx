@@ -1310,6 +1310,9 @@ function StaffRow({
     { value: "staff", label: "Team" },
     { value: "accounts", label: "Accounts" },
   ];
+  // A role change gives or takes away access, so it waits for a confirmation instead of saving on change (SET-01).
+  const [pendingRole, setPendingRole] = useState<Role | null>(null);
+  const roleLabel = (r: Role) => roleOptions.find((o) => o.value === r)?.label ?? r;
 
   return (
     <div
@@ -1382,11 +1385,24 @@ function StaffRow({
       <Select
         value={row.role}
         onChange={(v) => {
-          setRow((p) => ({ ...p, role: v as Role }));
-          onSave(user.id, { role: v as Role, costRatePerHour: parseFloat(row.costRatePerHour) || 0 });
+          if (v !== row.role) setPendingRole(v as Role);
         }}
         options={roleOptions}
         disabled={isDiscontinued}
+      />
+      <ConfirmDialog
+        isOpen={pendingRole !== null}
+        title="Change role?"
+        description={pendingRole ? `${user.name} will change from ${roleLabel(row.role)} to ${roleLabel(pendingRole)}. This changes what they can see and do straight away.` : ""}
+        confirmLabel="Change role"
+        onConfirm={() => {
+          if (!pendingRole) return;
+          const role = pendingRole;
+          setPendingRole(null);
+          setRow((p) => ({ ...p, role }));
+          onSave(user.id, { role, costRatePerHour: parseFloat(row.costRatePerHour) || 0 });
+        }}
+        onCancel={() => setPendingRole(null)}
       />
 
       {/* Cost rate (the column heading is hidden on phones, so the field gets its own label there) */}
