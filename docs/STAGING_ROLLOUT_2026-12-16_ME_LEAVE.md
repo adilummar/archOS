@@ -1,6 +1,6 @@
 # Staging rollout 2026-12-16: rows 216-225 (Leave module, Me page, collections, proposals)
 
-Staging only. Production is not part of this release. **Status: PLAN ONLY. Nothing below has been run on staging.** Each gate
+Staging only. Production is not part of this release. **Status: Gate A DONE 2026-12-16 (read-only inspection + backups); Gates B-D not run.** Each gate
 needs the owner's go-ahead in the session that runs it; approval for one gate does not carry to the next.
 
 ## What ships
@@ -28,7 +28,7 @@ Package files unchanged since `9c8e879` (no `npm ci`). `prisma/schema.prisma` ch
 - **Leave balances change for Admin and staff**: the old balance was the firm quota minus every approved day of every type. Now each
   type has its own balance; sick, unpaid and other leave no longer eat the annual quota. Annual starts from the firm's current quota.
 - Team Leads lose the My Desk menu item and Staff lose the My Work panel button: both now go to **Me**. Old links still work.
-- Proposals and collections show only where CRM / FINANCE are on (archdemo only, per notes).
+- Proposals and collections show only where CRM / FINANCE are on: archdemo, dummy-1, testing-1, zplus-studio24-gmail-com (FINANCE also on these; checked at Gate A).
 - Performance tiles show nowhere until the owner signs off and MY_PERFORMANCE is switched on per firm.
 
 ## Migrations (3, additive)
@@ -55,6 +55,16 @@ All three are idempotent (`IF NOT EXISTS`, `ON CONFLICT DO NOTHING`). Schema rol
 2. Count firms and LeaveRequest rows (to compare after).
 3. Backups in /var/backups/archos_staging: `pre_me_leave_<ts>.dump` (+ sha256, `pg_restore -l` check), `release_prev_9c8e879_<ts>.tgz`
    (src + prisma), `next_prev_9c8e879_<ts>`, env copy.
+
+### Gate A result (2026-12-16 09:52 UTC, owner: "Yes, run Gate A")
+- Staging at `9c8e879`, BUILD_ID `byXmwkOGuoAgVp1-miWZG`, health 200; pm2 archos-staging online, archos-prod online (untouched).
+- PostgreSQL 16.16; read-only session confirmed; `gen_random_uuid()` works.
+- 40 migrations, none unfinished, last `20261226_payment_release`. None of the 6 new tables and none of the 5 new columns exist.
+- Counts before: 14 firms (annual quota 21 everywhere except archdemo 15; all Asia/Kolkata), 140 leave requests (124 approved, 10
+  rejected, 6 pending), 583 tasks, 43 users, 68 tables. Disk /var/backups 79 GB free.
+- Backups in /var/backups/archos_staging: `pre_me_leave_20261216_095258.dump` (1.7 MB, sha256 OK, 68 TABLE DATA entries incl.
+  _prisma_migrations), `release_prev_9c8e879_20261216_095258.tgz` (+ sha256; src, prisma, package files; 1010 entries),
+  `next_prev_9c8e879_20261216_095258` (73 MB, BUILD_ID matches), `env_prev_20261216_095258` (mode 600).
 
 ## Gate B: rehearsal (needs go-ahead)
 Run the 3 migrations twice on archos_staging inside BEGIN ... ROLLBACK as the DBA role. Check: exit 0, 6 tables with RLS on and 1 policy
