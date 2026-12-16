@@ -234,6 +234,9 @@ model User {
   expenses          Expense[] @relation("ExpenseOwner")
   expensesReviewed  Expense[] @relation("ExpenseReviewer")
   expensesPaidBack  Expense[] @relation("ExpensePaidBackBy")
+  variationOrdersCreated VariationOrder[] @relation("VoCreatedBy")
+  variationOrdersSent    VariationOrder[] @relation("VoSentBy")
+  variationOrdersDecided VariationOrder[] @relation("VoDecidedBy")
   consultantPayments ConsultantPayment[]
   firmCosts         FirmCost[]
   receiptAllocations ReceiptAllocation[]
@@ -392,6 +395,7 @@ model Project {
   siteVisits  SiteVisit[]
   expenses    Expense[]
   consultantPayments ConsultantPayment[]
+  variationOrders VariationOrder[]
   siteReports SiteReport[]
   contractors ProjectContractor[]
   lead        Lead?
@@ -437,6 +441,7 @@ model PaymentMilestone {
   createdBy    User          @relation(fields: [createdById], references: [id], onDelete: Restrict)
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @default(now()) @updatedAt
+  variationOrders   VariationOrder[]
 
   @@unique([id, firmId])
   @@index([projectId, order])
@@ -1995,4 +2000,45 @@ model FirmCost {
   createdAt   DateTime @default(now())
 
   @@index([firmId, month])
+}
+
+/// Extra work (variation order) on a project (step 6, migration 20261231). Admin and Accounts. Sent = locked by a trigger; approved adds the fee
+/// to the agreed fee and one payment (milestoneId) to the schedule, and moves the expected end date by extraDays.
+model VariationOrder {
+  id            String            @id @default(uuid())
+  firmId        String
+  projectId     String
+  project       Project           @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  status        String            @default("draft") // draft, sent, approved, rejected, withdrawn
+  number        String? // VO-01, given when sent
+  sequence      Int?
+  title         String
+  voDate        String // YYYY-MM-DD
+  clientName    String            @default("")
+  clientCompany String            @default("")
+  clientAddress String            @default("")
+  scope         String            @default("")
+  fee           Decimal           @default(0) @db.Decimal(12, 2)
+  extraDays     Int               @default(0)
+  gstRate       Decimal           @default(0) @db.Decimal(5, 2)
+  seller        Json?
+  sentAt        DateTime?
+  sentById      String?
+  sentBy        User?             @relation("VoSentBy", fields: [sentById], references: [id], onDelete: Restrict)
+  decidedOn     String?
+  decidedHow    String? // signed, email, whatsapp, other
+  decisionNote  String            @default("")
+  decidedAt     DateTime?
+  decidedById   String?
+  decidedBy     User?             @relation("VoDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
+  milestoneId   String?
+  milestone     PaymentMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  createdById   String
+  createdBy     User              @relation("VoCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @default(now()) @updatedAt
+
+  @@unique([projectId, sequence])
+  @@index([firmId, status])
+  @@index([milestoneId])
 }
