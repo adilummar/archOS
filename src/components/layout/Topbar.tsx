@@ -175,8 +175,8 @@ export function Topbar({ title, firmSlug, onToggleMobile }: TopbarProps & { onTo
         {/* Notification bell */}
         <button
           id="topbar-notifications"
-          title={alertsOn ? (unreadAlerts ? `Alert Centre: ${unreadAlerts} unread` : "Alert Centre") : "Notifications are not available yet"}
-          aria-label={alertsOn ? (unreadAlerts ? `Alert Centre, ${unreadAlerts} unread` : "Alert Centre") : "Notifications (not available yet)"}
+          title={alertsOn ? (unreadAlerts ? `Alert Centre: ${unreadAlerts} unread for you` : "Alert Centre") : "Notifications are not available yet"}
+          aria-label={alertsOn ? (unreadAlerts ? `Alert Centre, ${unreadAlerts} unread for you` : "Alert Centre") : "Notifications (not available yet)"}
           aria-disabled={alertsOn ? undefined : "true"}
           onClick={alertsOn ? () => router.push(`/${firmSlug}/notifications`) : undefined}
           data-testid="topbar-bell"

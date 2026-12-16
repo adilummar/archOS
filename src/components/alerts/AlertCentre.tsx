@@ -485,7 +485,7 @@ export function AlertCentre({ firmId, firmSlug }: { firmId: string; firmSlug: st
       </div>
       {data && (
         <div style={{ fontSize: 12, color: C.muted, marginTop: -8 }}>
-          Today · {dayFmt(data.today, "EEE d MMM yyyy")} · Critical: <b style={{ color: data.counts.critical ? C.red : C.green }}>{data.counts.critical}</b> · Unread: <b style={{ color: C.green }}>{data.counts.unread}</b>
+          Today · {dayFmt(data.today, "EEE d MMM yyyy")} · Critical: <b style={{ color: data.counts.critical ? C.red : C.green }}>{data.counts.critical}</b> · Unread: <b style={{ color: C.green }}>{data.counts.unread}</b> · Unread for you: <b style={{ color: C.green }}>{data.counts.unreadToMe}</b>
           {!data.canSeeEveryone && " · Showing alerts addressed to you"}
         </div>
       )}
