@@ -1721,9 +1721,16 @@ export default function AttendancePage() {
                     >
                       <div>
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <span style={{ fontWeight: 500, color: "#FFFFFF", fontSize: 14 }}>
+                          {/* The name is the keyboard way in; Approve and Reject sit outside it (LEAVE-03). */}
+                          <button
+                            type="button"
+                            aria-pressed={activeSelectedLeave?.id === req.id}
+                            onClick={(e) => { e.stopPropagation(); setSelectedLeaveId(req.id); }}
+                            style={{ all: "unset", cursor: "pointer", fontWeight: 500, color: "#FFFFFF", fontSize: 14 }}
+                            className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                          >
                             {req.user?.name || "Team Member"}
-                          </span>
+                          </button>
                           <span
                             style={{
                               padding: "2px 10px",
