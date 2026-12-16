@@ -1,4 +1,5 @@
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
+import { CLOSED_TASK_STATUSES } from "@/lib/task-utils";
 import { AuthContext } from "./auth.service";
 import { parseISO, format, addDays, isSameDay } from "date-fns";
 import { calculateWorkingDays, FirmCalendar } from "@/lib/working-days";
@@ -231,7 +232,7 @@ export async function getLeaveRequests(ctx: AuthContext, filter: LeaveFilter = {
               gte: start,
               lte: end
             },
-            status: { notIn: ["done", "completed"] }
+            status: { notIn: [...CLOSED_TASK_STATUSES] }
           },
           include: {
             project: {

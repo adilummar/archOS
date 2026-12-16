@@ -9,6 +9,7 @@
  * Only people who may schedule on the project can ask (Admin; the project's Team Lead; for meetings also the project's staff). Leave reasons are never returned, and a
  * booking on a project the caller cannot see comes back without its title.
  */
+import { CLOSED_TASK_STATUSES } from "@/lib/task-utils";
 import type { AuthContext } from "./auth.service";
 import { withAuthTx } from "@/lib/db-tx";
 import { leadProjectScope } from "@/lib/lead-scope";
@@ -16,7 +17,7 @@ import { localTimeToUtc } from "@/lib/timezone";
 import { httpError } from "./event.service";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const OPEN_TASK_EXCLUDED = ["approved", "done", "cancelled"];
+const OPEN_TASK_EXCLUDED: string[] = [...CLOSED_TASK_STATUSES];
 
 export interface ClashBooking { kind: "meeting" | "siteVisit"; time: string; durationMinutes: number; title: string | null }
 export interface ClashPerson { userId: string; name: string; leave: "approved" | "pending" | null; deadlines: number; bookings: ClashBooking[] }

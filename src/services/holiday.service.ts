@@ -1,4 +1,5 @@
 import { withAuthTx } from "@/lib/db-tx";
+import { CLOSED_TASK_STATUSES } from "@/lib/task-utils";
 import { createManyChunked, createdAtSequence } from "@/lib/batch-writes";
 import type { AuthContext } from "./auth.service";
 import { format, parseISO } from "date-fns";
@@ -309,7 +310,7 @@ export async function previewDeadlineReconciliation(
       where: {
         firmId: ctx.firmId,
         isArchived: false,
-        status: { notIn: ["done", "approved", "completed"] },
+        status: { notIn: [...CLOSED_TASK_STATUSES] },
         dueDate: { not: null },
         project: { status: { not: "completed" } }, // read-only
       },
