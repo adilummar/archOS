@@ -161,7 +161,7 @@ export function Drawer({ open, onClose, title, titleAdornment, ariaLabel, header
               bottom: 0,
               width: "min(100vw, " + width + "px)",
               transition: shouldReduceMotion ? undefined : "width 0.22s cubic-bezier(0.16, 1, 0.3, 1)",
-              background: "#161616",
+              background: "var(--color-bg-elevated)",
               borderLeft: "1px solid #2B2B2B",
               boxShadow: "-12px 0 40px rgba(0, 0, 0, 0.7)",
               zIndex: 51,
@@ -193,7 +193,7 @@ export function Drawer({ open, onClose, title, titleAdornment, ariaLabel, header
                       fontSize: 16,
                       fontFamily: "var(--font-sans)",
                       fontWeight: 600,
-                      color: "#FFFFFF",
+                      color: "var(--color-text-primary)",
                       margin: 0,
                     }}
                   >
@@ -237,7 +237,7 @@ export function Drawer({ open, onClose, title, titleAdornment, ariaLabel, header
             )}
 
             {header && (
-              <div style={{ flexShrink: 0, padding: "14px 20px 0", borderBottom: "1px solid #2B2B2B", background: "#161616" }}>
+              <div style={{ flexShrink: 0, padding: "14px 20px 0", borderBottom: "1px solid #2B2B2B", background: "var(--color-bg-elevated)" }}>
                 {header}
               </div>
             )}
@@ -259,7 +259,7 @@ export function Drawer({ open, onClose, title, titleAdornment, ariaLabel, header
                 style={{
                   flexShrink: 0,
                   borderTop: "1px solid #2B2B2B",
-                  background: "#161616",
+                  background: "var(--color-bg-elevated)",
                   padding: "16px 20px",
                   paddingBottom: "max(16px, env(safe-area-inset-bottom))",
                   zIndex: 2,

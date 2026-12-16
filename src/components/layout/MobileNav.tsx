@@ -52,7 +52,7 @@ export function MobileNav({ firmName, main, modules, onClose }: {
   return (
     <nav ref={panelRef} tabIndex={-1} aria-label="Main" className="m-nav" data-testid="mobile-nav" style={{ outline: "none" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "0 4px 10px 12px" }}>
-        <span className="m-ellipsis" style={{ fontSize: 15, fontWeight: 600, color: "#FFFFFF" }}>{firmName}</span>
+        <span className="m-ellipsis" style={{ fontSize: 15, fontWeight: 600, color: "var(--color-text-primary)" }}>{firmName}</span>
         <button type="button" aria-label="Close menu" onClick={onClose}
           style={{ width: 44, height: 44, flex: "none", border: 0, background: "transparent", color: "#8C8C8C", display: "grid", placeItems: "center" }}>
           <X size={20} />

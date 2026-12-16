@@ -92,7 +92,7 @@ export function ConfirmDialog({
               height: 38,
               borderRadius: "50%",
               background: isDestructive ? "rgba(255, 107, 94, 0.15)" : "rgba(111, 220, 149, 0.15)",
-              color: isDestructive ? "#FF6B5E" : "#6FDC95",
+              color: isDestructive ? "var(--color-status-over)" : "var(--color-status-good)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -101,10 +101,10 @@ export function ConfirmDialog({
               <AlertTriangle size={18} />
             </div>
             <div>
-              <h2 style={{ margin: 0, fontSize: "16px", fontWeight: 500, color: "#FFFFFF" }}>
+              <h2 style={{ margin: 0, fontSize: "16px", fontWeight: 500, color: "var(--color-text-primary)" }}>
                 {title}
               </h2>
-              <p style={{ margin: "6px 0 0", fontSize: "12px", color: "#CFCAC4", lineHeight: 1.5 }}>
+              <p style={{ margin: "6px 0 0", fontSize: "12px", color: "var(--color-text-secondary)", lineHeight: 1.5 }}>
                 {description}
               </p>
             </div>
@@ -142,7 +142,7 @@ export function ConfirmDialog({
               padding: "9px 18px",
               borderRadius: "99px",
               background: "rgba(255, 255, 255, 0.08)",
-              color: "#F3F1EE",
+              color: "var(--color-text-tile)",
               border: "none",
               fontSize: "12px",
               fontWeight: 500,
@@ -160,8 +160,8 @@ export function ConfirmDialog({
             style={{
               padding: "9px 20px",
               borderRadius: "99px",
-              background: isDestructive ? "#FF6B5E" : "linear-gradient(160deg, #2F7556 0%, #25563F 100%)",
-              color: "#FFFFFF",
+              background: isDestructive ? "var(--color-status-over)" : "linear-gradient(160deg, #2F7556 0%, #25563F 100%)",
+              color: "var(--color-text-primary)",
               border: "none",
               fontSize: "12px",
               fontWeight: 500,

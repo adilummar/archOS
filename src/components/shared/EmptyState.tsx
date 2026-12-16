@@ -76,7 +76,7 @@ export function EmptyState({ icon: Icon, title, description, action }: EmptyStat
             minHeight: 44,
             borderRadius: "var(--radius-pill, 99px)",
             background: "var(--color-accent)",
-            color: "#FFFFFF",
+            color: "var(--color-text-primary)",
             border: "none",
             fontSize: "var(--text-sm)",
             fontWeight: 500,
