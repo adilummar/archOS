@@ -5,6 +5,7 @@ import { sessionOptions, type SessionData, platformSessionOptions, type Platform
 import { demoPortalsEnabled, isDemoPortalPath, isPlatformPath, isPublicPath } from "@/lib/public-paths";
 import { isReservedSlug } from "@/lib/platform-firm-input";
 import { buildCsp, newNonce } from "@/lib/csp";
+import { isCrossSiteWrite } from "@/lib/origin-check";
 
 /**
  * Lets the request through with a per-request nonce CSP (SEC-03). The policy goes on the request too, because that is where Next
@@ -23,6 +24,11 @@ function pass(req: NextRequest): NextResponse {
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+
+  // SEC-08: a change sent from another site is refused before anything else runs.
+  if (pathname.startsWith("/api/") && isCrossSiteWrite(req.method, req.headers)) {
+    return NextResponse.json({ error: "Cross-site request refused" }, { status: 403 });
+  }
 
   // The public front door.
   if (pathname === "/") return pass(req);
