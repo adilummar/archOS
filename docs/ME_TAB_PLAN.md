@@ -135,8 +135,11 @@ GET /api/v1/me/performance (own finished tasks, same set and period as the Done 
 time %, Late with average days late, Sent back %). Hidden behind a new module, MY_PERFORMANCE, off for every firm; Super
 Admin turns it on per firm after sign-off. Proof: test_me_performance.ts 32/32 (no due date, due date moved in review,
 reassigned both ways, archived, cancelled, reopened, IST midnight edge, an independent SQL calculation); the read-only
-check_me_performance_real.ts matched for 3 people on the local DB, but local data has no late or sent-back tasks, so the
-real-data check still has to run on staging data (needs approval). A reassigned task counts for whoever holds it at finish.
+check_me_performance_real.ts matched for 3 people on the local DB (thin data). Staging check 2026-12-16 (owner approved, read-only,
+scripts/me-performance-check/): 5 archdemo staff, 73 tasks in their periods + 24 outside, ALL MATCH with independent SQL (on time
+71-85%, sent back 12-44%). There every reviewed task was handed in and approved the same day, so the "handed in" rule is proven by
+the fixtures only. A reassigned task counts for whoever holds it at finish. **Remaining: owner sign-off, then Super Admin turns on
+MY_PERFORMANCE per firm (after the code is on staging).**
 
 ### Step 7: Team Lead extras
 - Team Lead keeps My Projects, My Team and Schedule as tabs on Me (moved from My Desk, unchanged).
