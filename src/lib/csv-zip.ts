@@ -8,14 +8,8 @@ export function crc32(data: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/** Quoted where needed. Text that a spreadsheet would run as a formula gets an apostrophe in front; phone numbers are left alone. */
-export function csvCell(value: string): string {
-  const v = /^[=+\-@\t\r]/.test(value) && !/^[+-]?[\d\s().,-]*$/.test(value) ? `'${value}` : value;
-  return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
-}
-
-/** The mark at the start tells Excel that the file is UTF-8. */
-export const toCsv = (rows: string[][]): string => "\uFEFF" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+import { csvCell, toCsv } from "./csv";
+export { csvCell, toCsv };
 
 export function zip(files: { name: string; content: string }[], at = new Date()): Buffer {
   const time = (at.getUTCHours() << 11) | (at.getUTCMinutes() << 5) | (at.getUTCSeconds() >> 1);

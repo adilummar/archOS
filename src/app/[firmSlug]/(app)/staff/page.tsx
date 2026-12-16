@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect } from "react";
 import { activateProps } from "@/lib/a11y";
+import { downloadCsv } from "@/lib/csv";
 import { useParams, useRouter } from "next/navigation";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useStaff, useAddStaff, useUpdateStaff } from "@/hooks/useStaff";
@@ -229,24 +230,18 @@ export default function StaffPage() {
     }
     const headers = ["Name", "Email", "Role", "Designation", "Status", "Working On", "Open tasks", "Overdue", "Check-in"];
     const rows = filteredStaff.map((s) => [
-      `"${s.name}"`,
-      `"${s.email}"`,
-      `"${s.role}"`,
-      `"${s.designation || ""}"`,
-      `"${s.statusLabel}"`,
-      `"${s.currentTaskTitle} (${s.currentProjectName})"`,
-      `"${s.openTasks ?? ""}"`,
-      `"${s.overdueTasks}"`,
-      `"${s.checkInTimeFormatted}"`,
+      s.name,
+      s.email,
+      s.role,
+      s.designation || "",
+      s.statusLabel,
+      `${s.currentTaskTitle} (${s.currentProjectName})`,
+      String(s.openTasks ?? ""),
+      String(s.overdueTasks),
+      s.checkInTimeFormatted,
     ]);
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `arch_os_staff_${todayStr}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    // Escaped cells and a Blob download, so a name like =HYPERLINK(...) stays text and # does not cut the file (STAFF-04).
+    downloadCsv(`arch_os_staff_${todayStr}.csv`, [headers, ...rows]);
     toast("Staff list exported to CSV", "success");
   };
 

@@ -10,6 +10,7 @@
  *
  * Feature off or the Accounts role: the existing panels, which already handle those states.
  */
+import { downloadCsv } from "@/lib/csv";
 import { isReadOnlyProject } from "@/lib/project-usage";
 import React, { useMemo, useState } from "react";
 import { addDays, endOfMonth, format, parseISO, startOfMonth, startOfWeek } from "date-fns";
@@ -154,19 +155,13 @@ function SiteVisitsOverview({ projectId }: { projectId: string }) {
   // ── Export (CSV of the history) ──────────────────────────────────────────────────────────────────────────────────
   const exportCsv = () => {
     const rows = [...held, ...(showCancelled ? cancelled : [])];
-    const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
-    const lines = [["Number", "Date", "Time", "Visit", "Type", "Status", "Team", "Minutes on site", "Timed", "Report", "Issues raised", "Observations"].map(esc).join(",")];
+    const lines: string[][] = [["Number", "Date", "Time", "Visit", "Type", "Status", "Team", "Minutes on site", "Timed", "Report", "Issues raised", "Observations"]];
     for (const v of rows) {
       const mins = minutesOf(v);
-      lines.push([v.code ?? "", v.date, v.time, v.purpose ?? "", v.visitTypeName ?? "", v.status, teamOf(v), v.status === "held" ? String(mins ?? v.durationMinutes) : "", v.status === "held" ? (mins !== null ? "arrived/left" : "planned") : "", v.status === "held" ? ((reportCount.get(v.id) ?? 0) > 0 ? "Filed" : "Missing") : "", String(issues.filter((i) => i.raisedOnVisitId === v.id).length), v.observations ?? ""].map(esc).join(","));
+      lines.push([v.code ?? "", v.date, v.time, v.purpose ?? "", v.visitTypeName ?? "", v.status, teamOf(v), v.status === "held" ? String(mins ?? v.durationMinutes) : "", v.status === "held" ? (mins !== null ? "arrived/left" : "planned") : "", v.status === "held" ? ((reportCount.get(v.id) ?? 0) > 0 ? "Filed" : "Missing") : "", String(issues.filter((i) => i.raisedOnVisitId === v.id).length), v.observations ?? ""]);
     }
-    const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `site-visits-${(project?.name ?? "project").replace(/[^\w-]+/g, "-").toLowerCase()}-${today}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    // Same escaping as the staff export, so text typed into a visit can't run as a spreadsheet formula.
+    downloadCsv(`site-visits-${(project?.name ?? "project").replace(/[^\w-]+/g, "-").toLowerCase()}-${today}.csv`, lines);
   };
 
   if (visitsQ.isLoading) return <div style={{ ...card, marginTop: 20, color: C.muted }} aria-busy="true">Loading site visits…</div>;
