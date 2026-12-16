@@ -11,7 +11,7 @@ export default function MeetingsPage() {
   return (
     <div style={{ padding: "24px clamp(16px, 3vw, 40px)", maxWidth: 1100, margin: "0 auto" }}>
       <div style={{ marginBottom: 16 }}>
-        <h1 style={{ fontSize: 22, fontWeight: 700, color: "#F5F2EB", margin: 0 }}>Meetings</h1>
+        <h2 style={{ fontSize: 22, fontWeight: 700, color: "#F5F2EB", margin: 0 }}>Meetings</h2>
         <div style={{ fontSize: 13, color: "#8C877D", marginTop: 4 }}>Scheduled, held and cancelled meetings across your projects.</div>
       </div>
       <EventPanel kind="meeting" firmSlug={params.firmSlug} />

@@ -18,7 +18,7 @@ export default function SiteReportsPage() {
   return (
     <div style={{ padding: "24px clamp(16px, 3vw, 40px)", maxWidth: 1100, margin: "0 auto" }}>
       <div style={{ marginBottom: 16 }}>
-        <h1 style={{ fontSize: 22, fontWeight: 700, color: "#F5F2EB", margin: 0 }}>Site visits and reports</h1>
+        <h2 style={{ fontSize: 22, fontWeight: 700, color: "#F5F2EB", margin: 0 }}>Site visits and reports</h2>
         <div style={{ fontSize: 13, color: "#8C877D", marginTop: 4 }}>Scheduled, held and cancelled site visits, and the daily site reports of your projects.</div>
       </div>
       <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>{tab("visits", "Site visits")}{tab("reports", "Site reports")}</div>
