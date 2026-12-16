@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Forces a genuinely UNEXPECTED error through the real check-in route (a test-only failing trigger on a scratch firm) and proves the
  * response is masked while the detail stays in the server log; known business errors keep their message through the same route.

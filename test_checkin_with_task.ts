@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Check-in WITH a task (owner decision: reverses the old D5 "check-in starts the workday only" rule).
  * One transaction: attendance + work interval + task work session (same coordinator as "Start task") + task time segment.

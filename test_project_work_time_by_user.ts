@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Project work time with the per-person breakdown (getProjectWorkTime): byUser adds up to the total, includes members with no
  * time, ignores stale open sessions, and is role scoped (Admin/Accounts all, Team Lead only own projects, Staff 403).

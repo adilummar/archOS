@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Switching from one task to another from the dashboard timer (POST /api/v1/tasks/{id}/start with a task already running).
  * Everything that must happen together: the old task's session closes (reason 'switch', time kept), the new one opens, the old task

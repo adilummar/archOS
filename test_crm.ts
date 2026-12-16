@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Clients and leads (docs/FIRM_BUSINESS_PLAN.md step 1, migration 20261221): rules, who sees what, converting to a project, the follow-up
  * alert, firm isolation and the routes. WRITES test rows: test_ws_kit refuses anything but archos_remed* / archos_cr_test.

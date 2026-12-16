@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Staff dashboard: project creation is forbidden for Staff (service + both API routes), Admin / Team Lead still pass the
  * role gate, and the hero timers' data source (staff workspace aggregate) is server-backed and rule-correct.

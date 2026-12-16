@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Project finance is ADMIN-ONLY. Through the REAL routes, per role (admin / team lead / staff / accounts):
  *   - project list, project detail, update, create-from-template, cancel, template list, save-as-template: Team Lead, Staff and

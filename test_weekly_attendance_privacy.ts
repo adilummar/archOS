@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Weekly attendance table (GET /api/v1/attendance/weekly): one row per active team member with real hours per day, and
  * D2: Staff are refused server-side (403) while Admin / Team Lead / Accounts get the table. Leave follows the leave list's

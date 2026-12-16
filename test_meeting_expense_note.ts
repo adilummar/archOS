@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * The meeting expense note is visible to Admin and Team Lead only: Staff payloads (list, get, project list, through the real API routes)
  * never carry the field or its text; Accounts see counts only. Disposable-DB only. Run: node run_db_test.cjs test_meeting_expense_note.ts

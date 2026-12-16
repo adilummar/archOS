@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * GET /api/v1/tasks?userId= (REAL route): who may read whose tasks.
  * Staff: only their own (another person's id, or that person's email, is refused with 403). Team Lead: another person's tasks only inside the

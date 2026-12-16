@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Lateness is decided ONCE at the first check-in of the day and persisted on the AttendanceSession (migration
  * 20261125_attendance_late_status): on_time / late (+minutes) / not_applicable (weekend | holiday | approved_leave).

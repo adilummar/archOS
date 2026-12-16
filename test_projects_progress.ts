@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * GET /api/v1/projects -> taskStats per project (ONE progress definition: completed / counted tasks, unassigned counted, cancelled and
  * archived not, null when there are none). Through the REAL route, per role, against independent SQL; role scope unchanged.

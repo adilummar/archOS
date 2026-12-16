@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Staff dashboard: THEIR meetings and site visits (summary.myEvents), through the REAL route GET /api/v1/dashboard/summary.
  * Same definition as the staff profile: scheduled = still scheduled and the person is invited (overdue included); held = held AND the

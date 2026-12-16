@@ -7,6 +7,11 @@ import { requireFeature } from "@/services/feature.service";
 import { readOnlyError } from "@/lib/read-only-error";
 import { SUSPENDED_MESSAGE } from "@/lib/subscription";
 
+/** The x-test-user-id header is for in-process tests only: ARCHOS_TEST_MODE=1 and never in production (SEC-04). */
+export function testUserHeaderAllowed(env: Record<string, string | undefined> = process.env): boolean {
+  return env.NODE_ENV !== "production" && env.ARCHOS_TEST_MODE === "1";
+}
+
 type Handler = (ctx: AuthContext, req: NextRequest | Request, ...args: any[]) => Promise<NextResponse>;
 
 /** withAuth for a route that belongs to one module: 403 when the firm does not have it. */
@@ -27,7 +32,8 @@ export function withAuth(handler: Handler) {
         userId = session?.userId || null;
         if (userId) sessionVersion = sessionVersionOf(session);
       } catch (err: any) {
-        if (process.env.NODE_ENV !== "production") {
+        // In-process tests call handlers with no request scope. Only an explicit test switch, never a server, accepts this (SEC-04).
+        if (testUserHeaderAllowed()) {
           const testHeader = req.headers?.get?.("x-test-user-id");
           if (testHeader) {
             userId = testHeader;

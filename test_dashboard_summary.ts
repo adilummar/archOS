@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * GET /api/v1/dashboard/summary through the REAL route, per role, against independent raw SQL. THE SCOPE RULE (same as GET /api/v1/tasks):
  *   Admin / Accounts: whole firm.   Team Lead: assigneeId = me OR project in leadProjectScope(me) (led, or ACTIVE member; an inactive

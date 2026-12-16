@@ -1,3 +1,4 @@
+process.env.ARCHOS_TEST_MODE = "1"; // lets withAuth accept the x-test-user-id header in this in-process test (SEC-04)
 /**
  * Meeting link validation on the server: only absolute http:// / https:// links are stored (create and edit); javascript:, data: and
  * friends are refused with 422. Disposable-DB only. Run: node run_db_test.cjs test_meeting_link.ts
