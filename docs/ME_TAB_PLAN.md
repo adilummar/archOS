@@ -94,6 +94,9 @@ Types with no limit show days taken only.
   `/my-desk` redirects to `/me` (keeps the `?tab=` value where it maps).
 - Today tab: check-in and timers (`MyWorkday`), next up, today's due tasks; for Team Lead also "Waiting on you".
 
+**Status 2026-12-16: DONE locally** (c8ca30a; TASKS row 219). My Desk's other tabs (My Projects, My Team, Schedule) and the
+Staff panel's project cards and upcoming blocks moved over unchanged, so nothing was lost; steps 4-7 refine them. Not on staging.
+
 ### Step 4: My Work tab
 - Pending: the existing groups (overdue, due today, sent back, blocked, due this week, in progress, in review, not
   started).
