@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from "next/server";
-import { getSession } from "@/lib/session";
+import { getSession, sessionVersionOf } from "@/lib/session";
 import { getAuthContext, AuthContext } from "@/services/auth.service";
 import { compressJsonResponse } from "@/lib/compress-response";
 import { requireFeature } from "@/services/feature.service";
@@ -21,9 +21,11 @@ export function withAuth(handler: Handler) {
   return async (req: Request, ...args: any[]) => {
     try {
       let userId: string | null = null;
+      let sessionVersion: number | undefined;
       try {
         const session = await getSession();
         userId = session?.userId || null;
+        if (userId) sessionVersion = sessionVersionOf(session);
       } catch (err: any) {
         if (process.env.NODE_ENV !== "production") {
           const testHeader = req.headers?.get?.("x-test-user-id");
@@ -39,7 +41,7 @@ export function withAuth(handler: Handler) {
       if (!userId) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
       }
-      const ctx = await getAuthContext(userId);
+      const ctx = await getAuthContext(userId, sessionVersion);
       if (ctx.readOnly && req.method !== "GET" && req.method !== "HEAD") throw readOnlyError();
       // Perf audit C9: gzip large JSON bodies (Next's own compression skips Route Handler responses).
       return await compressJsonResponse(req, await handler(ctx, req, ...args));

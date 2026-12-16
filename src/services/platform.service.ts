@@ -335,7 +335,7 @@ export const PlatformService = {
     await platformPrisma.$transaction(async (tx) => {
       const user = await tx.user.findFirst({ where: { id: userId, firmId }, select: { id: true, email: true, firm: { select: { id: true, name: true } } } });
       if (!user) throw Object.assign(new Error("User not found in this firm"), { statusCode: 404, safe: true });
-      await tx.user.update({ where: { id: user.id }, data: { passwordHash, mustChangePassword: true } });
+      await tx.user.update({ where: { id: user.id }, data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } } });
       await recordPlatformAudit(tx, actor, "user_password_reset", { firm: user.firm, detail: user.email });
     });
     invalidateUserCaches(userId);

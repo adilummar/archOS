@@ -40,6 +40,7 @@ export async function POST(req: NextRequest) {
         status: true,
         passwordHash: true,
         mustChangePassword: true,
+        sessionVersion: true,
         firm: { select: { id: true, name: true, slug: true, status: true, onboardingState: true, enabledFeatures: true, subscription: { select: SUBSCRIPTION_SELECT } } },
       },
     });
@@ -65,6 +66,7 @@ export async function POST(req: NextRequest) {
     const cookieStore = await cookies();
     const session = await getIronSession<SessionData>(cookieStore, sessionOptions);
     session.userId = user.id;
+    session.sessionVersion = user.sessionVersion;
     await session.save();
 
     // 5. Return safe user data (no passwordHash)

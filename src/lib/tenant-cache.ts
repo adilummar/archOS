@@ -17,6 +17,9 @@
 
 import type { AuthContext } from "@/services/auth.service";
 
+/** What the auth cache keeps: the context plus the user's current session version (SEC-02), which is never handed out. */
+type CachedAuth = AuthContext & { sessionVersion: number };
+
 interface Entry<T> {
   value: T;
   expires: number;
@@ -94,13 +97,13 @@ const envMs = (name: string, fallback: number) => {
 
 interface Store {
   epoch: number;
-  auth: TtlCache<AuthContext>;
+  auth: TtlCache<CachedAuth>;
   features: TtlCache<string[]>;
 }
 const g = globalThis as unknown as { __archosTenantCaches?: Store };
 const store: Store = (g.__archosTenantCaches ??= {
   epoch: 0,
-  auth: new TtlCache<AuthContext>(envMs("ARCHOS_AUTH_CACHE_TTL_MS", 15_000)),
+  auth: new TtlCache<CachedAuth>(envMs("ARCHOS_AUTH_CACHE_TTL_MS", 15_000)),
   features: new TtlCache<string[]>(envMs("ARCHOS_FEATURE_CACHE_TTL_MS", 30_000)),
 });
 function epoch() {
