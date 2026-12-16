@@ -30,7 +30,8 @@ const fieldLabel: React.CSSProperties = { display: "block", fontSize: 11, fontWe
 
 /** "9 / 21" for a limited type (allowed includes carried forward and extra), "3 taken" for a no-limit one. */
 function cellText(r: LeaveBalanceRow) {
-  if (!r.limited) return { main: `${fmtDays(r.taken)} taken`, sub: "", color: C.soft };
+  // Pending days show for every type, also the ones with no limit (LEAVE-02).
+  if (!r.limited) return { main: `${fmtDays(r.taken)} taken`, sub: r.pending ? `${fmtDays(r.pending)} pending` : "", color: C.soft };
   const total = (r.allowed ?? 0) + r.carried + r.extra;
   const left = r.left ?? 0;
   return { main: `${fmtDays(left)} / ${fmtDays(total)}`, sub: r.pending ? `${fmtDays(r.pending)} pending` : "", color: left < 0 ? C.red : left === 0 ? C.amber : C.text };
