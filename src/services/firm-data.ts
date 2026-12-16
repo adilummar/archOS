@@ -65,6 +65,8 @@ export const FIRM_TABLES: readonly FirmTable[] = [
   { table: "ProjectFeeChange", file: "Fee changes" },
   { table: "ProjectStage", file: "Project stages", via: { column: "projectId", parent: "Project" } },
   { table: "ProjectDraft" },
+  { table: "Proposal", file: "Proposals" },
+  { table: "ProposalSettings" },
   { table: "LeadNote", file: "Lead notes" },
   { table: "Lead", file: "Leads" },
   { table: "Project", file: "Projects" },
