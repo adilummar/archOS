@@ -230,6 +230,7 @@ function Input({
   name,
   onBlur,
   required,
+  ariaLabel,
 }: {
   value: string | number;
   onChange: (v: string) => void;
@@ -239,11 +240,14 @@ function Input({
   name?: string;
   onBlur?: () => void;
   required?: boolean;
+  /** Accessible name; falls back to the placeholder so no field is unnamed (SET-02). */
+  ariaLabel?: string;
 }) {
   return (
     <input
       type={type}
       name={name}
+      aria-label={ariaLabel ?? (placeholder || undefined)}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       disabled={disabled}
@@ -284,6 +288,7 @@ function Select({
   disabled = false,
   iconOnly = false,
   title,
+  ariaLabel,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -291,9 +296,12 @@ function Select({
   disabled?: boolean;
   iconOnly?: boolean;
   title?: string;
+  ariaLabel?: string;
 }) {
   return (
     <select
+      aria-label={ariaLabel ?? title}
+      title={title}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       disabled={disabled}
@@ -328,6 +336,7 @@ function PrimaryButton({
   disabled = false,
   iconOnly = false,
   title,
+  ariaLabel,
 }: {
   onClick: () => void;
   children?: React.ReactNode;
@@ -336,6 +345,8 @@ function PrimaryButton({
   disabled?: boolean;
   iconOnly?: boolean;
   title?: string;
+  /** Accessible name; defaults to the title (an icon-only button otherwise has no name, SET-02). */
+  ariaLabel?: string;
 }) {
   const styles: Record<string, React.CSSProperties> = {
     primary: {
@@ -368,6 +379,8 @@ function PrimaryButton({
     <button
       onClick={onClick}
       disabled={disabled}
+      title={title}
+      aria-label={ariaLabel ?? (iconOnly ? title : undefined)}
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -1183,7 +1196,7 @@ function FinanceDefaultsSection() {
         <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
           <div>
             <FieldLabel>Default Billing Currency</FieldLabel>
-            <select
+            <select aria-label="Default billing currency"
               value={form.defaultCurrency}
               onChange={(e) => setForm((p) => ({ ...p, defaultCurrency: e.target.value }))}
               disabled={!editing}
@@ -1216,7 +1229,7 @@ function FinanceDefaultsSection() {
 
           <div>
             <FieldLabel>Default Fee Structure</FieldLabel>
-            <select
+            <select aria-label="Default fee structure"
               value={form.defaultFeeStructure}
               onChange={(e) => setForm((p) => ({ ...p, defaultFeeStructure: e.target.value }))}
               disabled={!editing}
@@ -1389,6 +1402,7 @@ function StaffRow({
         }}
         options={roleOptions}
         disabled={isDiscontinued}
+        ariaLabel={`Role for ${user.name}`}
       />
       <ConfirmDialog
         isOpen={pendingRole !== null}
@@ -1414,6 +1428,7 @@ function StaffRow({
         onBlur={() => onSave(user.id, { role: row.role, costRatePerHour: parseFloat(row.costRatePerHour) || 0 })}
         disabled={isDiscontinued}
         placeholder="₹/hr"
+        ariaLabel={`Cost per hour for ${user.name}`}
       />
 
       {/* Actions */}
@@ -1442,7 +1457,7 @@ function StaffRow({
             onClick={() => onReactivate(user.id)}
             icon={<RotateCcw size={12} strokeWidth={2} />}
             variant="muted"
-              iconOnly title="Reactivate Team Member"></PrimaryButton>
+              iconOnly title="Reactivate Team Member" ariaLabel={`Reactivate ${user.name}`}></PrimaryButton>
         ) : (
           <>
             <PrimaryButton
@@ -1452,26 +1467,26 @@ function StaffRow({
               })}
               icon={<Save size={12} strokeWidth={2} />}
               variant="ghost"
-                iconOnly title="Save"></PrimaryButton>
+                iconOnly title="Save" ariaLabel={`Save changes for ${user.name}`}></PrimaryButton>
             {onChangePassword && (
               <PrimaryButton
                 onClick={() => onChangePassword(user.id, user.name)}
                 icon={<Key size={12} strokeWidth={2} />}
                 variant="ghost"
-                  iconOnly title="Change Password"></PrimaryButton>
+                  iconOnly title="Change Password" ariaLabel={`Change password for ${user.name}`}></PrimaryButton>
             )}
             {onEdit && (
               <PrimaryButton
                 onClick={() => onEdit(user)}
                 icon={<Edit2 size={12} strokeWidth={2} />}
                 variant="ghost"
-                  iconOnly title="Edit Team Member"></PrimaryButton>
+                  iconOnly title="Edit Team Member" ariaLabel={`Edit ${user.name}`}></PrimaryButton>
             )}
             <PrimaryButton
               onClick={() => setConfirmDiscontinue(true)}
               icon={<Ban size={12} strokeWidth={2} />}
               variant="danger"
-              iconOnly title="Discontinue Team Member"></PrimaryButton>
+              iconOnly title="Discontinue Team Member" ariaLabel={`Discontinue ${user.name}`}></PrimaryButton>
           </>
         )}
       </div>
@@ -1743,7 +1758,7 @@ function StaffRolesSection() {
               <div><FieldLabel>Email</FieldLabel><Input name="email" type="email" value={undefined as any} onChange={() => {}} placeholder="email@studio.com" required /></div>
               <div><FieldLabel>Password</FieldLabel><Input name="password" type="text" value={undefined as any} onChange={() => {}} placeholder="Temporary Password" required /></div>
               <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                <div><FieldLabel>Role</FieldLabel><select name="role" style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}><option value="staff">Team</option><option value="team_lead">Team Lead</option><option value="admin">Admin</option><option value="accounts">Accounts</option></select></div>
+                <div><FieldLabel>Role</FieldLabel><select aria-label="Role" name="role" style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}><option value="staff">Team</option><option value="team_lead">Team Lead</option><option value="admin">Admin</option><option value="accounts">Accounts</option></select></div>
                 <div><FieldLabel>Cost / Hr</FieldLabel><Input name="costRatePerHour" type="number" value={undefined as any} onChange={() => {}} placeholder="₹" /></div>
               </div>
               <div><FieldLabel>Designation</FieldLabel><Input name="designation" value={undefined as any} onChange={() => {}} placeholder="e.g. Senior Architect" /></div>
@@ -1753,12 +1768,12 @@ function StaffRolesSection() {
                   <div><FieldLabel>Employee ID</FieldLabel><Input name="employeeId" value={undefined as any} onChange={() => {}} placeholder="e.g. ARCH-001" /></div>
                   <div>
                     <FieldLabel>Department</FieldLabel>
-                    <input name="department" list="settings-add-departments" maxLength={60} placeholder="e.g. Architecture" style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }} />
+                    <input aria-label="Department" name="department" list="settings-add-departments" maxLength={60} placeholder="e.g. Architecture" style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }} />
                     <datalist id="settings-add-departments">{DEPARTMENT_SUGGESTIONS.map((d) => <option key={d} value={d} />)}</datalist>
                   </div>
                   <div>
                     <FieldLabel>Employment type</FieldLabel>
-                    <select name="employmentType" style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}>
+                    <select aria-label="Employment type" name="employmentType" style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}>
                       <option value="">Not set</option>
                       {EMPLOYMENT_TYPES.map((t) => <option key={t} value={t}>{EMPLOYMENT_TYPE_LABEL[t]}</option>)}
                     </select>
@@ -1823,7 +1838,7 @@ function StaffRolesSection() {
               <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div>
                   <FieldLabel>Role</FieldLabel>
-                  <select name="role" value={editUser.role} onChange={(e) => setEditUser({...editUser, role: e.target.value as any})} style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}>
+                  <select aria-label="Role" name="role" value={editUser.role} onChange={(e) => setEditUser({...editUser, role: e.target.value as any})} style={{ width: "100%", padding: "8px 12px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)" }}>
                     <option value="staff">Team</option>
                     <option value="team_lead">Team Lead</option>
                     <option value="admin">Admin</option>
@@ -1946,7 +1961,7 @@ function PortalSettingsSection() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <FieldLabel>File Request Window (days)</FieldLabel>
-              <input
+              <input aria-label="File request window (days)"
                 type="number"
                 min={1}
                 value={form.defaultFileRequestWindowDays}
@@ -1963,7 +1978,7 @@ function PortalSettingsSection() {
             </div>
             <div>
               <FieldLabel>Max Client Sessions</FieldLabel>
-              <input
+              <input aria-label="Max client sessions"
                 type="number"
                 min={1}
                 max={10}
@@ -1985,7 +2000,7 @@ function PortalSettingsSection() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
             <div>
               <label style={{ fontSize: "10px", color: "var(--color-text-muted)", display: "block", marginBottom: "4px", textTransform: "uppercase", letterSpacing: "0.08em" }}>Minimum Task Lead Time (days)</label>
-              <input
+              <input aria-label="Minimum task lead time (days)"
                 type="number"
                 min={0}
                 value={form.minimumTaskLeadTimeDays}
@@ -2012,7 +2027,7 @@ function PortalSettingsSection() {
             </div>
             <div>
               <label style={{ fontSize: "10px", color: "var(--color-text-muted)", display: "block", marginBottom: "4px", textTransform: "uppercase", letterSpacing: "0.08em" }}>Due Date Warning Limit (days)</label>
-              <input
+              <input aria-label="Due date warning limit (days)"
                 type="number"
                 min={1}
                 value={form.priorityPeriodDays}
@@ -2040,7 +2055,7 @@ function PortalSettingsSection() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <FieldLabel>Client Approval Reminder (days)</FieldLabel>
-              <input
+              <input aria-label="Client approval reminder (days)"
                 type="number"
                 min={1}
                 value={form.clientApprovalReminderDays}
@@ -2057,7 +2072,7 @@ function PortalSettingsSection() {
             </div>
             <div>
               <FieldLabel>Client Approval Escalate (days)</FieldLabel>
-              <input
+              <input aria-label="Client approval escalate (days)"
                 type="number"
                 min={1}
                 value={form.clientApprovalEscalateDays}
@@ -2868,7 +2883,7 @@ function SortableStageItem({
             <label style={{ fontSize: 10, color: "var(--color-text-muted)", display: "block", marginBottom: 4 }}>
               STAGE NAME
             </label>
-            <input
+            <input aria-label="Stage name"
               type="text"
               value={stage.name}
               onChange={(e) => onUpdate({ name: e.target.value })}
@@ -2879,7 +2894,7 @@ function SortableStageItem({
             <label style={{ fontSize: 10, color: "var(--color-text-muted)", display: "block", marginBottom: 4 }}>
               DURATION (DAYS)
             </label>
-            <input
+            <input aria-label="Stage duration (days)"
               type="number"
               value={stage.defaultDurationDays}
               onChange={(e) => onUpdate({ defaultDurationDays: parseInt(e.target.value) || 0 })}
@@ -2887,7 +2902,7 @@ function SortableStageItem({
             />
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 16 }}>
-            <input
+            <input aria-label="Client approval required"
               type="checkbox"
               checked={stage.isClientApprovalRequired}
               onChange={(e) => onUpdate({ isClientApprovalRequired: e.target.checked })}
@@ -2908,7 +2923,7 @@ function SortableStageItem({
               </label>
               {stage.isPaymentMilestone && (
                 <div style={{ display: "inline-flex", alignItems: "center", gap: 2, marginLeft: 4 }}>
-                  <input
+                  <input aria-label="Payment milestone percentage"
                     type="number"
                     min={0}
                     max={100}
@@ -2935,7 +2950,7 @@ function SortableStageItem({
         </div>
 
         <div>
-          <input
+          <input aria-label="Stage description"
             type="text"
             value={stage.description ?? ""}
             placeholder="Stage description / scope of work summary (optional)"
@@ -2986,7 +3001,7 @@ function SortableStageItem({
             {(stage.tasks || []).map((task, tIndex) => (
               <div key={task.id} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 <div style={{ width: 4, height: 4, borderRadius: 2, background: "var(--color-text-muted)", flexShrink: 0 }} />
-                <input
+                <input aria-label="Task title"
                   type="text"
                   value={task.title}
                   placeholder="Task title"
@@ -3002,7 +3017,7 @@ function SortableStageItem({
                   onFocus={(e) => (e.target.style.borderColor = "var(--color-accent)")}
                   onBlur={(e) => (e.target.style.borderColor = "var(--color-border)")}
                 />
-                <input
+                <input aria-label="Task instructions"
                   type="text"
                   value={task.description ?? ""}
                   placeholder="Task instructions (optional)"
@@ -3018,7 +3033,7 @@ function SortableStageItem({
                   onFocus={(e) => (e.target.style.borderColor = "var(--color-accent)")}
                   onBlur={(e) => (e.target.style.borderColor = "var(--color-border)")}
                 />
-                <select
+                <select aria-label="Task priority"
                   value={task.priority}
                   onChange={(e) => {
                     const newTasks = [...(stage.tasks || [])];
@@ -3037,6 +3052,9 @@ function SortableStageItem({
                   <option value="high">High</option>
                 </select>
                 <button
+                  type="button"
+                  aria-label={`Remove task ${task.title || ""}`.trim()}
+                  title="Remove task"
                   onClick={() => {
                     const newTasks = (stage.tasks || []).filter((t) => t.id !== task.id);
                     onUpdate({ tasks: newTasks });
@@ -3054,6 +3072,9 @@ function SortableStageItem({
       </div>
 
       <button
+        type="button"
+        aria-label={`Remove stage ${stage.name || ""}`.trim()}
+        title="Remove stage"
         onClick={onRemove}
         style={{
           background: "transparent",
@@ -3467,7 +3488,7 @@ function ProjectTemplatesSection() {
                 <label style={{ fontSize: "var(--text-sm)", fontWeight: 500, color: "var(--color-text-primary)", display: "block", marginBottom: 6 }}>
                   Template Name
                 </label>
-                <input
+                <input aria-label="Template name"
                   type="text"
                   defaultValue={activeTemplate.name}
                   key={activeTemplate.id}
@@ -3480,7 +3501,7 @@ function ProjectTemplatesSection() {
                   <label style={{ fontSize: "var(--text-sm)", fontWeight: 500, color: "var(--color-text-primary)", display: "block", marginBottom: 6 }}>
                     Fee Structure
                   </label>
-                  <select
+                  <select aria-label="Fee structure"
                     value={activeTemplate.feeStructure}
                     onChange={(e) => {
                       const value = e.target.value;
