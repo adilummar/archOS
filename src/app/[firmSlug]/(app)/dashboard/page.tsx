@@ -290,7 +290,7 @@ export default function DashboardPage() {
                   className="s"
                   style={{
                     fontSize: "11px",
-                    color: "rgba(255, 255, 255, 0.65)",
+                    color: "rgba(255, 255, 255, 0.8)",
                     marginTop: "3px",
                   }}
                 >
@@ -380,7 +380,7 @@ export default function DashboardPage() {
                   ))}
                 </div>
 
-                {chartEmpty ? <div className="s" style={{ fontSize: 11, marginTop: 6, opacity: 0.7 }}>Nothing due or completed this week</div> : null}
+                {chartEmpty ? <div className="s" style={{ fontSize: 11, marginTop: 6 }}>Nothing due or completed this week</div> : null}
                 {/* Day labels beneath bars */}
                 <div className="flex gap-2 sm:gap-3 mt-2 text-[#CFCAC4] text-[11px] font-normal text-center select-none">
                   {chartForRender.map((d, i) => (
@@ -403,7 +403,7 @@ export default function DashboardPage() {
                   <div className="text-2xl sm:text-3xl font-normal text-[#FF8A3D] leading-none mb-1 group-hover:underline">
                     {T ? T.overdue : "—"}
                   </div>
-                  <div className="text-[11px] text-[#FF8A3D] font-medium tracking-wide">
+                  <div className="text-[11px] text-[var(--color-status-overdue-text)] font-medium tracking-wide">
                     overdue tasks
                   </div>
                 </div>

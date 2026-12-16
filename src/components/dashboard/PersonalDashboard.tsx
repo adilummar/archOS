@@ -143,7 +143,7 @@ function OpenTasksCard({ summary, slug, role }: { summary: DashboardSummary | un
         <div className="flex items-end gap-6 justify-end shrink-0">
           <div onClick={go(`/${slug}/tasks?filter=overdue`)} className="text-right cursor-pointer hover:opacity-80">
             <div style={{ fontSize: 30, lineHeight: 1, color: ORANGE }}>{T ? T.overdue : "—"}</div>
-            <div style={{ fontSize: 11, color: ORANGE, marginTop: 4 }}>overdue tasks</div>
+            <div style={{ fontSize: 11, color: "var(--color-status-overdue-text)", marginTop: 4 }}>overdue tasks</div>
           </div>
           <div onClick={go(`/${slug}/tasks?filter=priority`)} className="text-right cursor-pointer hover:opacity-80">
             <div style={{ fontSize: 30, lineHeight: 1 }}>{T ? T.priority : "—"}</div>

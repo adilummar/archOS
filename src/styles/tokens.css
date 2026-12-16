@@ -62,6 +62,7 @@
 
   /* Specific Status Tokens */
   --color-status-overdue: #FF8A3D;
+  --color-status-overdue-text: #FFB07A; /* Small overdue labels on tiles (AA 4.5:1 on the tile gradient) */
   --color-notification-dot: #E5483A;
   --color-chart-done: #8FDDA8;
   --color-chart-due: rgba(255, 255, 255, 0.28);

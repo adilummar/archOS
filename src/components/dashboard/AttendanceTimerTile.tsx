@@ -74,7 +74,7 @@ export function AttendanceTimerTile({
           <div
             style={{
               fontSize: 11.5,
-              color: "rgba(255, 255, 255, 0.72)",
+              color: "rgba(255, 255, 255, 0.9)",
               marginTop: 4,
               lineHeight: 1.3,
             }}
@@ -156,7 +156,7 @@ export function AttendanceTimerTile({
                     <Icon size={17} color="#9FE8B5" strokeWidth={2} style={{ flexShrink: 0 }} />
                     <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
                       <span style={{ fontSize: 13, fontWeight: 500, lineHeight: 1.2 }}>{label}</span>
-                      <span style={{ fontSize: 11, color: "rgba(255, 255, 255, 0.68)", lineHeight: 1.2 }}>{hint}</span>
+                      <span style={{ fontSize: 11, color: "rgba(255, 255, 255, 0.88)", lineHeight: 1.2 }}>{hint}</span>
                     </span>
                   </button>
                 ))}
@@ -232,7 +232,7 @@ export function AttendanceTimerTile({
             <div
               style={{
                 fontSize: 11,
-                color: "rgba(255, 255, 255, 0.72)",
+                color: "rgba(255, 255, 255, 0.9)",
                 lineHeight: 1.2,
                 whiteSpace: "nowrap",
                 overflow: "hidden",
@@ -314,7 +314,7 @@ export function AttendanceTimerTile({
             <div
               style={{
                 fontSize: 11,
-                color: "rgba(255, 255, 255, 0.72)",
+                color: "rgba(255, 255, 255, 0.9)",
                 lineHeight: 1.2,
                 whiteSpace: "nowrap",
                 overflow: "hidden",
