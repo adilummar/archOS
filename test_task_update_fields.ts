@@ -20,5 +20,10 @@ throws(() => pickTaskEdit("staff", { status: "completed" }), 403, "Staff cannot 
 check(Object.keys(pickTaskEdit("staff", { title: "mine", tags: [] })).join() === "title,tags", "Staff can edit title, description and tags");
 check(Object.keys(pickTaskEdit("accounts", {})).length === 0, "an unknown role with no fields changes nothing");
 throws(() => pickTaskEdit("accounts", { title: "x" }), 403, "Accounts cannot edit tasks");
+// TASK-02: priority and status take known values only.
+throws(() => pickTaskEdit("admin", { status: "complete" }), 422, "a status typo is refused");
+throws(() => pickTaskEdit("admin", { priority: "hihg" }), 422, "a priority typo is refused");
+check(pickTaskEdit("admin", { status: "completed" }).status === "completed", "a real status is accepted");
+check(pickTaskEdit("team_lead", { priority: "urgent" }).priority === "high" && pickTaskEdit("admin", { priority: "Medium" }).priority === "normal", "old priority names are stored on the one scale");
 console.log(`\n=== test_task_update_fields: ${failed ? failed + " failed" : "all passed"} ===`);
 process.exit(failed ? 1 : 0);

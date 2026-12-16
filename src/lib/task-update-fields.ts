@@ -3,11 +3,20 @@
  * must not reach the database as it came (it could rewrite firmId, projectId, approval fields, timestamps or even nested relations).
  * Review, assignment, start, archive and so on have their own routes with their own rules.
  */
+import { parseTaskPriority, TASK_PRIORITIES } from "./task-priority";
+import type { TaskStatus } from "./store/types";
+
 export const TASK_EDIT_FIELDS: Record<string, readonly string[]> = {
   admin: ["title", "description", "priority", "dueDate", "startDate", "tags", "stageId", "assigneeId", "status", "isBlocked", "blockedReason"],
   team_lead: ["title", "description", "priority", "dueDate", "tags", "stageId", "assigneeId", "status"],
   staff: ["title", "description", "tags"],
 };
+
+/** Every status a task can have (src/lib/store/types.ts TaskStatus). */
+export const TASK_STATUS_VALUES: readonly string[] = [
+  "future", "active", "assigned", "in_progress", "submitted_for_review", "revision_requested",
+  "completed", "blocked", "todo", "done", "review", "approved", "cancelled",
+] satisfies readonly TaskStatus[];
 
 const fail = (message: string, statusCode = 422) => Object.assign(new Error(message), { statusCode, safe: true });
 
@@ -33,10 +42,16 @@ export function pickTaskEdit(role: string, body: unknown): Record<string, unknow
         if (value !== null && (typeof value !== "string" || value.length > 20000)) throw fail(`${key} must be text`);
         out[key] = value;
         break;
-      case "priority":
+      // TASK-02: only known values, so a typo can never drop a task out of every count.
+      case "priority": {
+        const priority = parseTaskPriority(value);
+        if (!priority) throw fail(`priority must be one of: ${TASK_PRIORITIES.join(", ")}`);
+        out.priority = priority;
+        break;
+      }
       case "status":
-        if (typeof value !== "string" || !value || value.length > 40) throw fail(`${key} must be text`);
-        out[key] = value;
+        if (typeof value !== "string" || !TASK_STATUS_VALUES.includes(value)) throw fail(`"${String(value).slice(0, 40)}" is not a task status`);
+        out.status = value;
         break;
       case "dueDate":
       case "startDate":
