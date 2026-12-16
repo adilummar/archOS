@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getIronSession } from "iron-session";
 import { cookies } from "next/headers";
 import { platformPrisma } from "@/lib/platform-db";
-import { sessionOptions, type SessionData } from "@/lib/session";
+import { sessionOptions, sessionVersionOf, type SessionData } from "@/lib/session";
 import { billingContact, firmStatusOf, SUBSCRIPTION_SELECT } from "@/services/subscription.service";
 
 export async function GET() {
@@ -25,6 +25,7 @@ export async function GET() {
         role: true,
         status: true,
         mustChangePassword: true,
+        sessionVersion: true,
         designation: true,
         avatarInitials: true,
         avatarColor: true,
@@ -55,8 +56,8 @@ export async function GET() {
       },
     });
 
-    if (!user || user.status !== "active") {
-      // User deactivated since session was created — invalidate
+    if (!user || user.status !== "active" || user.sessionVersion !== sessionVersionOf(session)) {
+      // User deactivated, signed out or changed password since this session was created (SEC-02): invalidate
       const freshSession = await getIronSession<SessionData>(cookieStore, sessionOptions);
       freshSession.destroy();
       return NextResponse.json({ user: null }, { status: 401 });
@@ -68,7 +69,8 @@ export async function GET() {
     const isAdmin = user.role === "admin";
     const subscription = isAdmin || status.state === "read_only" || status.state === "suspended" ? status : null;
     const contact = isAdmin && subscription ? await billingContact() : null;
-    return NextResponse.json({ user: { ...user, firm: { ...firm, subscription, billingContact: contact } } });
+    const { sessionVersion: _version, ...safeUser } = user;
+    return NextResponse.json({ user: { ...safeUser, firm: { ...firm, subscription, billingContact: contact } } });
   } catch (err) {
     console.error("[auth/me] error:", err);
     return NextResponse.json({ user: null }, { status: 500 });

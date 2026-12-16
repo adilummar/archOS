@@ -239,6 +239,8 @@ export async function updateUser(ctx: AuthContext, userId: string, data: any) {
       updateData.passwordHash = await bcrypt.hash(newPassword, 10);
       // Somebody else's new password is temporary: they must choose their own at the next request.
       updateData.mustChangePassword = userId !== ctx.userId;
+      // SEC-02: a reset by an Admin signs that person out everywhere. Not for one's own row, which would end the caller's session.
+      if (userId !== ctx.userId) updateData.sessionVersion = { increment: 1 };
     }
 
     const user = await tx.user.update({

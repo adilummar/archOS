@@ -8,7 +8,10 @@ export async function POST(req: NextRequest) {
     const session = await getSession();
     if (!session.userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const body = await req.json().catch(() => null);
-    await changeOwnPassword(session.userId, body?.currentPassword, body?.newPassword, clientIp(req.headers));
+    const { sessionVersion } = await changeOwnPassword(session.userId, body?.currentPassword, body?.newPassword, clientIp(req.headers));
+    // Other devices are signed out; this browser stays signed in with the new version.
+    session.sessionVersion = sessionVersion;
+    await session.save();
     return NextResponse.json({ success: true });
   } catch (err) {
     const e = err as { message: string; statusCode?: number; safe?: boolean };

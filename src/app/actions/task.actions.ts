@@ -1,6 +1,6 @@
 "use server";
 import { getSession } from "@/lib/session";
-import { getAuthContext } from "@/services/auth.service";
+import { getSessionAuthContext } from "@/services/auth.service";
 import { requireFeature } from "@/services/feature.service";
 import { revalidatePath } from "next/cache";
 import * as Service from "@/services/task.service";
@@ -8,7 +8,7 @@ import * as Service from "@/services/task.service";
 async function getCtx() {
   const session = await getSession();
   if (!session.userId) throw new Error("Unauthorized");
-  const ctx = await getAuthContext(session.userId);
+  const ctx = await getSessionAuthContext(session);
   await requireFeature(ctx, "TASKS");
   return ctx;
 }

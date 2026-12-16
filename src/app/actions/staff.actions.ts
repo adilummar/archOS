@@ -1,6 +1,6 @@
 "use server";
 import { getSession } from "@/lib/session";
-import { getAuthContext } from "@/services/auth.service";
+import { getSessionAuthContext } from "@/services/auth.service";
 import { revalidatePath } from "next/cache";
 import * as Service from "@/services/staff.service";
 import * as UserService from "@/services/user.service";
@@ -9,7 +9,7 @@ import { assertPassword } from "@/lib/password-policy";
 async function getCtx() {
   const session = await getSession();
   if (!session.userId) throw new Error("Unauthorized");
-  return getAuthContext(session.userId);
+  return getSessionAuthContext(session);
 }
 
 /** @deprecated Migrated to TanStack Query */

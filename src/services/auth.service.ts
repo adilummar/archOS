@@ -1,4 +1,5 @@
 import { platformPrisma } from "@/lib/platform-db";
+import { sessionVersionOf } from "@/lib/session";
 import { authCache } from "@/lib/tenant-cache";
 import { firmStatusOf, SUBSCRIPTION_SELECT } from "./subscription.service";
 
@@ -17,11 +18,11 @@ export interface AuthContext {
  * Every write that can change this answer (user deactivate/reactivate/role change, firm suspend/
  * features/delete) calls invalidateUserCaches / invalidateFirmCaches after committing.
  */
-export async function getAuthContext(userId: string): Promise<AuthContext> {
-  const ctx = await authCache.getOrLoad(userId, async () => {
+export async function getAuthContext(userId: string, sessionVersion?: number): Promise<AuthContext> {
+  const cached = await authCache.getOrLoad(userId, async () => {
     const user = await platformPrisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, firmId: true, role: true, status: true, mustChangePassword: true, firm: { select: { status: true, subscription: { select: SUBSCRIPTION_SELECT } } } }
+      select: { id: true, firmId: true, role: true, status: true, mustChangePassword: true, sessionVersion: true, firm: { select: { status: true, subscription: { select: SUBSCRIPTION_SELECT } } } }
     });
     if (!user) throw new Error("Unauthorized");
     if (user.status !== "active") throw new Error("USER_DEACTIVATED");
@@ -29,8 +30,17 @@ export async function getAuthContext(userId: string): Promise<AuthContext> {
     if (state === "suspended") throw new Error("FIRM_SUSPENDED");
     // Temporary password: every API and server action stops here; only /api/auth/change-password works (it does not use this).
     if (user.mustChangePassword) throw new Error("PASSWORD_CHANGE_REQUIRED");
-    return { value: { userId: user.id, firmId: user.firmId, role: user.role, ...(state === "read_only" ? { readOnly: true as const } : {}) }, firmId: user.firmId };
+    return { value: { userId: user.id, firmId: user.firmId, role: user.role, sessionVersion: user.sessionVersion, ...(state === "read_only" ? { readOnly: true as const } : {}) }, firmId: user.firmId };
   });
+  // SEC-02: a cookie from before the last sign-out or password change no longer works. Only the test header path passes no version.
+  if (sessionVersion !== undefined && sessionVersion !== cached.sessionVersion) throw new Error("Unauthorized");
   // Hand out a copy so a handler mutating its ctx can never corrupt the shared cache entry.
-  return { ...ctx };
+  const { sessionVersion: _version, ...ctx } = cached;
+  return ctx;
+}
+
+/** getAuthContext for a signed firm session: checks the session's version as well as its user. */
+export async function getSessionAuthContext(session: { userId?: string; sessionVersion?: number }): Promise<AuthContext> {
+  if (!session.userId) throw new Error("Unauthorized");
+  return getAuthContext(session.userId, sessionVersionOf(session));
 }
