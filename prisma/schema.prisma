@@ -231,6 +231,11 @@ model User {
   proposalsCreated  Proposal[] @relation("ProposalCreatedBy")
   proposalsSent     Proposal[] @relation("ProposalSentBy")
   proposalsAccepted Proposal[] @relation("ProposalAcceptedBy")
+  expenses          Expense[] @relation("ExpenseOwner")
+  expensesReviewed  Expense[] @relation("ExpenseReviewer")
+  expensesPaidBack  Expense[] @relation("ExpensePaidBackBy")
+  consultantPayments ConsultantPayment[]
+  firmCosts         FirmCost[]
   receiptAllocations ReceiptAllocation[]
   creditNotes       CreditNote[]
   alertStates                   AlertState[]
@@ -385,6 +390,8 @@ model Project {
   category   ProjectCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   meetings    Meeting[]
   siteVisits  SiteVisit[]
+  expenses    Expense[]
+  consultantPayments ConsultantPayment[]
   siteReports SiteReport[]
   contractors ProjectContractor[]
   lead        Lead?
@@ -527,12 +534,16 @@ model InvoiceLine {
   invoice     Invoice           @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   milestoneId String?
   milestone   PaymentMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  /// An approved expense charged to the client (step 5, migration 20261230).
+  expenseId   String?
+  expense     Expense?          @relation(fields: [expenseId], references: [id], onDelete: Restrict)
   order       Int
   description String
   amount      Decimal           @db.Decimal(12, 2)
 
   @@index([invoiceId, order])
   @@index([milestoneId])
+  @@index([expenseId])
   @@index([firmId])
 }
 
@@ -708,6 +719,7 @@ model ProjectContractor {
   discipline  String // structural | architectural | mep | electrical | plumbing | hvac | landscape | interior | civil | other
   createdById String?
   createdAt   DateTime @default(now())
+  payments    ConsultantPayment[]
 
   @@index([firmId, projectId])
 }
@@ -1914,4 +1926,73 @@ model AlertState {
 
   @@unique([firmId, userId, alertKey])
   @@index([userId])
+}
+
+/// Money a team member spent for the firm (step 5, migration 20261230). Submitted, then approved or rejected by Admin / Accounts, then paid back.
+/// Approved = locked by a trigger (only "paid back" can still be set). Admin and Accounts see all; everybody else only their own.
+model Expense {
+  id             String        @id @default(uuid())
+  firmId         String
+  userId         String
+  user           User          @relation("ExpenseOwner", fields: [userId], references: [id], onDelete: Restrict)
+  projectId      String? // null = office
+  project        Project?      @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  category       String // travel, site_visit, printing, materials, food, other
+  spentOn        String // YYYY-MM-DD
+  amount         Decimal       @db.Decimal(12, 2)
+  note           String        @default("")
+  chargeToClient Boolean       @default(false)
+  reimburse      Boolean       @default(true) // false = the firm paid directly (Admin / Accounts entries only)
+  status         String        @default("submitted") // submitted, approved, rejected
+  reviewedById   String?
+  reviewedBy     User?         @relation("ExpenseReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewedAt     DateTime?
+  rejectReason   String        @default("")
+  paidBackOn     String?
+  paidBackAt     DateTime?
+  paidBackById   String?
+  paidBackBy     User?         @relation("ExpensePaidBackBy", fields: [paidBackById], references: [id], onDelete: Restrict)
+  paidBackNote   String        @default("")
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @default(now()) @updatedAt
+  invoiceLines   InvoiceLine[]
+
+  @@index([firmId, status])
+  @@index([userId])
+  @@index([projectId])
+}
+
+/// Money the firm paid a consultant for a project (step 5). Admin and Accounts.
+model ConsultantPayment {
+  id           String             @id @default(uuid())
+  firmId       String
+  projectId    String
+  project      Project            @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  contractorId String?
+  contractor   ProjectContractor? @relation(fields: [contractorId], references: [id], onDelete: SetNull)
+  payee        String
+  paidOn       String // YYYY-MM-DD
+  amount       Decimal            @db.Decimal(12, 2)
+  note         String             @default("")
+  createdById  String
+  createdBy    User               @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt    DateTime           @default(now())
+
+  @@index([projectId])
+  @@index([firmId, paidOn])
+}
+
+/// The firm's fixed costs per month (step 5): rent, software, utilities, salaries, other. Admin and Accounts.
+model FirmCost {
+  id          String   @id @default(uuid())
+  firmId      String
+  month       String // YYYY-MM
+  category    String
+  amount      Decimal  @db.Decimal(12, 2)
+  note        String   @default("")
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime @default(now())
+
+  @@index([firmId, month])
 }

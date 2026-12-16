@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { heldStageIdsTx } from "./payment.service";
 import { clearProjectInvoicesTx } from "./invoice.service";
+import { clearProjectCostsTx } from "./expense.service";
 import { projectProgressFromCounts } from "@/lib/dashboard-stats";
 import { leadProjectScope } from "@/lib/lead-scope";
 import { cancelScheduledEventsForProjectTx, projectHasEventRecordsTx } from "./event.service";
@@ -2092,6 +2093,7 @@ export async function deleteProject(ctx: AuthContext, projectId: string) {
       throw new Error("Cannot hard-delete a project that has meetings, site visits or site reports; cancel it instead.");
     }
     await clearProjectInvoicesTx(tx, ctx.firmId, projectId);
+    await clearProjectCostsTx(tx, ctx.firmId, projectId);
 
     return tx.project.delete({
       where: { id: projectId },

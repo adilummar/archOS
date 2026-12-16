@@ -52,6 +52,8 @@ export const FIRM_TABLES: readonly FirmTable[] = [
   { table: "LeaveType", file: "Leave types" },
   { table: "LeaveRequest", file: "Leave" },
   { table: "FirmHoliday", file: "Holidays" },
+  // Before the consultants it may point at (else deleting them would set contractorId to null row by row).
+  { table: "ConsultantPayment", file: "Consultant payments" },
   { table: "ProjectContractor", file: "Project consultants" },
   { table: "ProjectStaff", file: "Project team", via: { column: "projectId", parent: "Project" } },
   { table: "InvoiceReminder", file: "Payment reminders" },
@@ -61,6 +63,8 @@ export const FIRM_TABLES: readonly FirmTable[] = [
   { table: "InvoiceLine", file: "Invoice lines" },
   { table: "Invoice", file: "Invoices" },
   { table: "InvoiceSettings" },
+  { table: "Expense", file: "Expenses" },
+  { table: "FirmCost", file: "Fixed costs" },
   { table: "PaymentMilestone", file: "Payment schedules" },
   { table: "ProjectFeeChange", file: "Fee changes" },
   { table: "ProjectStage", file: "Project stages", via: { column: "projectId", parent: "Project" } },
