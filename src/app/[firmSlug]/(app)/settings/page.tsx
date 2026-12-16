@@ -60,6 +60,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { canViewProjectFinance } from "@/lib/project-finance";
+import { canManageTemplates } from "@/lib/template-permissions";
 import { useFirmStore } from "@/lib/store/firm.store";
 import { toast } from "@/lib/store/toast.store";
 import { useFirmSettings, useUpdateFirmSettings } from "@/hooks/useSettings";
@@ -2810,7 +2811,9 @@ function SettingsContent() {
                 margin: 0,
               }}
             >
-              Manage firm configuration, team, working hours, templates, finance, and notification preferences.
+              {user?.role === "admin"
+                ? "Manage firm configuration, team, working hours, templates, finance, and notification preferences."
+                : "View your firm's project templates and manage your notification preferences."}
             </p>
           </div>
 
@@ -3095,7 +3098,8 @@ function SortableStageItem({
 function ProjectTemplatesSection() {
   const user = useAuthStore((s) => s.user);
   const firm = useAuthStore((s) => s.firm);
-  const isAdmin = user?.role === "admin";
+  // Same rule as the server (canManageTemplates): Team Leads see templates read-only (ROLE-01).
+  const isAdmin = canManageTemplates(user?.role);
   const { data: firmTemplates = [], isLoading: isLoadingTemplates } = useTemplates(firm?.id || "");
   const createTemplateMut = useCreateTemplate(firm?.id || "");
   const updateTemplateMut = useUpdateTemplate(firm?.id || "");
@@ -3281,9 +3285,15 @@ function ProjectTemplatesSection() {
               Define standardized stages and settings for new projects.
             </p>
           </div>
-          <PrimaryButton onClick={handleAddTemplate} icon={<Plus size={14} />}>
-            New Template
-          </PrimaryButton>
+          {isAdmin ? (
+            <PrimaryButton onClick={handleAddTemplate} icon={<Plus size={14} />}>
+              New Template
+            </PrimaryButton>
+          ) : (
+            <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--color-text-muted)" }}>
+              View only: an Admin can change templates.
+            </p>
+          )}
         </div>
 
         {isLoadingTemplates && (
@@ -3483,6 +3493,7 @@ function ProjectTemplatesSection() {
                 )}
               </div>
             </div>
+            <fieldset disabled={!isAdmin} style={{ border: "none", margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 24 }}>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label style={{ fontSize: "var(--text-sm)", fontWeight: 500, color: "var(--color-text-primary)", display: "block", marginBottom: 6 }}>
@@ -3524,7 +3535,8 @@ function ProjectTemplatesSection() {
                 <h3 style={{ fontSize: "var(--text-base)", fontWeight: 600, color: "var(--color-text-primary)", margin: 0 }}>
                   Stages
                 </h3>
-                <button
+                {isAdmin && <button
+                  type="button"
                   onClick={handleAddStage}
                   style={{
                     display: "flex", alignItems: "center", gap: 6, fontSize: "var(--text-sm)", color: "var(--color-accent)",
@@ -3532,7 +3544,7 @@ function ProjectTemplatesSection() {
                   }}
                 >
                   <Plus size={14} /> Add Stage
-                </button>
+                </button>}
               </div>
 
               <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
@@ -3559,6 +3571,7 @@ function ProjectTemplatesSection() {
                 </SortableContext>
               </DndContext>
             </div>
+            </fieldset>
           </div>
         )}
       </Card>
