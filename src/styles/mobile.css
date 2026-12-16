@@ -122,6 +122,12 @@
   .m-scroll > * {
     flex: none !important;
   }
+  /* PROJ-04: a strip that scrolls sideways fades at the right edge, so phones show that more tabs follow. */
+  .m-scroll-hint {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+    padding-right: 24px;
+  }
 
   /* Filter bars: search on its own row, the other controls two per row. */
   .m-filters {
