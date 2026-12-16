@@ -116,6 +116,11 @@ per task only: no totals or percentages until step 6. Owner confirmed this defin
 - Leave: balance cards per type (from step 1), my requests with status and who decided, Apply button, upcoming
   holidays, adjustment history visible to the employee.
 
+**Status 2026-12-16: DONE locally** (edeb687; TASKS row 222). The day rule is one pure function, src/lib/attendance-day.ts,
+used by GET /api/v1/me/attendance. Note: the Attendance page's weekly grid (getWeeklyAttendance, Mon-Fri, no holidays or
+weekly offs) and the person page's calendar (only "has attendance") do not use it yet: moving them over changes what Admin
+sees there, so it is a separate change. Not on staging.
+
 ### Step 6: Performance numbers (only when proven accurate)
 - On-time % = completed tasks whose first submission for review (`firstSubmittedAt`, or `completedAt` for tasks with no
   review) is on or before the due date as it stood **before** any review-time due-date move, in the firm timezone.
