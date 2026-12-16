@@ -1,4 +1,4 @@
-import { useCreateTask, useOverrideTask } from "@/hooks/useTasks";
+import { useCreateTask } from "@/hooks/useTasks";
 import { useHolidays } from "@/hooks/useHolidays";
 import { useProjects, useProjectStages } from "@/hooks/useProjects";
 import { useStaff } from "@/hooks/useStaff";
@@ -25,7 +25,6 @@ export function NewTaskDrawer({ open, onClose, projectId, projects: initialProje
   const user = useAuthStore((s) => s.user);
   const firm = useAuthStore((s) => s.firm);
   const createTaskMut = useCreateTask(firm?.id || "");
-  const overrideTaskMut = useOverrideTask(firm?.id || "");
   const users = useFirmStore((s) => s.users);
   const storeProjects = useProjectStore((s) => s.projects);
 
@@ -505,7 +504,7 @@ export function NewTaskDrawer({ open, onClose, projectId, projects: initialProje
         <div style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.5)", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div style={{ background: "var(--color-bg-card)", padding: 24, borderRadius: 8, width: 300, border: "1px solid var(--color-border)" }}>
             <h3 style={{ margin: "0 0 8px 0", color: "var(--color-text-primary)" }}>Late Assignment Override</h3>
-            <p style={{ margin: "0 0 16px 0", fontSize: 13, color: "var(--color-text-muted)" }}>This assignment violates the minimum lead time of {firm?.minimumTaskLeadTimeDays} days. Please provide a reason to override.</p>
+            <p style={{ margin: "0 0 16px 0", fontSize: 13, color: "var(--color-text-muted)" }}>{dueDate && new Date(dueDate + "T00:00:00") < new Date(new Date().toDateString()) ? "This due date has already passed." : `This due date is less than the firm's minimum lead time of ${firm?.minimumTaskLeadTimeDays} days.`} Give a reason to save it anyway.</p>
             <textarea value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} placeholder="Reason for late assignment..." style={{ width: "100%", minHeight: 80, padding: 8, borderRadius: 4, border: "1px solid var(--color-border)", background: "var(--color-bg-input)", color: "var(--color-text-primary)", marginBottom: 16 }} />
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
               <button onClick={() => setOverrideModal(null)} style={{ padding: "6px 12px", borderRadius: 4, border: "1px solid var(--color-border)", background: "transparent", color: "var(--color-text-secondary)", cursor: "pointer" }}>Cancel</button>
@@ -514,28 +513,19 @@ export function NewTaskDrawer({ open, onClose, projectId, projects: initialProje
                 setIsSubmitting(true);
                 setOverrideModal(null);
                 try {
-                  const newTask = await createTaskMut.mutateAsync({
+                  // One request: the task and its late-assignment reason are saved together, so a refused override
+                  // leaves no task behind and pressing Override again cannot make a duplicate.
+                  await createTaskMut.mutateAsync({
                     firmId: firm!.id,
                     projectId: selectedProjectId,
                     stageId,
                     title: title.trim(),
                     description: description.trim(),
                     assigneeId,
-                    assignerId: user!.id,
                     priority,
                     dueDate: dueDate ? new Date(dueDate) : undefined,
+                    lateOverride: { reason: overrideReason.trim() },
                   });
-                  const due = new Date(dueDate);
-                  const today = new Date();
-                  today.setHours(0,0,0,0); due.setHours(0,0,0,0);
-                  const diffDays = Math.ceil((due.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-                  await overrideTaskMut.mutateAsync({ taskId: newTask.id, data: {
-                    firmId: firm!.id,
-                    taskId: newTask.id,
-                    assigneeId: assigneeId,
-                    requestedDueDate: due,
-                    requiredLeadTimeDays: firm!.minimumTaskLeadTimeDays,
-                    actualLeadTimeDays: diffDays, reason: overrideReason } });
                   
                   toast("Task created with override", "success");
                   onClose();
