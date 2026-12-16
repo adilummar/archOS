@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
+import { activateProps } from "@/lib/a11y";
 import { useParams, useRouter } from "next/navigation";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useStaff, useAddStaff, useUpdateStaff } from "@/hooks/useStaff";
@@ -508,7 +509,7 @@ export default function StaffPage() {
                   <div
                     key={s.id}
                     className="staff-table-row m-person"
-                    onClick={() => router.push(`/${params.firmSlug}/staff/${s.id}`)}
+                    {...activateProps(() => router.push(`/${params.firmSlug}/staff/${s.id}`))}
                     style={{ cursor: "pointer" }}
                   >
                     {/* Staff Info */}
@@ -635,7 +636,14 @@ export default function StaffPage() {
 
       {/* ── ADD STAFF MODAL ── */}
       {showAddModal && (
-        <div className="m-dialog" style={{ position: "fixed", inset: 0, zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div
+          className="m-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="add-staff-title"
+          onKeyDown={(e) => { if (e.key === "Escape") setShowAddModal(false); }}
+          style={{ position: "fixed", inset: 0, zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center" }}
+        >
           <div
             style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.75)", backdropFilter: "blur(6px)" }}
             onClick={() => setShowAddModal(false)}
@@ -657,10 +665,12 @@ export default function StaffPage() {
           >
             <div className="staff-flex-row" style={{ justifyContent: "space-between", marginBottom: 20 }}>
               <div>
-                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#F5F2EB" }}>Add New Staff</h2>
+                <h2 id="add-staff-title" style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#F5F2EB" }}>Add New Staff</h2>
                 <p style={{ margin: "4px 0 0", fontSize: 12, color: "#8C877D" }}>Invite or provision a team member</p>
               </div>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setShowAddModal(false)}
                 style={{
                   background: "none",
@@ -679,10 +689,11 @@ export default function StaffPage() {
             </div>
             <form onSubmit={handleAddStaff}>
               <div>
-                <label className="staff-label">Full Name *</label>
+                <label className="staff-label" htmlFor="add-staff-name">Full Name *</label>
                 <input
                   required
                   className="staff-input"
+                  id="add-staff-name"
                   placeholder="e.g. Aarav Mehta"
                   value={addForm.name}
                   onChange={(e) => setAddForm((f) => ({ ...f, name: e.target.value }))}
@@ -690,11 +701,12 @@ export default function StaffPage() {
               </div>
 
               <div>
-                <label className="staff-label">Email Address *</label>
+                <label className="staff-label" htmlFor="add-staff-email">Email Address *</label>
                 <input
                   type="email"
                   required
                   className="staff-input"
+                  id="add-staff-email"
                   placeholder="aarav@firm.com"
                   value={addForm.email}
                   onChange={(e) => setAddForm((f) => ({ ...f, email: e.target.value }))}
@@ -703,19 +715,21 @@ export default function StaffPage() {
 
               <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div>
-                  <label className="staff-label">Designation</label>
+                  <label className="staff-label" htmlFor="add-staff-designation">Designation</label>
                   <input
                     className="staff-input"
-                    placeholder="e.g. Senior Architect"
+                    id="add-staff-designation"
+                  placeholder="e.g. Senior Architect"
                     value={addForm.designation}
                     onChange={(e) => setAddForm((f) => ({ ...f, designation: e.target.value }))}
                   />
                 </div>
                 <div>
-                  <label className="staff-label">Phone</label>
+                  <label className="staff-label" htmlFor="add-staff-phone">Phone</label>
                   <input
                     className="staff-input"
-                    placeholder="+91 9876543210"
+                    id="add-staff-phone"
+                  placeholder="+91 9876543210"
                     value={addForm.phone}
                     onChange={(e) => setAddForm((f) => ({ ...f, phone: e.target.value }))}
                   />
@@ -723,8 +737,9 @@ export default function StaffPage() {
               </div>
 
               <div>
-                <label className="staff-label">Role *</label>
+                <label className="staff-label" htmlFor="add-staff-role">Role *</label>
                 <select
+                  id="add-staff-role"
                   className="staff-input"
                   value={addForm.role}
                   onChange={(e) => setAddForm((f) => ({ ...f, role: e.target.value }))}
@@ -737,19 +752,21 @@ export default function StaffPage() {
               </div>
 
               <div>
-                <label className="staff-label">Password *</label>
+                <label className="staff-label" htmlFor="add-staff-password">Password *</label>
                 <div style={{ position: "relative" }}>
                   <input
                     type={showAddPwd ? "text" : "password"}
                     required
                     className="staff-input"
-                    placeholder="Min. 8 characters (temporary)"
+                    id="add-staff-password"
+                  placeholder="Min. 8 characters (temporary)"
                     value={addForm.password}
                     onChange={(e) => setAddForm((f) => ({ ...f, password: e.target.value }))}
                     style={{ paddingRight: 38 }}
                   />
                   <button
                     type="button"
+                    aria-label={showAddPwd ? "Hide password" : "Show password"}
                     onClick={() => setShowAddPwd((v) => !v)}
                     style={{
                       position: "absolute",
