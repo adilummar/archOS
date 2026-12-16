@@ -144,6 +144,12 @@ MY_PERFORMANCE per firm (after the code is on staging).**
 ### Step 7: Team Lead extras
 - Team Lead keeps My Projects, My Team and Schedule as tabs on Me (moved from My Desk, unchanged).
 
+**Status 2026-12-16: DONE** (no code change; TASKS row 225). Step 3 (c8ca30a) already moved the three tabs. Checked against the
+old My Desk page (c8ca30a^): the tab markup and the data behind it (lead overview, team list, schedule of meetings, visits, team leave
+and holidays, the Schedule badge = items to close out) are the same, only wrapped in a Team Lead check. Old /my-desk?tab=projects|team|schedule
+links open the same tabs (test_me_tabs 11/11). Browser as Team Lead on local cr-demo: /my-desk?tab=team opened /me?tab=team with 7 people;
+My Projects 30 cards; Schedule 4 to close out + 1 upcoming. **All 7 steps are done locally; nothing is on staging.**
+
 ## Open questions
 Q1-Q5 (leave year, types and allowances, half days, carry forward, who gives extra leave) answered 2026-12-15:
 "build a system that integrates all of them, kept very simple". Each is a setting with the default above.
