@@ -297,11 +297,28 @@ export async function getTasksByUser(ctx: AuthContext, userId: string, firmId: s
   });
 }
 
-export async function createTask(ctx: AuthContext, data: any) {
+/** Fields a new task may be created with. Everything else in the request body (status, approval, archive, firmId...) is ignored. */
+const TASK_CREATE_FIELDS = ["projectId", "stageId", "assigneeId", "title", "description", "order", "priority", "dueDate", "startDate", "tags"] as const;
+
+const forbidden = (message: string) => Object.assign(new Error(message), { statusCode: 403, safe: true });
+
+/** A late-assignment override may be recorded by an Admin or by the project's Team Lead. */
+function canOverrideLeadTime(ctx: AuthContext, projectTeamLeadId: string | null | undefined) {
+  return ctx.role === 'admin' || ctx.role === 'super_admin' || (ctx.role === 'team_lead' && projectTeamLeadId === ctx.userId);
+}
+
+export async function createTask(ctx: AuthContext, body: any) {
   if (ctx.role === 'staff') throw new Error('Unauthorized: Staff cannot create tasks');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw Object.assign(new Error('Invalid task'), { statusCode: 400, safe: true });
+  const data: any = {};
+  for (const key of TASK_CREATE_FIELDS) if (body[key] !== undefined) data[key] = body[key];
+  // Optional: the reason for a due date inside the firm's minimum lead time, recorded in the same transaction as the task,
+  // so a refused override never leaves a half-saved task behind.
+  const lateReason = typeof body.lateOverride?.reason === 'string' ? body.lateOverride.reason.trim() : '';
+  if (body.lateOverride !== undefined && !lateReason) throw Object.assign(new Error('A reason is required for a late assignment'), { statusCode: 422, safe: true });
   return withAuthTx(ctx, async (tx) => {
     data.firmId = ctx.firmId;
-    if (!data.assignerId) data.assignerId = ctx.userId;
+    data.assignerId = ctx.userId;
     if (data.dueDate) {
       await validateWorkingDueDate(tx, ctx.firmId, data.dueDate);
     }
@@ -354,6 +371,14 @@ export async function createTask(ctx: AuthContext, data: any) {
         throw new Error("Invalid stage: The selected stage does not belong to this project or is archived");
       }
     }
+    let overrideProjectLeadId: string | null | undefined;
+    if (lateReason) {
+      if (!data.projectId || !data.dueDate || !data.assigneeId) throw Object.assign(new Error('A late assignment needs a project, an assignee and a due date'), { statusCode: 422, safe: true });
+      const prj = await tx.project.findFirst({ where: { id: data.projectId, firmId: ctx.firmId }, select: { teamLeadId: true } });
+      if (!prj) throw Object.assign(new Error('Project not found'), { statusCode: 404, safe: true });
+      overrideProjectLeadId = prj.teamLeadId;
+      if (!canOverrideLeadTime(ctx, overrideProjectLeadId)) throw forbidden("Only an Admin or the project's Team Lead can approve a late assignment");
+    }
     const task = await tx.task.create({ data });
     await tx.activityLog.create({
       data: {
@@ -366,6 +391,35 @@ export async function createTask(ctx: AuthContext, data: any) {
         description: "Task created",
       },
     });
+    if (lateReason) {
+      const firm = await tx.firm.findUnique({ where: { id: ctx.firmId }, select: { minimumTaskLeadTimeDays: true } });
+      const due = new Date(data.dueDate);
+      const today = new Date();
+      due.setUTCHours(0, 0, 0, 0); today.setUTCHours(0, 0, 0, 0);
+      await tx.taskAssignmentOverride.create({
+        data: {
+          firmId: ctx.firmId,
+          taskId: task.id,
+          teamLeadId: ctx.userId,
+          assigneeId: data.assigneeId,
+          requestedDueDate: toDateTime(data.dueDate),
+          requiredLeadTimeDays: firm?.minimumTaskLeadTimeDays ?? 0,
+          actualLeadTimeDays: Math.ceil((due.getTime() - today.getTime()) / 86400000),
+          reason: lateReason,
+        },
+      });
+      await tx.activityLog.create({
+        data: {
+          firmId: ctx.firmId,
+          userId: ctx.userId,
+          projectId: data.projectId,
+          entity: "task",
+          entityId: task.id,
+          action: "late_assignment_override",
+          description: "Late assignment approved with reason: " + lateReason,
+        },
+      });
+    }
     
     // Auto-assign if single staff project and task is active
     if (task.status === 'active') {
@@ -761,9 +815,11 @@ export async function reviewTask(ctx: AuthContext, taskId: string, _reviewerId: 
 
 export async function assignTaskWithOverride(ctx: AuthContext, data: any) {
   return withAuthTx(ctx, async (tx) => {
-    const task = await tx.task.findUnique({ where: { id: data.taskId }, include: { project: true } });
+    const task = await tx.task.findFirst({ where: { id: data.taskId, firmId: ctx.firmId }, include: { project: true } });
     if (!task) throw new Error("Task not found");
-    if (task.project.teamLeadId !== ctx.userId) throw new Error("Only Team Lead can override assignment");
+    // Was a plain Error, which the API answered with a bare 500 "Internal Server Error" after the task had already been saved.
+    if (!canOverrideLeadTime(ctx, task.project.teamLeadId)) throw forbidden("Only an Admin or the project's Team Lead can approve a late assignment");
+    data.firmId = ctx.firmId; // never the firm named in the request body
 
     // Guard against stale or ambiguous work sessions
     await assertNoStaleOrAmbiguousSessionsTx(tx, ctx, { taskId: data.taskId });
