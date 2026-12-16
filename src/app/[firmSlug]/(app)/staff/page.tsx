@@ -121,14 +121,11 @@ export default function StaffPage() {
         currentTaskTitle = "—";
         currentProjectName = "Account inactive";
       } else if (session && (session.status === "working" || session.status === "on_break")) {
+        // Only a live working session names a task (STAFF-02); the project comes from that same task when known.
         const t = tasks.find((item: any) => item.id === session.currentTaskId);
-        const p = projects.find((item: any) => item.id === session.currentProjectId);
+        const p = projects.find((item: any) => item.id === (t?.projectId || session.currentProjectId));
         currentTaskTitle = t?.title || session.currentTaskId || "Active Task";
         currentProjectName = p?.name || session.currentProjectId || "Project";
-      } else if (s.assignedTasks && s.assignedTasks.length > 0) {
-        const firstTask = s.assignedTasks[0];
-        currentTaskTitle = firstTask.title;
-        currentProjectName = firstTask.project?.name || "Project";
       } else if (hasApprovedLeave) {
         currentTaskTitle = "—";
         const leave = s.todayApprovedLeave || s.leaveRequests?.find((l: any) => l.status === "approved");

@@ -266,23 +266,18 @@ export default function StaffDetailPage() {
 
   // Working on now
   const workingOnNow = useMemo(() => {
-    if (todaySession && todaySession.currentTaskId) {
+    // Only a live working session names a task (STAFF-02). The project is taken from that same task when known.
+    if (todaySession && todaySession.currentTaskId && (todaySession.status === "working" || todaySession.status === "on_break")) {
       const t = firmTasks.find((item: any) => item.id === todaySession.currentTaskId);
-      const p = staffUser?.projectStaff?.find((ps: any) => ps.project.id === todaySession.currentProjectId)?.project;
+      const projectId = t?.projectId || todaySession.currentProjectId;
+      const p = staffUser?.projectStaff?.find((ps: any) => ps.project.id === projectId)?.project;
       return {
-        task: t?.title || todaySession.currentTaskId,
+        task: t?.title || "Active task",
         project: p?.name || "Project",
       };
     }
-    if (profileTasks.length > 0) {
-      const first = profileTasks[0];
-      return {
-        task: first.title,
-        project: first.project?.name || "Project",
-      };
-    }
     return null;
-  }, [todaySession, firmTasks, staffUser, profileTasks]);
+  }, [todaySession, firmTasks, staffUser]);
 
   // Projects list
   const staffProjects = useMemo(() => {
