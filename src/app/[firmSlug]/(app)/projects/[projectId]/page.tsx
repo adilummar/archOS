@@ -37,6 +37,7 @@ const TasksTab = dynamic(() => import("@/components/project/TasksTab").then((m) 
 const MeetingsTab = dynamic(() => import("@/components/project/MeetingsTab").then((m) => m.MeetingsTab), { ssr: false, loading: () => <TabSkeleton /> });
 const SiteVisitsTab = dynamic(() => import("@/components/project/SiteVisitsTab").then((m) => m.SiteVisitsTab), { ssr: false, loading: () => <TabSkeleton /> });
 const CalendarTab = dynamic(() => import("@/components/project/CalendarTab").then((m) => m.CalendarTab), { ssr: false, loading: () => <TabSkeleton /> });
+const TeamVoCard = dynamic(() => import("@/components/variation-orders/VoListPage").then((m) => m.TeamVoCard), { ssr: false });
 const ProjectCostsTab = dynamic(() => import("@/components/expenses/ProjectCostsTab").then((m) => m.ProjectCostsTab), { ssr: false, loading: () => <TabSkeleton /> });
 const PaymentsTab = dynamic(() => import("@/components/payments/PaymentsTab").then((m) => m.PaymentsTab), { ssr: false, loading: () => <TabSkeleton /> });
 const EditProjectDrawer = dynamic(() => import("@/components/project/EditProjectDrawer").then((m) => m.EditProjectDrawer), { ssr: false });
@@ -417,11 +418,15 @@ export default function ProjectDetailPage() {
     switch (activeTab) {
       case "description":
         return (
-          <DescriptionTab
-            project={project}
-            tasks={projectSpecificTasks}
-            canEdit={!isReadOnlyProject(project.status) && (user?.role === "admin" || user?.role === "team_lead")}
-          />
+          <div style={{ display: "grid", gap: 16 }}>
+            {/* Approved extra work, without money, for everybody on the project (step 6). */}
+            <TeamVoCard projectId={project.id} enabled={!!firm?.enabledFeatures?.includes("FINANCE")} />
+            <DescriptionTab
+              project={project}
+              tasks={projectSpecificTasks}
+              canEdit={!isReadOnlyProject(project.status) && (user?.role === "admin" || user?.role === "team_lead")}
+            />
+          </div>
         );
       case "overview":
         return <OverviewTab project={project} tasks={projectSpecificTasks} />;

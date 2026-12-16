@@ -3,5 +3,5 @@
 import { RoleGuard } from "@/components/shared/RoleGuard";
 
 export default function VariationOrdersLayout({ children }: { children: React.ReactNode }) {
-  return <RoleGuard allowedRoles={["admin", "team_lead", "accounts"]}>{children}</RoleGuard>;
+  return <RoleGuard allowedRoles={["admin", "accounts"]}>{children}</RoleGuard>;
 }

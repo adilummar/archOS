@@ -47,7 +47,7 @@ function getPageTitle(pathname: string): string {
   if (primary === "clients") return "Clients";
   if (primary === "finance") return "Finance";
   if (primary === "change-requests") return "Change Requests";
-  if (primary === "variation-orders") return "Variation Orders";
+  if (primary === "variation-orders") return "Extra work";
 
   return primary.charAt(0).toUpperCase() + primary.slice(1);
 }
@@ -89,7 +89,7 @@ export default function FirmAppLayout({ children }: { children: React.ReactNode 
       expenses: "FINANCE",
       costs: "FINANCE",
       "change-requests": "CHANGE_REQUESTS",
-      "variation-orders": "VARIATION_ORDERS"
+      "variation-orders": "FINANCE"
     };
 
     const segment = pathname.split("/").pop() ?? "";

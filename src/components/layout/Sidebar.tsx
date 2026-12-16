@@ -166,11 +166,11 @@ export function Sidebar({
     },
     {
       id: "variation-orders",
-      label: "Variation Orders",
+      label: "Extra work",
       href: `/${firmSlug}/variation-orders`,
       icon: <Layers size={18} strokeWidth={1.8} />,
-      requiredFeature: "VARIATION_ORDERS",
-      allowedRoles: ["admin", "team_lead", "accounts"],
+      requiredFeature: "FINANCE",
+      allowedRoles: ["admin", "accounts"],
     },
   ];
 

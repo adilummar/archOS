@@ -14,6 +14,7 @@ import { sumAmounts } from "@/lib/payments";
 import { usePaymentAction, useProjectPayments, type PaymentRow, type ProjectPayments } from "@/hooks/usePayments";
 import { Figure, figures, StatusTag, whenText } from "./payments-ui";
 import { ScheduleEditor } from "./ScheduleEditor";
+import { ProjectVoSection } from "@/components/variation-orders/VoListPage";
 
 function FeeHistory({ history }: { history: NonNullable<ProjectPayments["money"]>["history"] }) {
   if (!history.length) return null;
@@ -161,6 +162,7 @@ export function PaymentsTab({ projectId }: { projectId: string }) {
           <div style={{ ...card, overflowX: "auto" }}><InvoiceList firmSlug={firmSlug} projectId={projectId} /></div>
         </section>
       )}
+      {money && <ProjectVoSection projectId={projectId} firmSlug={firmSlug} />}
       {money && <FeeHistory history={money.history} />}
     </div>
   );
