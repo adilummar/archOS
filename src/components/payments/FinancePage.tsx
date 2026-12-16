@@ -1,5 +1,5 @@
 "use client";
-/** Finance: what can be billed now, what comes soon, and which projects still need a payment schedule. Admin and Accounts only. */
+/** Finance: what can be billed now, who owes what, what comes soon, and which projects still need a payment schedule. Admin and Accounts only. */
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -20,6 +20,8 @@ import { InvoiceSettingsDialog } from "@/components/invoices/InvoiceSettingsDial
 import { useReceipts } from "@/hooks/useReceipts";
 import { RecordPaymentDialog } from "@/components/receipts/RecordPaymentDialog";
 import { ReceiptList, TdsList } from "@/components/receipts/ReceiptLists";
+import { useOutstanding } from "@/hooks/useCollections";
+import { OutstandingList } from "@/components/collections/OutstandingList";
 
 const STATUS: Record<string, string> = { active: "Active", on_hold: "On hold", completed: "Completed", cancelled: "Cancelled" };
 const total = (rows: OverviewPayment[]) => sumAmounts(rows.map((r) => r.amount));
@@ -67,6 +69,7 @@ export function FinancePage({ firmSlug }: { firmSlug: string }) {
   const [settings, setSettings] = useState(false);
   const [recording, setRecording] = useState(false);
   const receipts = useReceipts();
+  const owed = useOutstanding();
   const router = useRouter();
   const create = useCreateInvoice();
   const bill = async (r: OverviewPayment) => {
@@ -101,6 +104,7 @@ export function FinancePage({ firmSlug }: { firmSlug: string }) {
       {d && d.projects.length > 0 && (
         <>
           <div style={figures}>
+            <Figure label="Outstanding" value={inr(owed.data?.total ?? 0)} note={owed.data ? (owed.data.overdue ? <span style={{ color: C.red }}>{inr(owed.data.overdue)} overdue, {owed.data.overdueCount} invoice{owed.data.overdueCount === 1 ? "" : "s"}</span> : "Nothing overdue") : "…"} color={owed.data?.overdue ? C.red : C.text} />
             <Figure label="Ready to bill" value={inr(total(d.ready))} note={`${d.ready.length} payment${d.ready.length === 1 ? "" : "s"}`} color={d.ready.length ? C.green : C.text} />
             <Figure label="Expected in 30 days" value={inr(total(d.soon))} note={`${d.soon.length} payment${d.soon.length === 1 ? "" : "s"}${d.soon.some((r) => r.late) ? `, ${d.soon.filter((r) => r.late).length} late` : ""}`} />
             <Figure label="Without a schedule" value={missing} note="live projects" color={missing ? C.amber : C.text} />
@@ -109,6 +113,9 @@ export function FinancePage({ firmSlug }: { firmSlug: string }) {
           </div>
           <Section title="Ready to bill">
             <PaymentList rows={d.ready} href={href} bill={bill} empty="Nothing to bill right now." when={(r) => (r.projectCompleted ? "Project completed" : r.stageName ? `"${r.stageName}" is finished` : `Planned for ${day(r.expectedDate!)}`)} />
+          </Section>
+          <Section title="Who owes what">
+            <OutstandingList firmSlug={firmSlug} data={owed.data} error={owed.error} />
           </Section>
           <Section title="Invoices">
             <InvoiceList firmSlug={firmSlug} />

@@ -65,6 +65,8 @@ function Details({ id, slug, isAdmin, onEdit, onGone }: { id: string; slug: stri
   const q = useClient(id);
   const { remove } = useClientActions();
   const [asking, setAsking] = useState(false);
+  // Step 3c: the statement needs Finance and the money roles (the API checks both again).
+  const statement = useAuthStore((s) => (s.firm?.enabledFeatures ?? []).includes("FINANCE") && ["admin", "accounts"].includes(s.user?.role ?? ""));
   if (q.isError) return <div role="alert" style={errorBox}>{messageOf(q.error)}</div>;
   if (!q.data) return <div style={{ color: C.muted, fontSize: 13 }}>Loading…</div>;
   const c = q.data;
@@ -96,6 +98,7 @@ function Details({ id, slug, isAdmin, onEdit, onGone }: { id: string; slug: stri
       </div>
       <div style={{ display: "flex", gap: 8 }}>
         <button type="button" style={btn(true)} onClick={() => onEdit(c)}>Edit</button>
+        {statement && c.projects.length > 0 && <Link href={`/${slug}/finance/statement?client=${encodeURIComponent(`c:${c.id}`)}`} style={{ ...btn(false), display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Statement</Link>}
         {isAdmin && c.projects.length === 0 && c.leads === 0 && <button type="button" style={{ ...btn(false), color: C.red }} onClick={() => setAsking(true)} disabled={remove.isPending}>Delete</button>}
       </div>
       <ConfirmDialog isOpen={asking} title={`Delete ${c.name}?`} description="The client has no projects. This cannot be undone." confirmLabel="Delete" isDestructive onConfirm={del} onCancel={() => setAsking(false)} />

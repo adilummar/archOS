@@ -15,6 +15,9 @@ import { Figure, figures } from "@/components/payments/payments-ui";
 import { useInvoiceMoney } from "@/hooks/useReceipts";
 import type { InvoiceView } from "@/hooks/useInvoices";
 import { RecordPaymentDialog } from "./RecordPaymentDialog";
+import { CHANNELS } from "@/lib/collections";
+import { useOutstanding } from "@/hooks/useCollections";
+import { ReminderDialog } from "@/components/collections/ReminderDialog";
 
 const STATE: Record<string, [string, string]> = { unpaid: ["Unpaid", C.amber], part: ["Part paid", C.blue], paid: ["Paid", C.green] };
 const num = (s: string) => (s.trim() && Number.isFinite(Number(s)) ? Math.round(Number(s) * 100) / 100 : 0);
@@ -65,8 +68,10 @@ function CreditNoteDialog({ i, firmSlug, onClose }: { i: InvoiceView; firmSlug: 
 
 export function InvoiceMoney({ i, firmSlug }: { i: InvoiceView; firmSlug: string }) {
   const act = useInvoiceMoney(i.id);
-  const [dialog, setDialog] = useState<"pay" | "credit" | null>(null);
+  const [dialog, setDialog] = useState<"pay" | "credit" | "remind" | null>(null);
   const pay = i.pay;
+  const owed = useOutstanding();
+  const client = owed.data?.clients.find((c) => c.invoices.some((x) => x.id === i.id));
   if (i.status !== "issued" || !pay) return null;
   const [state, color] = STATE[pay.state];
   const credited = addMoney(...i.money.creditNotes.map((c) => c.taxable));
@@ -97,16 +102,23 @@ export function InvoiceMoney({ i, firmSlug }: { i: InvoiceView; firmSlug: string
           ))}
         </div>
       )}
+      {i.money.reminders.length > 0 && (
+        <div style={{ fontSize: 13, color: C.muted }}>
+          Reminders: {i.money.reminders.map((r) => `${day(r.sentOn, "d MMM")} by ${CHANNELS[r.channel]} (${r.by})`).join(", ")}
+        </div>
+      )}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {pay.balance > 0 && <button type="button" style={btn(true)} onClick={() => setDialog("pay")}>Record payment</button>}
         {pay.balance > 0 && i.money.advance > 0 && (
           <button type="button" style={btn(false)} disabled={act.useAdvance.isPending} onClick={advance}>Use advance ({rupees(Math.min(i.money.advance, pay.balance))})</button>
         )}
         {credited < i.totals.taxable && <button type="button" style={btn(false)} onClick={() => setDialog("credit")}>Credit note</button>}
+        {pay.balance > 0 && client && <button type="button" style={btn(false)} onClick={() => setDialog("remind")}>Send reminder</button>}
         {!i.money.canCancel && <span style={{ alignSelf: "center", fontSize: 12, color: C.muted }}>This invoice has a payment or a credit note, so it is corrected with a credit note, not cancelled.</span>}
       </div>
       {dialog === "pay" && <RecordPaymentDialog firmSlug={firmSlug} projectId={i.projectId} invoiceId={i.id} onClose={() => setDialog(null)} />}
       {dialog === "credit" && <CreditNoteDialog i={i} firmSlug={firmSlug} onClose={() => setDialog(null)} />}
+      {dialog === "remind" && client && owed.data && <ReminderDialog client={client} firmName={owed.data.firmName} paymentNote={owed.data.paymentNote} today={owed.data.today} onlyInvoiceId={i.id} onClose={() => setDialog(null)} />}
     </section>
   );
 }
