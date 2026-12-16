@@ -30,6 +30,7 @@ import { formatWaiting } from "@/lib/task-utils";
 import { groupPendingTasks, pickNextUp, summarizeMyWork, nextEventByProject, PENDING_GROUP_LABEL, type MyWorkTask, type PendingGroupId } from "@/lib/my-work";
 import { ME_TAB_IDS, type MeTabId } from "@/lib/me-tabs";
 import { OVERVIEW_IN_REVIEW_STATUSES } from "@/lib/task-overview";
+import { MeDoneList } from "@/components/me/MeDoneList";
 
 const TaskDrawer = dynamic(() => import("@/components/drawers/TaskDrawer").then((m) => m.TaskDrawer), { ssr: false });
 
@@ -115,6 +116,7 @@ export default function MePage() {
   const today = useMemo(() => getTodayInTimezone(tz), [tz]);
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [workView, setWorkView] = useState<"pending" | "done">("pending");
 
   // A Team Lead's list holds their whole scope, a Staff member's only their own: "mine" is strictly assigneeId = me.
   const myTasks: MyWorkTask[] = useMemo(
@@ -352,8 +354,21 @@ export default function MePage() {
           </>
         )}
 
-        {/* ─── MY WORK (pending; done by period comes in plan step 4) ─── */}
+        {/* ─── MY WORK: pending groups, or done in a period (GET /api/v1/me/work) ─── */}
         {tab === "work" && (
+          <div role="tablist" aria-label="My Work view" style={{ display: "inline-flex", alignSelf: "flex-start", border: `1px solid ${C.border}`, borderRadius: 10, padding: 3, gap: 3 }}>
+            {(["pending", "done"] as const).map((v) => (
+              <button key={v} type="button" role="tab" aria-selected={workView === v} data-testid={`me-work-${v}`} onClick={() => setWorkView(v)}
+                style={{ padding: "7px 16px", minHeight: 36, borderRadius: 8, border: 0, cursor: "pointer", fontSize: 13, background: workView === v ? "#1F1F1F" : "transparent", color: workView === v ? "#FFFFFF" : "#8c8c8c" }}>
+                {v === "pending" ? `Pending${pendingCount ? ` · ${pendingCount}` : ""}` : "Done"}
+              </button>
+            ))}
+          </div>
+        )}
+        {tab === "work" && workView === "done" && (
+          <MeDoneList firmId={firmId} firmSlug={firmSlug} onOpenTask={setOpenTaskId} canOpenProject={(id) => projectById.has(id)} />
+        )}
+        {tab === "work" && workView === "pending" && (
           <section data-testid="me-work">
             {tasksLoading ? <div style={{ fontSize: 12, color: C.muted }}>Loading…</div> : groups.length === 0 ? (
               <div data-testid="me-work-empty" style={{ fontSize: 13, color: C.muted }}>
