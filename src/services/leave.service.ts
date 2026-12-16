@@ -23,7 +23,7 @@ export interface LeaveFilter {
  * Creates a new leave request for the authenticated user with concurrency locks,
  * overlap prevention, business days calculation, and activity logging.
  */
-export async function createLeaveRequest(ctx: AuthContext, data: CreateLeaveInput) {
+function assertRequestDates(data: CreateLeaveInput) {
   if (!data.startDate || !data.endDate) {
     throw Object.assign(new Error("Start date and end date are required"), { code: "VALIDATION_ERROR" });
   }
@@ -37,31 +37,51 @@ export async function createLeaveRequest(ctx: AuthContext, data: CreateLeaveInpu
   if (start > end) {
     throw Object.assign(new Error("End date must be on or after start date"), { code: "VALIDATION_ERROR" });
   }
+}
+
+/** Type, half day and working days of a request, by the firm's policy and calendar. Shared by create and the form's preview. */
+async function prepareRequestTx(tx: AuthTx, ctx: AuthContext, data: CreateLeaveInput) {
+  // 1. Firm leave policy (types, half days, over-balance rule) and calendar (weekly offs, holidays)
+  const [policy, calendar] = await Promise.all([loadPolicyTx(tx, ctx.firmId), loadCalendarTx(tx, ctx.firmId)]);
+  const typeCode = data.type || "annual";
+  const leaveType = policy.types.find((t) => t.code === typeCode && t.active);
+  if (!leaveType) {
+    throw Object.assign(new Error("Choose a leave type your firm offers"), { code: "VALIDATION_ERROR" });
+  }
+  const halfDay = data.halfDay === "first" || data.halfDay === "second" ? data.halfDay : null;
+  if (data.halfDay && !halfDay) {
+    throw Object.assign(new Error("A half day is the first half or the second half"), { code: "VALIDATION_ERROR" });
+  }
+  if (halfDay && !policy.allowHalfDayLeave) {
+    throw Object.assign(new Error("Your firm does not allow half-day leave"), { code: "VALIDATION_ERROR" });
+  }
+  if (halfDay && data.startDate !== data.endDate) {
+    throw Object.assign(new Error("A half day must start and end on the same day"), { code: "VALIDATION_ERROR" });
+  }
+
+  // 2. Calculate working business days (excluding weekly-offs and holidays)
+  const days = calculateWorkingDays(data.startDate, data.endDate, calendar);
+  if (days <= 0) {
+    throw Object.assign(new Error("Selected date range contains 0 working days"), { code: "VALIDATION_ERROR" });
+  }
+  return { policy, typeCode, leaveType, halfDay, days };
+}
+
+/** What the request form shows before sending: the days it takes and what is left after it (days awaiting approval included). */
+export async function previewLeaveRequest(ctx: AuthContext, data: CreateLeaveInput) {
+  assertRequestDates(data);
+  return withAuthTx(ctx, async (tx) => {
+    const { policy, typeCode, halfDay, days } = await prepareRequestTx(tx, ctx, data);
+    const balance = await checkRequestAgainstBalanceTx(tx, ctx.firmId, ctx.userId, { type: typeCode, startDate: data.startDate, endDate: data.endDate, days, halfDay }, false);
+    return { days: halfDay ? 0.5 : days, over: balance.over, blocked: balance.over && policy.leaveOverBalance === "block", parts: balance.parts };
+  });
+}
+
+export async function createLeaveRequest(ctx: AuthContext, data: CreateLeaveInput) {
+  assertRequestDates(data);
 
   return withAuthTx(ctx, async (tx) => {
-    // 1. Firm leave policy (types, half days, over-balance rule) and calendar (weekly offs, holidays)
-    const [policy, calendar] = await Promise.all([loadPolicyTx(tx, ctx.firmId), loadCalendarTx(tx, ctx.firmId)]);
-    const typeCode = data.type || "annual";
-    const leaveType = policy.types.find((t) => t.code === typeCode && t.active);
-    if (!leaveType) {
-      throw Object.assign(new Error("Choose a leave type your firm offers"), { code: "VALIDATION_ERROR" });
-    }
-    const halfDay = data.halfDay === "first" || data.halfDay === "second" ? data.halfDay : null;
-    if (data.halfDay && !halfDay) {
-      throw Object.assign(new Error("A half day is the first half or the second half"), { code: "VALIDATION_ERROR" });
-    }
-    if (halfDay && !policy.allowHalfDayLeave) {
-      throw Object.assign(new Error("Your firm does not allow half-day leave"), { code: "VALIDATION_ERROR" });
-    }
-    if (halfDay && data.startDate !== data.endDate) {
-      throw Object.assign(new Error("A half day must start and end on the same day"), { code: "VALIDATION_ERROR" });
-    }
-
-    // 2. Calculate working business days (excluding weekly-offs and holidays)
-    const days = calculateWorkingDays(data.startDate, data.endDate, calendar);
-    if (days <= 0) {
-      throw Object.assign(new Error("Selected date range contains 0 working days"), { code: "VALIDATION_ERROR" });
-    }
+    const { policy, typeCode, leaveType, halfDay, days } = await prepareRequestTx(tx, ctx, data);
 
     // 3. Acquire exclusive row lock on the user to serialize concurrent leave submissions
     await tx.$executeRaw`SELECT id FROM "User" WHERE id = ${ctx.userId} AND "firmId" = ${ctx.firmId} FOR UPDATE`;

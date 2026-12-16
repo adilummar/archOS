@@ -15,7 +15,6 @@ import {
   Building2,
   Users,
   Globe,
-  CalendarDays,
   Bell,
   Clock,
   Receipt,
@@ -42,6 +41,7 @@ import {
 import { CompanyDetailsSection } from "@/components/settings/CompanyDetailsSection";
 import { ProjectCategoriesSection } from "@/components/settings/ProjectCategoriesSection";
 import { WorkingDaysHolidaysSection } from "@/components/settings/WorkingDaysHolidaysSection";
+import { LeavePolicySection } from "@/components/settings/LeavePolicySection";
 import {
   DndContext,
   closestCenter,
@@ -2120,38 +2120,26 @@ function LeaveSettingsSection() {
   const updateSettingsMut = useUpdateFirmSettings(authFirm?.id || "");
   const liveFirm = serverFirm ?? authFirm;
 
-  const [annualEntitlement, setAnnualEntitlement] = useState("21");
   const [workweekDays, setWorkweekDays] = useState<number[]>([1, 2, 3, 4, 5]);
 
   useEffect(() => {
-    if (liveFirm && liveFirm.annualLeaveQuota !== undefined) {
-      setAnnualEntitlement(String(liveFirm.annualLeaveQuota));
-    }
     if (liveFirm && Array.isArray(liveFirm.workweekDays)) {
       setWorkweekDays(liveFirm.workweekDays);
     }
   }, [liveFirm]);
 
+  // Leave types, the yearly days and the rest of the leave policy are saved by <LeavePolicySection />; this saves the workweek.
   const handleSave = async () => {
     if (!liveFirm) return;
     try {
-      await updateSettingsMut.mutateAsync({
-        annualLeaveQuota: parseInt(annualEntitlement) || 21,
-        workweekDays,
-      });
+      await updateSettingsMut.mutateAsync({ workweekDays });
       const authStore = useAuthStore.getState();
       if (authStore.firm && authStore.firm.id === liveFirm.id) {
-        useAuthStore.setState({
-          firm: {
-            ...authStore.firm,
-            annualLeaveQuota: parseInt(annualEntitlement) || 21,
-            workweekDays,
-          },
-        });
+        useAuthStore.setState({ firm: { ...authStore.firm, workweekDays } });
       }
-      toast("Leave settings saved successfully", "success");
+      toast("Workweek saved", "success");
     } catch (err: any) {
-      toast(err.message || "Failed to save leave settings", "error");
+      toast(err.message || "Failed to save the workweek", "error");
     }
   };
 
@@ -2159,102 +2147,15 @@ function LeaveSettingsSection() {
     <div>
       <SectionTitle>Leave Settings</SectionTitle>
       <SectionSubtitle>
-        Configure leave policies and annual entitlements for your team.
+        Leave types, yearly days, carry forward and the rules for requests, plus the workweek used to count leave days.
       </SectionSubtitle>
 
-      {/* Info card */}
-      <Card style={{ marginBottom: 16, background: "var(--color-bg-canvas)" }}>
-        <div
-          style={{
-            display: "flex",
-            gap: 14,
-            alignItems: "flex-start",
-          }}
-        >
-          <CalendarDays
-            size={20}
-            strokeWidth={1.5}
-            style={{ color: "var(--color-accent)", flexShrink: 0, marginTop: 2 }}
-          />
-          <div>
-            <p
-              style={{
-                fontSize: "var(--text-sm)",
-                fontWeight: 600,
-                color: "var(--color-text-primary)",
-                margin: "0 0 6px",
-              }}
-            >
-              How leave works in ArchStudio
-            </p>
-            <ul
-              style={{
-                margin: 0,
-                padding: "0 0 0 18px",
-                display: "flex",
-                flexDirection: "column",
-                gap: 4,
-              }}
-            >
-              {[
-                "Team members submit leave requests specifying start date, end date, and reason.",
-                "Requests go to admin for approval or rejection.",
-                "Approved leave is automatically reflected in the attendance module.",
-                "Annual entitlement is used to track remaining leave balance per team member.",
-                "Carry-forward policies are not yet automated — manage manually for now.",
-              ].map((item, i) => (
-                <li
-                  key={i}
-                  style={{
-                    fontSize: "var(--text-xs)",
-                    color: "var(--color-text-muted)",
-                    lineHeight: 1.6,
-                  }}
-                >
-                  {item}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      </Card>
-
+      <div style={{ marginBottom: 16 }}>
+        <LeavePolicySection />
+      </div>
       <Card>
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          <div style={{ maxWidth: 280 }}>
-            <FieldLabel>Annual Leave Entitlement (days/year)</FieldLabel>
-            <input
-              type="number"
-              min={0}
-              max={365}
-              value={annualEntitlement}
-              onChange={(e) => setAnnualEntitlement(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "8px 12px",
-                borderRadius: "var(--radius-sm)",
-                border: "1px solid var(--color-border)",
-                background: "var(--color-bg-input)",
-                color: "var(--color-text-primary)",
-                fontSize: "var(--text-sm)",
-                outline: "none",
-                boxSizing: "border-box",
-              }}
-              onFocus={(e) => (e.target.style.borderColor = "var(--color-accent)")}
-              onBlur={(e) => (e.target.style.borderColor = "var(--color-border)")}
-            />
-            <p
-              style={{
-                fontSize: "var(--text-xs)",
-                color: "var(--color-text-muted)",
-                margin: "4px 0 0",
-              }}
-            >
-              Number of paid leave days each team member is entitled to per calendar year.
-            </p>
-          </div>
-
-          <div style={{ borderTop: "1px solid var(--color-border)", paddingTop: 20 }}>
+          <div>
             <FieldLabel>Standard Workweek Days</FieldLabel>
             <p style={{ fontSize: "var(--text-xs)", color: "var(--color-text-muted)", margin: "0 0 12px" }}>
               Designate active office workdays used for attendance tracking and business-day leave calculations.
@@ -2345,8 +2246,8 @@ function LeaveSettingsSection() {
               color: "var(--color-warning)",
             }}
           >
-            <strong>Note:</strong> Changing entitlement does not retroactively recalculate
-            past leave balances. Effective from the next leave cycle.
+            <strong>Note:</strong> Leave already approved keeps the day count it was approved with; a new workweek counts
+            new requests only.
           </div>
 
           <div style={{ display: "flex", justifyContent: "flex-end" }}>
@@ -2355,7 +2256,7 @@ function LeaveSettingsSection() {
               icon={<Save size={14} strokeWidth={2} />}
               disabled={updateSettingsMut.isPending}
             >
-              {updateSettingsMut.isPending ? "Saving..." : "Save Leave Settings"}
+              {updateSettingsMut.isPending ? "Saving..." : "Save workweek"}
             </PrimaryButton>
           </div>
         </div>

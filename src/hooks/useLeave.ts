@@ -30,7 +30,7 @@ export function useLeaveMutations(firmId: string) {
 
   return {
     createLeave: useMutation({
-      mutationFn: (data: { type?: string; startDate: string; endDate: string; reason?: string }) =>
+      mutationFn: (data: { type?: string; startDate: string; endDate: string; reason?: string; halfDay?: string | null }) =>
         api.post<any>("/api/v1/leave", data),
       onSuccess: invalidate,
     }),

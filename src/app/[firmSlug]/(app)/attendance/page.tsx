@@ -19,6 +19,9 @@ import {
   useAttendanceMutations,
 } from "@/hooks/useAttendance";
 import { useLeaveRequests, useLeaveMutations } from "@/hooks/useLeave";
+import { fmtDays } from "@/hooks/useLeavePolicy";
+import { LeaveRequestDialog } from "@/components/attendance/LeaveRequestDialog";
+import { LeaveBalancesTab } from "@/components/attendance/LeaveBalancesTab";
 import { useProjects, useStaffWorkTime } from "@/hooks/useProjects";
 import { useTasks } from "@/hooks/useTasks";
 import { toast } from "@/lib/store/toast.store";
@@ -41,7 +44,6 @@ import {
   Calendar,
   AlertCircle,
   Plus,
-  X,
   Search,
   Filter,
 } from "lucide-react";
@@ -50,7 +52,7 @@ import { describeLate } from "@/hooks/useStaffWorkspace";
 import { formatSeconds } from "@/lib/attendance-timer";
 import { ElapsedTimer, ActiveWorkTimer } from "@/components/attendance/AttendanceTimers";
 
-type TabKey = "daily" | "weekly" | "leave" | "my" | "missed";
+type TabKey = "daily" | "weekly" | "leave" | "balances" | "my" | "missed";
 
 function formatMinutes(mins: number) {
   const h = Math.floor(mins / 60);
@@ -76,6 +78,8 @@ export default function AttendancePage() {
   const initialTab: TabKey =
     rawTab === "leave"
       ? "leave"
+      : rawTab === "balances" && isPrivileged
+      ? "balances"
       : rawTab === "weekly"
       ? "weekly"
       : rawTab === "my"
@@ -151,12 +155,6 @@ export default function AttendancePage() {
   const [showRejectModal, setShowRejectModal] = useState<{ id: string; name: string } | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [showCreateLeaveModal, setShowCreateLeaveModal] = useState(false);
-  const [createLeaveForm, setCreateLeaveForm] = useState({
-    type: "annual",
-    startDate: format(new Date(), "yyyy-MM-dd"),
-    endDate: format(new Date(), "yyyy-MM-dd"),
-    reason: "",
-  });
   const [actionLoading, setActionLoading] = useState(false);
 
   // ── Dates and Times ──
@@ -475,30 +473,6 @@ export default function AttendancePage() {
     }
   };
 
-  const handleCreateLeaveSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!createLeaveForm.startDate || !createLeaveForm.endDate) {
-      toast("Please specify start and end dates", "error");
-      return;
-    }
-    setActionLoading(true);
-    try {
-      await leaveMutations.createLeave.mutateAsync(createLeaveForm);
-      toast("Leave request submitted successfully", "success");
-      setShowCreateLeaveModal(false);
-      setCreateLeaveForm({
-        type: "annual",
-        startDate: format(new Date(), "yyyy-MM-dd"),
-        endDate: format(new Date(), "yyyy-MM-dd"),
-        reason: "",
-      });
-    } catch (err: any) {
-      toast(err.message || "Failed to submit leave request", "error");
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
   return (
     <div
       style={{
@@ -659,6 +633,31 @@ export default function AttendancePage() {
                 </span>
               )}
             </button>
+
+            {isPrivileged && (
+              <button
+                type="button"
+                data-active={activeTab === "balances"}
+                onClick={() => switchTab("balances")}
+                style={{
+                  border: "none",
+                  background: "none",
+                  color: activeTab === "balances" ? "#FFFFFF" : "#8A8580",
+                  fontSize: 14,
+                  fontWeight: 500,
+                  minHeight: 44,
+                  padding: "0 4px",
+                  borderBottom: `2px solid ${activeTab === "balances" ? "#6FDC95" : "transparent"}`,
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  whiteSpace: "nowrap",
+                  transition: "color 150ms ease, border-color 150ms ease",
+                }}
+              >
+                Leave Balances
+              </button>
+            )}
 
             <button
               type="button"
@@ -1723,13 +1722,23 @@ export default function AttendancePage() {
                             {req.type}
                           </span>
                           <span style={{ fontSize: 12, color: "#8A8580" }}>
-                            {req.days} day{req.days !== 1 ? "s" : ""}
+                            {req.halfDay ? `Half day (${req.halfDay} half)` : `${req.days} day${req.days !== 1 ? "s" : ""}`}
                           </span>
                         </div>
                         <div style={{ fontSize: 12, color: "#CFCAC4", marginTop: 4 }}>
                           {format(parseISO(req.startDate), "MMM d, yyyy")} → {format(parseISO(req.endDate), "MMM d, yyyy")}
                           {req.reason && ` · "${req.reason}"`}
                         </div>
+                        {(req.balanceCheck?.parts ?? []).filter((p: any) => p.limited).map((p: any) => (
+                          <div
+                            key={p.year}
+                            data-testid="leave-balance-check"
+                            style={{ fontSize: 12, marginTop: 4, color: p.over ? "#FF9A8F" : "#9FE8B5" }}
+                          >
+                            {p.typeName}: {fmtDays(p.left)} left{req.balanceCheck.parts.length > 1 ? ` in ${p.yearLabel}` : ""}, {fmtDays(p.leftAfter)} after approving
+                            {p.over && " · over balance"}
+                          </div>
+                        ))}
                       </div>
 
                       <div style={{ display: "flex", gap: 8 }} onClick={(e) => e.stopPropagation()}>
@@ -1891,7 +1900,7 @@ export default function AttendancePage() {
                           {format(parseISO(lr.startDate), "MMM d")} → {format(parseISO(lr.endDate), "MMM d, yyyy")}
                         </td>
                         <td data-label="Days" style={{ padding: "12px 12px", fontVariantNumeric: "tabular-nums", color: "#FFFFFF" }}>
-                          {lr.days}
+                          {lr.halfDay ? "0.5" : lr.days}
                         </td>
                         <td data-label="Reason" style={{ padding: "12px 12px", color: "#8A8580", maxWidth: 200, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                           {lr.reason || "—"}
@@ -1933,6 +1942,8 @@ export default function AttendancePage() {
           </div>
         </div>
       )}
+
+      {activeTab === "balances" && isPrivileged && <LeaveBalancesTab firmId={firmId} />}
 
       {/* ========================================================================= */}
       {/* TAB 4: MY CLOCK-IN & HISTORY                                              */}
@@ -2510,168 +2521,7 @@ export default function AttendancePage() {
       )}
 
       {/* ── CREATE LEAVE REQUEST MODAL ── */}
-      {showCreateLeaveModal && (
-        <div className="m-dialog"
-          role="dialog"
-          aria-modal="true"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 9999,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: "rgba(0, 0, 0, 0.75)",
-            backdropFilter: "blur(4px)",
-            padding: 20,
-          }}
-        >
-          <div
-            style={{
-              background: "#161616",
-              border: "1px solid #2B2B2B",
-              borderRadius: 12,
-              padding: "24px 28px",
-              width: "100%",
-              maxWidth: 440,
-              boxShadow: "0 20px 40px rgba(0,0,0,0.6)",
-              color: "#FFFFFF",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 500, color: "#FFFFFF" }}>Request Leave</h2>
-              <button
-                type="button"
-                onClick={() => setShowCreateLeaveModal(false)}
-                className="ib"
-                style={{ width: 32, height: 32, minWidth: 32, minHeight: 32 }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <form onSubmit={handleCreateLeaveSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 500, marginBottom: 6, color: "#CFCAC4" }}>Leave Type *</label>
-                <select
-                  value={createLeaveForm.type}
-                  onChange={(e) => setCreateLeaveForm((f) => ({ ...f, type: e.target.value }))}
-                  style={{
-                    width: "100%",
-                    padding: "10px 14px",
-                    borderRadius: 8,
-                    border: "1px solid #2B2B2B",
-                    background: "#0D0D0D",
-                    color: "#FFFFFF",
-                    fontSize: 13,
-                    fontFamily: "var(--font-sans)",
-                  }}
-                >
-                  <option value="annual">Annual Leave</option>
-                  <option value="sick">Sick Leave</option>
-                  <option value="casual">Casual Leave</option>
-                  <option value="unpaid">Unpaid Leave</option>
-                </select>
-              </div>
-
-              <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                <div>
-                  <label style={{ display: "block", fontSize: 11, fontWeight: 500, marginBottom: 6, color: "#CFCAC4" }}>Start Date *</label>
-                  <input
-                    type="date"
-                    required
-                    value={createLeaveForm.startDate}
-                    onChange={(e) => setCreateLeaveForm((f) => ({ ...f, startDate: e.target.value }))}
-                    style={{
-                      width: "100%",
-                      padding: "10px 14px",
-                      borderRadius: 8,
-                      border: "1px solid #2B2B2B",
-                      background: "#0D0D0D",
-                      color: "#FFFFFF",
-                      fontSize: 13,
-                      fontFamily: "var(--font-sans)",
-                      boxSizing: "border-box",
-                    }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: "block", fontSize: 11, fontWeight: 500, marginBottom: 6, color: "#CFCAC4" }}>End Date *</label>
-                  <input
-                    type="date"
-                    required
-                    value={createLeaveForm.endDate}
-                    onChange={(e) => setCreateLeaveForm((f) => ({ ...f, endDate: e.target.value }))}
-                    style={{
-                      width: "100%",
-                      padding: "10px 14px",
-                      borderRadius: 8,
-                      border: "1px solid #2B2B2B",
-                      background: "#0D0D0D",
-                      color: "#FFFFFF",
-                      fontSize: 13,
-                      fontFamily: "var(--font-sans)",
-                      boxSizing: "border-box",
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 500, marginBottom: 6, color: "#CFCAC4" }}>Reason (Optional)</label>
-                <textarea
-                  value={createLeaveForm.reason}
-                  onChange={(e) => setCreateLeaveForm((f) => ({ ...f, reason: e.target.value }))}
-                  placeholder="e.g. Family vacation or medical appointment"
-                  rows={3}
-                  style={{
-                    width: "100%",
-                    padding: "10px 14px",
-                    borderRadius: 8,
-                    border: "1px solid #2B2B2B",
-                    background: "#0D0D0D",
-                    color: "#FFFFFF",
-                    fontSize: 13,
-                    fontFamily: "var(--font-sans)",
-                    boxSizing: "border-box",
-                  }}
-                />
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 10 }}>
-                <button
-                  type="button"
-                  onClick={() => setShowCreateLeaveModal(false)}
-                  className="b"
-                  style={{
-                    minHeight: 44,
-                    padding: "0 20px",
-                    background: "transparent",
-                    border: "1px solid #2B2B2B",
-                    color: "#CFCAC4",
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="b"
-                  style={{
-                    minHeight: 44,
-                    padding: "0 22px",
-                    background: "#2F7556",
-                    color: "#FFFFFF",
-                    fontWeight: 600,
-                    opacity: actionLoading ? 0.7 : 1,
-                  }}
-                >
-                  {actionLoading ? "Submitting..." : "Submit Leave Request"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <LeaveRequestDialog firmId={firmId} open={showCreateLeaveModal} onClose={() => setShowCreateLeaveModal(false)} />
 
       {/* ========================================================================= */}
       {/* TAB 5: MISSED CHECKOUTS ADMIN REVIEW QUEUE                                */}
