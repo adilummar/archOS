@@ -298,7 +298,9 @@ export async function getTeamLeadStaffWithAttendance(ctx: AuthContext, leadId: s
               take: 1
             },
             assignedTasks: {
-              where: { status: { notIn: [...CLOSED_TASK_STATUSES] } },
+              // Only tasks on the lead's own active projects, the same scope as taskCounts below: the row listed 3 tasks
+              // of other teams while its open count said 0.
+              where: { status: { notIn: [...CLOSED_TASK_STATUSES] }, projectId: { in: ledProjects.map((pr) => pr.id) } },
               // Summary fields only: the list needs what is open, not each full task record (ROLE-02).
               select: {
                 id: true, title: true, status: true, dueDate: true, priority: true, projectId: true,
