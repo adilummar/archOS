@@ -22,6 +22,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuthStore } from "../../lib/store/auth.store";
+import { canUseCrm } from "../../lib/crm-access";
 import type { Role } from "../../lib/store/types";
 import { MobileNav, type MobileNavItem } from "./MobileNav";
 import {
@@ -47,6 +48,8 @@ interface NavItem {
   icon: React.ReactNode;
   allowedRoles?: Role[];
   requiredFeature?: string;
+  /** Extra condition beyond role and module. */
+  onlyIf?: boolean;
 }
 
 export function Sidebar({
@@ -137,6 +140,8 @@ export function Sidebar({
       icon: <Target size={18} strokeWidth={1.8} />,
       requiredFeature: "CRM",
       allowedRoles: ["admin", "team_lead", "staff", "accounts"],
+      // ROLE-05: Admins, and the people an Admin gave access to.
+      onlyIf: canUseCrm(user?.role, user?.crmAccess),
     },
     {
       id: "clients",
@@ -166,7 +171,7 @@ export function Sidebar({
   ];
 
   const visibleSecondary = secondaryItems.filter(
-    (item) => isFeatureAllowed(item.requiredFeature) && isRoleAllowed(item.allowedRoles)
+    (item) => item.onlyIf !== false && isFeatureAllowed(item.requiredFeature) && isRoleAllowed(item.allowedRoles)
   );
 
   // Active state determinations matching authoritative design

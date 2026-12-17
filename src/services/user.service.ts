@@ -21,6 +21,7 @@ const SAFE_USER_SELECT = {
   avatarInitials: true,
   avatarColor: true,
   costRatePerHour: true,
+  crmAccess: true,
   joinedAt: true,
   status: true,
   discontinuedAt: true,
@@ -31,6 +32,7 @@ function withoutOthersCostRate<T extends { id: string; costRatePerHour?: number 
   if (ctx.role === "admin" || row.id === ctx.userId) return row;
   const copy = { ...row } as Record<string, unknown>;
   delete copy.costRatePerHour;
+  delete copy.crmAccess; // who has Leads is the Admin's business (ROLE-05)
   return copy as T;
 }
 
@@ -208,6 +210,8 @@ export async function updateUser(ctx: AuthContext, userId: string, data: any) {
     }
     if (data.designation !== undefined) updateData.designation = data.designation;
     if (data.costRatePerHour !== undefined) updateData.costRatePerHour = Number(data.costRatePerHour);
+    // ROLE-05: an Admin gives or takes away Leads. invalidateUserCaches below makes it work at the next request.
+    if (typeof data.crmAccess === "boolean") updateData.crmAccess = data.crmAccess;
     
     // Status handling
     if (data.status !== undefined) {

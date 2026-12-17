@@ -46,7 +46,11 @@ async function main() {
   const firm = await mkFirm(), other = await mkFirm();
   for (const x of [firm, other]) await prisma.firm.update({ where: { id: x.id }, data: { enabledFeatures: { push: ["CRM", "ALERTS"] } } });
   const u = { admin: await mkUser(firm.id, "admin", "Admin A"), lead: await mkUser(firm.id, "team_lead", "Lead L"), staff: await mkUser(firm.id, "staff", "Staff S"), acc: await mkUser(firm.id, "accounts", "Acc C") };
-  const [admin, tl, staff, acc] = [ctxOf(u.admin), ctxOf(u.lead), ctxOf(u.staff), ctxOf(u.acc)];
+  // ROLE-05: Leads are for Admins and the people an Admin gave access to. Without the grant every lead call is refused.
+  await expectError(() => Leads.listLeads(ctxOf(u.lead)), says("ask an Admin for access to Leads", 403), "a Team Lead without access cannot open Leads");
+  await expectError(() => Leads.createLead(ctxOf(u.staff), { ...base }), says("ask an Admin for access to Leads", 403), "nor can Staff add one");
+  const granted = (x: { id: string; firmId: string; role: string }) => ({ ...ctxOf(x), crmAccess: true as const });
+  const [admin, tl, staff, acc] = [ctxOf(u.admin), granted(u.lead), granted(u.staff), granted(u.acc)];
   const stranger = ctxOf(await mkUser(other.id, "admin"));
 
   console.log("[2] Who sees which lead");

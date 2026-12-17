@@ -48,6 +48,7 @@ export async function editStaffMember(
     role?: string;
     costRatePerHour?: number;
     phone?: string;
+    crmAccess?: boolean;
   }
 ) {
   const ctx = await getCtx();
@@ -58,6 +59,7 @@ export async function editStaffMember(
     role: data.role,
     costRatePerHour: data.costRatePerHour,
     phone: data.phone,
+    crmAccess: data.crmAccess,
   });
 
   revalidatePath("/[firmSlug]/settings", "page");

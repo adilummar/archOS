@@ -9,6 +9,7 @@ import { httpError } from "./event.service";
 import { createClientTx, matchingClientsTx } from "./client.service";
 import { clearLeadProposalsTx, leadProposalNotesTx, type LeadProposalNote } from "./proposal.service";
 import { getDateInTimezone, getTodayInTimezone } from "@/lib/timezone";
+import { canUseCrm } from "@/lib/crm-access";
 import { dayLabel } from "@/lib/alerts";
 import {
   canSeeLeadFee, clientLabel, isOpenStage, parseClient, parseFollowUp, parseLead, parseNote, parseStage, STAGE_LABEL,
@@ -16,6 +17,10 @@ import {
 } from "@/lib/crm";
 
 const isAdmin = (ctx: AuthContext) => ctx.role === "admin" || ctx.role === "super_admin";
+/** Leads are for Admins and the people an Admin gave access to (owner 2026-12-17, ROLE-05). */
+function requireCrm(ctx: AuthContext) {
+  if (!canUseCrm(ctx.role, ctx.crmAccess)) throw httpError("Forbidden: ask an Admin for access to Leads", 403);
+}
 const visible = (ctx: AuthContext) => (isAdmin(ctx) ? { firmId: ctx.firmId } : { firmId: ctx.firmId, ownerId: ctx.userId });
 
 export interface LeadRecord {
@@ -80,6 +85,7 @@ async function ownerFor(tx: AuthTx, ctx: AuthContext, body: unknown, current: st
 }
 
 export async function listLeads(ctx: AuthContext): Promise<LeadList> {
+  requireCrm(ctx);
   return withAuthTx(ctx, async (tx) => {
     const tz = await firmTz(tx, ctx.firmId);
     const [rows, people] = await Promise.all([
@@ -107,9 +113,13 @@ async function detail(tx: AuthTx, ctx: AuthContext, id: string): Promise<LeadDet
   };
 }
 
-export const getLead = (ctx: AuthContext, id: string): Promise<LeadDetail> => withAuthTx(ctx, (tx) => detail(tx, ctx, id));
+export const getLead = (ctx: AuthContext, id: string): Promise<LeadDetail> => {
+  requireCrm(ctx);
+  return withAuthTx(ctx, (tx) => detail(tx, ctx, id));
+};
 
 export async function createLead(ctx: AuthContext, body: unknown): Promise<LeadDetail> {
+  requireCrm(ctx);
   const input = parseLead(body, ctx.role);
   return withAuthTx(ctx, async (tx) => {
     const follow = parseFollowUp(body, getTodayInTimezone(await firmTz(tx, ctx.firmId)));
@@ -122,6 +132,7 @@ export async function createLead(ctx: AuthContext, body: unknown): Promise<LeadD
 
 /** The details and who has it. The follow-up is changed with a note (addLeadNote). */
 export async function updateLead(ctx: AuthContext, id: string, body: unknown): Promise<LeadDetail> {
+  requireCrm(ctx);
   const input = parseLead(body, ctx.role);
   return withAuthTx(ctx, async (tx) => {
     const old = await lockLead(tx, ctx, id);
@@ -133,6 +144,7 @@ export async function updateLead(ctx: AuthContext, id: string, body: unknown): P
 }
 
 export async function setLeadStage(ctx: AuthContext, id: string, body: unknown): Promise<LeadDetail> {
+  requireCrm(ctx);
   const { stage, lostReason } = parseStage(body);
   return withAuthTx(ctx, async (tx) => {
     const old = await lockLead(tx, ctx, id);
@@ -150,6 +162,7 @@ export async function setLeadStage(ctx: AuthContext, id: string, body: unknown):
 
 /** What happened (optional), and when to get in touch next. */
 export async function addLeadNote(ctx: AuthContext, id: string, body: unknown): Promise<LeadDetail> {
+  requireCrm(ctx);
   const b = (body ?? {}) as { text?: unknown; followUpDate?: unknown };
   const setsFollowUp = b.followUpDate !== undefined;
   // Only the next date may be changed without writing anything.
@@ -169,6 +182,7 @@ export async function addLeadNote(ctx: AuthContext, id: string, body: unknown): 
 }
 
 export async function deleteLead(ctx: AuthContext, id: string) {
+  requireCrm(ctx);
   if (!isAdmin(ctx)) throw httpError("Forbidden: only an Admin can delete a lead", 403);
   return withAuthTx(ctx, async (tx) => {
     const lead = await lockLead(tx, ctx, id);
@@ -188,6 +202,7 @@ function requireConvert(ctx: AuthContext) {
 
 /** Links the won lead to an existing client ({ clientId }) or makes one from the lead's own details ({ newClient: true }). */
 export async function setLeadClient(ctx: AuthContext, id: string, body: unknown): Promise<LeadDetail> {
+  requireCrm(ctx);
   requireConvert(ctx);
   const b = (body ?? {}) as { clientId?: unknown; newClient?: unknown; allowDuplicate?: unknown };
   return withAuthTx(ctx, async (tx) => {

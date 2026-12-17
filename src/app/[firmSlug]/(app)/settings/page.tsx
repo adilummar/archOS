@@ -1300,9 +1300,14 @@ function StaffRow({
   onReactivate,
   onChangePassword,
   onEdit,
+  crmEnabled = false,
+  onCrmAccess,
 }: {
   user: User;
   onSave: (id: string, patch: { role: Role; costRatePerHour: number }) => void;
+  /** The firm has Leads (CRM): an Admin can give it to this person (ROLE-05). */
+  crmEnabled?: boolean;
+  onCrmAccess?: (id: string, crmAccess: boolean) => void;
   onDiscontinue: (id: string) => void;
   onReactivate: (id: string) => void;
   onChangePassword?: (id: string, name: string) => void;
@@ -1378,6 +1383,17 @@ function StaffRow({
         >
           {user.email}
         </p>
+        {crmEnabled && onCrmAccess && row.role !== "admin" && !isDiscontinued && (
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 4, fontSize: "var(--text-xs)", color: "var(--color-text-secondary)", cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={user.crmAccess === true}
+              onChange={(e) => onCrmAccess(user.id, e.target.checked)}
+              aria-label={`${user.name} can use Leads`}
+            />
+            Can use Leads
+          </label>
+        )}
       </div>
 
       {/* Designation */}
@@ -1510,6 +1526,17 @@ function StaffRolesSection() {
   const firmUsers = staff.filter((u: any) => u.firmId === authFirm?.id);
   const active = firmUsers.filter((u: any) => u.status === "active");
   const discontinued = firmUsers.filter((u: any) => u.status === "discontinued");
+
+  const crmEnabled = (authFirm?.enabledFeatures ?? []).includes("CRM");
+  const handleCrmAccess = async (id: string, crmAccess: boolean) => {
+    try {
+      await editStaffMember(id, { crmAccess });
+      invalidateStaffData(queryClient);
+      toast(crmAccess ? "Leads access given" : "Leads access taken away", "success");
+    } catch (e: any) {
+      toast(e.message || "Failed to update", "error");
+    }
+  };
 
   const handleSave = async (id: string, patch: { role?: Role; costRatePerHour?: number }) => {
     try {
@@ -1695,6 +1722,8 @@ function StaffRolesSection() {
               onReactivate={handleReactivate}
               onChangePassword={(id, name) => setShowPasswordModal({ id, name })}
               onEdit={(u) => setEditUser(u)}
+              crmEnabled={crmEnabled}
+              onCrmAccess={handleCrmAccess}
             />
           ))
         )}

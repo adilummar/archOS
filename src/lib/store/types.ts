@@ -58,6 +58,7 @@ export interface User {
   costRatePerHour: number; joinedAt: string
   status: 'active' | 'discontinued'; discontinuedAt?: string
   mustChangePassword?: boolean // set on a temporary password
+  crmAccess?: boolean // an Admin gave this person Leads (ROLE-05)
 }
 
 export interface Client {

@@ -175,6 +175,7 @@ model User {
   email           String    @unique
   passwordHash    String? // bcrypt hash — never plaintext, never exposed to client
   mustChangePassword Boolean @default(false) // the password was set by somebody else: nothing works until it is changed
+  crmAccess       Boolean   @default(false) // ROLE-05: an Admin gave this person Leads (CRM); Admins need no grant
   sessionVersion  Int       @default(1) // raised on sign-out and password change: every older session cookie stops working (SEC-02)
   phone           String?
   role            String // admin, team_lead, staff, accounts

@@ -25,6 +25,7 @@ export async function GET() {
         role: true,
         status: true,
         mustChangePassword: true,
+        crmAccess: true,
         sessionVersion: true,
         designation: true,
         avatarInitials: true,

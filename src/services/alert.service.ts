@@ -13,6 +13,7 @@
  *  - Lead follow-ups: Admin, and the person who has the lead. Nobody else, whatever the rule says.
  */
 import type { AuthContext } from "./auth.service";
+import { canUseCrm } from "@/lib/crm-access";
 import { withAuthTx, type AuthTx } from "@/lib/db-tx";
 import { httpError } from "./event.service";
 import { readyPaymentsTx } from "./payment.service";
@@ -132,7 +133,7 @@ async function loadSnapshot(tx: AuthTx, ctx: AuthContext, now: Date) {
     features.includes("ATTENDANCE") && (isAdmin(ctx) || accountsOnly)
       ? tx.attendanceSession.groupBy({ by: ["userId"], where: { firmId: ctx.firmId, date: { gte: monthStart, lte: today }, lateStatus: "late" }, _count: { _all: true } })
       : none,
-    features.includes("CRM") ? tx.lead.findMany({
+    features.includes("CRM") && canUseCrm(ctx.role, ctx.crmAccess) ? tx.lead.findMany({
       where: { firmId: ctx.firmId, closedAt: null, followUpDate: { not: null, lte: today }, ...(isAdmin(ctx) ? {} : { ownerId: ctx.userId }) },
       select: { id: true, name: true, followUpDate: true, followUpNote: true, ownerId: true, createdById: true },
     }) : none,

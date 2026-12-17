@@ -8,6 +8,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FileSignature, Plus } from "lucide-react";
 import { toast } from "@/lib/store/toast.store";
+import { useAuthStore } from "@/lib/store/auth.store";
+import { canUseCrm } from "@/lib/crm-access";
 import { STATUS_LABEL, type ShownStatus } from "@/lib/proposals";
 import { btn, C, input, label, Modal } from "@/components/events/EventDialogs";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -94,6 +96,7 @@ const FILTERS: Array<{ key: "open" | "all" | ShownStatus; label: string }> = [
 
 export function ProposalsPage({ firmSlug }: { firmSlug: string }) {
   const q = useProposals();
+  const leadsOk = useAuthStore((st) => canUseCrm(st.user?.role, st.user?.crmAccess));
   const [dialog, setDialog] = useState<"new" | "texts" | null>(null);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("open");
   const all = q.data?.proposals ?? [];
@@ -102,7 +105,7 @@ export function ProposalsPage({ firmSlug }: { firmSlug: string }) {
     <div style={page}>
       <div className="m-wrap" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
         <div>
-          <div style={{ fontSize: 12 }}><Link href={`/${firmSlug}/crm`} style={{ color: C.muted }}>Leads</Link></div>
+          {leadsOk && <div style={{ fontSize: 12 }}><Link href={`/${firmSlug}/crm`} style={{ color: C.muted }}>Leads</Link></div>}
           <h1 style={{ fontSize: 22, fontWeight: 700, color: C.text, margin: "4px 0 0" }}>Proposals</h1>
           <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>Fee proposals to leads. Only Admin and Accounts see them.</div>
         </div>

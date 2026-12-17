@@ -1,0 +1,11 @@
+import { canUseCrm as c } from "./src/lib/crm-access";
+let f = 0; const eq = (a: unknown, b: unknown, n: string) => { if (a !== b) { f++; console.log("FAIL", n, a, b); } else console.log("ok", n); };
+eq(c("admin", false), true, "admin without grant");
+eq(c("super_admin", null), true, "super admin");
+eq(c("team_lead", false), false, "team lead without grant");
+eq(c("staff", undefined), false, "staff without grant");
+eq(c("accounts", false), false, "accounts without grant");
+eq(c("team_lead", true), true, "team lead with grant");
+eq(c("staff", true), true, "staff with grant");
+eq(c(undefined, undefined), false, "signed out");
+console.log(f ? `${f} failed` : "all passed"); process.exit(f ? 1 : 0);

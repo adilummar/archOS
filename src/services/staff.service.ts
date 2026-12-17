@@ -98,7 +98,7 @@ export function redactDirectoryRow(ctx: AuthContext, s: any) {
   const { passwordHash: _ph, ...row } = s;
   void _ph;
   // An hourly cost rate is firm finance data: Admin sees everyone's, everybody else only their own.
-  if (ctx.role !== "admin" && row.id !== ctx.userId) delete row.costRatePerHour;
+  if (ctx.role !== "admin" && row.id !== ctx.userId) { delete row.costRatePerHour; delete row.crmAccess; }
   if (ctx.role === "admin" || ctx.role === "team_lead" || row.id === ctx.userId) return row;
   if (ctx.role === "accounts") {
     return {
@@ -595,7 +595,7 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
     const { passwordHash: _hash, ...safeUser } = user as any;
     void _hash;
     // An hourly cost rate is firm finance data: Admin sees anyone's, everybody else only their own.
-    if (ctx.role !== "admin" && safeUser.id !== ctx.userId) delete safeUser.costRatePerHour;
+    if (ctx.role !== "admin" && safeUser.id !== ctx.userId) { delete safeUser.costRatePerHour; delete safeUser.crmAccess; }
 
     return {
       user: safeUser,
