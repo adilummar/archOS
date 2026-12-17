@@ -70,7 +70,7 @@ import { DEFAULT_RESIDENTIAL_TEMPLATE_STAGES } from "@/lib/project-template";
 import { Avatar } from "@/components/shared/Avatar";
 import { passwordProblem } from "@/lib/password-policy";
 import { addStaffMember, changeStaffPassword, editStaffMember, suspendStaffMember, unsuspendStaffMember } from "@/app/actions/staff.actions";
-import { useAddStaff, useStaff } from "@/hooks/useStaff";
+import { useAddStaff, useStaff, staffKeys } from "@/hooks/useStaff";
 import { EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_LABEL } from "@/lib/staff-profile-shared";
 import { DEPARTMENT_SUGGESTIONS } from "@/components/staff/StaffDetailFields";
 import { useQueryClient } from "@tanstack/react-query";
@@ -1529,11 +1529,16 @@ function StaffRolesSection() {
 
   const crmEnabled = (authFirm?.enabledFeatures ?? []).includes("CRM");
   const handleCrmAccess = async (id: string, crmAccess: boolean) => {
+    // Tick the box at once: the team list takes a few seconds to reload, and the box would otherwise jump back meanwhile.
+    const key = staffKeys.all(authFirm?.id || "");
+    const before = queryClient.getQueryData<any[]>(key);
+    queryClient.setQueryData<any[]>(key, (rows) => rows?.map((r) => (r.id === id ? { ...r, crmAccess } : r)));
     try {
       await editStaffMember(id, { crmAccess });
       invalidateStaffData(queryClient);
       toast(crmAccess ? "Leads access given" : "Leads access taken away", "success");
     } catch (e: any) {
+      queryClient.setQueryData(key, before);
       toast(e.message || "Failed to update", "error");
     }
   };
