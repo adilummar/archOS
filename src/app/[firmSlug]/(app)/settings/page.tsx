@@ -7,11 +7,9 @@
 import { isAtLimit, usageText } from "@/lib/project-usage";
 import { dayText } from "@/lib/subscription";
 import { useEffect, useState, Suspense } from "react";
-import { useRouter, usePathname, useSearchParams, useParams } from "next/navigation";
-import Link from "next/link";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { getVisibleSettingsNav, resolveActiveSection, type SettingsSection, type SettingsGroupIcon } from "@/lib/settings-nav";
 import {
-  ArrowLeft,
   Building2,
   Users,
   Globe,
@@ -2623,8 +2621,6 @@ function SettingsContent() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const params = useParams<{ firmSlug: string }>();
-  const firmSlug = params?.firmSlug ?? "";
   
   const isAuthorized = user?.role === "admin" || user?.role === "team_lead";
   const navGroups = getVisibleSettingsNav(user?.role);
@@ -2776,25 +2772,6 @@ function SettingsContent() {
         <div className="flex-1 p-4 md:py-8 md:px-10 min-w-0 max-w-[960px] relative z-1">
           {/* Page heading */}
           <div style={{ marginBottom: 32 }}>
-            <div style={{ marginBottom: 10 }}>
-              <Link
-                href={`/${firmSlug}/dashboard`}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  color: "#8C877D",
-                  fontSize: 13,
-                  textDecoration: "none",
-                  transition: "color 150ms ease",
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.color = "#FFFFFF")}
-                onMouseLeave={(e) => (e.currentTarget.style.color = "#8C877D")}
-              >
-                <ArrowLeft size={14} strokeWidth={1.8} />
-                <span>Back to Dashboard</span>
-              </Link>
-            </div>
             <h2
               style={{
                 fontSize: "clamp(20px, 2vw, 26px)",
