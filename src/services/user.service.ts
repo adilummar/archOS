@@ -29,10 +29,10 @@ const SAFE_USER_SELECT = {
 
 /** An hourly cost rate is firm finance data: Admin sees anyone's, everybody else only their own. */
 function withoutOthersCostRate<T extends { id: string; costRatePerHour?: number | null }>(ctx: AuthContext, row: T): T {
-  if (ctx.role === "admin" || row.id === ctx.userId) return row;
+  if (ctx.role === "admin") return row;
   const copy = { ...row } as Record<string, unknown>;
-  delete copy.costRatePerHour;
-  delete copy.crmAccess; // who has Leads is the Admin's business (ROLE-05)
+  delete copy.costRatePerHour; // firm finance data: Admin only, not even the person's own rate (ROLE-04)
+  if (row.id !== ctx.userId) delete copy.crmAccess; // who has Leads is the Admin's business (ROLE-05)
   return copy as T;
 }
 

@@ -71,7 +71,9 @@ export async function GET() {
     const isAdmin = user.role === "admin";
     const subscription = isAdmin || status.state === "read_only" || status.state === "suspended" ? status : null;
     const contact = isAdmin && subscription ? await billingContact() : null;
-    const { sessionVersion: _version, ...safeUser } = user;
+    const { sessionVersion: _version, costRatePerHour, ...rest } = user;
+    // The hourly cost rate is firm finance data: only an Admin gets it, not even for themselves (ROLE-04).
+    const safeUser = isAdmin ? { ...rest, costRatePerHour } : rest;
     return NextResponse.json({ user: { ...safeUser, firm: { ...firm, subscription, billingContact: contact } } });
   } catch (err) {
     console.error("[auth/me] error:", err);

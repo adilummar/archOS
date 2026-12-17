@@ -108,7 +108,7 @@ async function main() {
     check(rows.length > 0, `${name}: directory still returned (${rows.length} rows)`);
     check(others.every((x) => !("costRatePerHour" in x)), `${name}: no colleague's cost rate`);
     check(rows.every((x) => !("passwordHash" in x)), `${name}: no password hash on any row`);
-    if (own) check(own.costRatePerHour === 777, `${name}: own cost rate still visible to themself`);
+    if (own) check(!("costRatePerHour" in own), `${name}: own cost rate hidden too (ROLE-04)`);
   }
   const tlProfile: any = await getStaffProfile({ userId: lead.id, firmId: F.id, role: "team_lead" }, staff.id);
   check(tlProfile.user.costRatePerHour === undefined && !("passwordHash" in tlProfile.user), "team lead viewing a member's profile: no cost rate, no hash");
