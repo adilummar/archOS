@@ -17,5 +17,14 @@ for (const role of ["team_lead", "staff", "accounts"]) {
   const other = redactDirectoryRow(ctx(role), row("other"));
   check(!("costRatePerHour" in other) && !("crmAccess" in other), `${role} colleague row: no rate, no Leads flag`);
 }
+// Retest finds (round 3): no sessionVersion anywhere; a Team Lead's colleague rows carry no phone number.
+const full = (id: string) => ({ ...row(id), phone: "98", sessionVersion: 2 });
+for (const role of ["admin", "team_lead", "staff", "accounts"]) {
+  check(!("sessionVersion" in redactDirectoryRow(ctx(role), full("me"))), `${role} own row: no session field`);
+  check(!("sessionVersion" in redactDirectoryRow(ctx(role), full("other"))), `${role} colleague row: no session field`);
+}
+check(!("phone" in redactDirectoryRow(ctx("team_lead"), full("other"))), "team_lead colleague row: no phone");
+check(redactDirectoryRow(ctx("team_lead"), full("me")).phone === "98", "team_lead own row: phone kept");
+check(redactDirectoryRow(ctx("admin"), full("other")).phone === "98", "admin colleague row: phone kept");
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
