@@ -105,6 +105,19 @@ Rollback: restore src and `.next` as above and restart archos-staging. The colum
 - Dashboard clock matches India time with the browser set to another zone.
 - dummy-1 Staff: the staff directory and own profile show no cost rate; Admin still sees and edits it.
 
+# Round 3 (2026-12-17, after the round 2 retest): one screen fix
+
+- `747a7dd` ROLE-05 follow-up: the "Can use Leads" box in Settings > Team & Roles now ticks and unticks at once. On round 2 the
+  save worked and the toast showed, but the box only changed after a page reload. Screen only: no migration, no server change.
+- Deploy: same Gate C steps (pull `fix/audit-on-staging`, build, restart archos-staging). No migration, no backup needed beyond the
+  usual src and `.next` copy.
+- Check after deploy: as Admin, tick and untick a person's "Can use Leads" box; it changes straight away, and stays the same after
+  a reload. Put it back as it was.
+
+## Round 2 retest on staging (2026-12-17, 12:00 to 12:45 UTC)
+Admin (Rashid), Team Lead without the grant (Navas) and Team Lead with the grant (Farhan) all pass the round 1 and round 2 checks
+listed above. Farhan's test grant was given at about 12:00 UTC and taken away at 12:41 UTC.
+
 ## Demo data already added on staging archdemo (owner approved, logged)
 Alert escalation days 7 to 14; Company Details saved (State Kerala); payment schedules for Silverline Executive Suites and Palm Grove
 Residence; one client "Dr. K. M. Rahman" (not linked to a project). No invoices.
