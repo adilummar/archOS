@@ -14,6 +14,8 @@ import type { DashboardSummary } from "@/hooks/useDashboard";
 import { useAlertCentre } from "@/hooks/useAlerts";
 import { useStaffWorkspace, useStaffWorkspaceMutations } from "@/hooks/useStaffWorkspace";
 import { CheckInControl } from "@/components/workspace/CheckInControl";
+import { clockInTimezone } from "@/lib/timezone";
+import { useAuthStore } from "@/lib/store/auth.store";
 
 const GREEN = "#6FDC95";
 const ORANGE = "#FFA64D";
@@ -248,7 +250,8 @@ function useTick(active: boolean, anchor: number): number {
   return active ? Math.max(0, (Date.now() - anchor) / 1000) : 0;
 }
 const hm = (sec: number) => { const s = Math.max(0, Math.floor(sec)); return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}`; };
-const clock = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "-");
+// Firm time (India time by default), not the browser's zone (DASH-05).
+const clock = (iso: string | null) => clockInTimezone(iso, useAuthStore.getState().firm?.timezone || "Asia/Kolkata");
 const timerBtn = (primary = false): React.CSSProperties => ({
   display: "inline-flex", alignItems: "center", justifyContent: "flex-start", gap: 6, width: "100%", minHeight: 40, padding: "0 14px", borderRadius: 8,
   fontSize: 13, fontWeight: 500, cursor: "pointer", color: "#FFFFFF", textAlign: "left",

@@ -1,0 +1,10 @@
+import { clockInTimezone as c, hourInTimezone as h } from "./src/lib/timezone";
+let f = 0; const eq = (a: unknown, b: unknown, n: string) => { if (a !== b) { f++; console.log("FAIL", n, a, b); } else console.log("ok", n); };
+eq(c("2026-12-17T11:21:00Z"), "4:51 pm", "UTC morning shows as India afternoon");
+eq(c("2026-12-17T11:21:00Z", "Asia/Kolkata", true), "4:51pm", "tight form for the dashboard clock");
+eq(c("2026-12-17T18:35:00Z"), "12:05 am", "past midnight in India");
+eq(c("2026-12-17T06:30:00Z"), "12:00 pm", "noon");
+eq(c(null), "-", "no time");
+eq(c("2026-12-17T11:21:00Z", "UTC"), "11:21 am", "another firm time zone");
+eq(h("2026-12-17T02:00:00Z"), 7, "greeting hour in India");
+console.log(f ? `${f} failed` : "all passed"); process.exit(f ? 1 : 0);

@@ -52,6 +52,7 @@ export async function GET() {
             createdAt: true,
             minimumTaskLeadTimeDays: true,
             priorityPeriodDays: true,
+            timezone: true,
           },
         },
       },

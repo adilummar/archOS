@@ -240,3 +240,21 @@ export function formatDateTimeInTimezone(dateInput: Date | string, timeZone = "A
     return date.toISOString().slice(0, 16).replace("T", " ");
   }
 }
+
+/**
+ * "5:59 pm" (or "5:59pm" with tight) for an instant, read in the firm's time zone, not the viewer's browser (audit DASH-05,
+ * owner 2026-12-17: India time). "-" for no time.
+ */
+export function clockInTimezone(dateInput: Date | string | null | undefined, timeZone = "Asia/Kolkata", tight = false): string {
+  if (!dateInput) return "-";
+  const date = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  if (isNaN(date.getTime())) return "-";
+  const { hours, minutes } = getTimeInTimezone(date, timeZone);
+  const h12 = hours % 12 === 0 ? 12 : hours % 12;
+  return `${h12}:${String(minutes).padStart(2, "0")}${tight ? "" : " "}${hours < 12 ? "am" : "pm"}`;
+}
+
+/** The hour of the day (0-23) in the firm's time zone, for greetings. */
+export function hourInTimezone(dateInput: Date | string, timeZone = "Asia/Kolkata"): number {
+  return getTimeInTimezone(dateInput, timeZone).hours;
+}

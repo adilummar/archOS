@@ -17,6 +17,8 @@ import { useEffect, useState } from "react";
 import { LogOut, Coffee, Play, Pause, AlertTriangle, Send, Repeat, Footprints } from "lucide-react";
 import { useStaffWorkspace, useStaffWorkspaceMutations, describeLate } from "@/hooks/useStaffWorkspace";
 import { CheckInControl } from "@/components/workspace/CheckInControl";
+import { clockInTimezone } from "@/lib/timezone";
+import { useAuthStore } from "@/lib/store/auth.store";
 
 function fmt(total: number): string {
   const t = Math.max(0, Math.floor(total));
@@ -26,8 +28,9 @@ function fmt(total: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+// Firm time (India time by default), not the browser's zone (DASH-05).
 function fmtClock(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "-";
+  return clockInTimezone(iso, useAuthStore.getState().firm?.timezone || "Asia/Kolkata");
 }
 
 /** Seconds that passed on this device since the server value was received (display-only drift between refetches). */

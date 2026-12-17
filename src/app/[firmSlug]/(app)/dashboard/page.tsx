@@ -8,6 +8,7 @@ import { activateProps } from "@/lib/a11y";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { format } from "date-fns";
+import { clockInTimezone, getDateInTimezone, hourInTimezone } from "@/lib/timezone";
 import { useAuthStore } from "@/lib/store/auth.store";
 import { useDashboardSummary } from "@/hooks/useDashboard";
 import { AttendanceTimerTile } from "@/components/dashboard/AttendanceTimerTile";
@@ -29,19 +30,29 @@ function useNow(intervalMs: number): Date | null {
   return now;
 }
 
+/** The firm's time zone (India time unless the firm set another), so the clock does not follow the viewer's browser (DASH-05). */
+function useFirmTz(): string {
+  return useAuthStore((s) => s.firm?.timezone) || "Asia/Kolkata";
+}
+
 function LiveClockTime() {
   const now = useNow(1000);
-  return <>{now ? format(now, "h:mma").toLowerCase() : "8:40pm"}</>;
+  const tz = useFirmTz();
+  return <>{now ? clockInTimezone(now, tz, true) : "8:40pm"}</>;
 }
 
 function LiveClockDate() {
   const now = useNow(30000);
-  return <>{now ? format(now, "d MMM, EEE") : "21 Sep, Mon"}</>;
+  const tz = useFirmTz();
+  if (!now) return <>21 Sep, Mon</>;
+  const [y, m, d] = getDateInTimezone(now, tz).split("-").map(Number);
+  return <>{format(new Date(y, m - 1, d), "d MMM, EEE")}</>;
 }
 
 function LiveGreeting() {
   const now = useNow(30000);
-  const hour = now ? now.getHours() : 12;
+  const tz = useFirmTz();
+  const hour = now ? hourInTimezone(now, tz) : 12;
   return <>{hour < 12 ? "Good Morning" : hour < 17 ? "Good Afternoon" : "Good Evening"}</>;
 }
 
