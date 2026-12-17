@@ -61,3 +61,47 @@ database if ever needed.
 ## Gate D: signed-in checks (owner types passwords in the secure form)
 Retest each fixed issue on staging as the audit did: archdemo Admin and a Team Lead, dummy-1 Admin, Team Lead and Staff. Watch the
 lockout (5 failed sign-ins in 15 minutes). Then mark the fixed issues in the Technical Audit Report.
+
+---
+
+# Round 2 (2026-12-17, later): owner decisions
+
+Same branch, three more commits on top of `e4cc3ac`. Same gates (A to D) and the same staging-only limits as above.
+
+## What ships
+- `2504ba9` ROLE-05: Leads (CRM) only for Admins and for people an Admin ticks "Can use Leads" for, in Settings > Team & Roles.
+  Blocked on the server too: lead API calls answer 403, `/<firm>/firm/crm` redirects to the dashboard, the menu item and lead
+  alerts are hidden. Proposals keep their own rule (Admin and Accounts), unchanged.
+- `3e631bb` DASH-05: dashboard clock, date, greeting and check-in times show in the firm's time zone (default Asia/Kolkata),
+  whatever the viewer's device is set to.
+- `0ebcb7f` ROLE-04: the hourly cost rate is sent to Admins only, not even on a person's own record (staff API, profile, /api/auth/me).
+
+What users will notice: team leads, staff and accounts users lose the Leads page until an Admin ticks the box for them.
+Nobody has the box ticked after the deploy (the new column defaults to false).
+
+## Migration (1 more, additive)
+`20261233_user_crm_access`:
+`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "crmAccess" BOOLEAN NOT NULL DEFAULT false;`
+No new table, so no new RLS policy; "User" keeps its existing grants and policies. If round 1's migration is already on staging,
+expect 47 migrations after this one (46 before); if not, both go in together (45 before, 47 after).
+
+Gate B rehearsal for it: inside BEGIN ... ROLLBACK, run it twice; `User.crmAccess` exists, boolean, not null, default false, every
+row false; counts unchanged; gone after rollback.
+
+Rollback: restore src and `.next` as above and restart archos-staging. The column can stay (old code never reads it). To remove it:
+`ALTER TABLE "User" DROP COLUMN IF EXISTS "crmAccess";` and delete its row from `_prisma_migrations`.
+
+## Local checks (done 2026-12-17, no database)
+`tsc` clean. 37 of 39 non-database test files pass (the same two old failures as round 1). New: `test_crm_access.ts` 8/8,
+`test_firm_clock.ts` 7/7, `test_cost_rate_admin_only.ts` 11/11. `next build` passes. Database tests `test_crm.ts` and
+`test_project_finance_visibility.ts` were updated for the new rules but not run here.
+
+## Gate D additions
+- archdemo Team Lead: no Leads in the menu; typing `/archdemo/firm/crm` lands on the dashboard. As Admin, tick "Can use Leads" for
+  that Team Lead; after their next page load Leads appears and works. Untick it again afterwards (record both changes).
+- Dashboard clock matches India time with the browser set to another zone.
+- dummy-1 Staff: the staff directory and own profile show no cost rate; Admin still sees and edits it.
+
+## Demo data already added on staging archdemo (owner approved, logged)
+Alert escalation days 7 to 14; Company Details saved (State Kerala); payment schedules for Silverline Executive Suites and Palm Grove
+Residence; one client "Dr. K. M. Rahman" (not linked to a project). No invoices.
