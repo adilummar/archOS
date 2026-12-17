@@ -105,14 +105,45 @@ Rollback: restore src and `.next` as above and restart archos-staging. The colum
 - Dashboard clock matches India time with the browser set to another zone.
 - dummy-1 Staff: the staff directory and own profile show no cost rate; Admin still sees and edits it.
 
-# Round 3 (2026-12-17, after the round 2 retest): one screen fix
+# Round 3 (2026-12-17, after the round 2 retest): the Leads box and 8 small retest finds
 
+No migration, no new table, no server setting. Release commit: the head of `fix/audit-on-staging` (this doc's commit).
+
+## What ships
 - `747a7dd` ROLE-05 follow-up: the "Can use Leads" box in Settings > Team & Roles now ticks and unticks at once. On round 2 the
-  save worked and the toast showed, but the box only changed after a page reload. Screen only: no migration, no server change.
-- Deploy: same Gate C steps (pull `fix/audit-on-staging`, build, restart archos-staging). No migration, no backup needed beyond the
-  usual src and `.next` copy.
-- Check after deploy: as Admin, tick and untick a person's "Can use Leads" box; it changes straight away, and stays the same after
-  a reload. Put it back as it was.
+  save worked and the toast showed, but the box only changed after a page reload.
+- `3efb184` One level-1 heading per page: the top bar already holds the page title as the h1, so the in-page titles (Leads,
+  Alert Centre, Projects, Tasks, Attendance, Me, Staff and the finance pages) become h2. Same look.
+- `8497f09` SET-04: Settings keeps one back link (the top bar's Dashboard link); its own "Back to Dashboard" goes.
+- `72e1bbd` LEAVE-03: leave types read "Annual", "Sick" in the pending cards and the history table (they were capitalised by
+  CSS only).
+- `d56d524` Attendance: the summary tiles show a dash while the team list loads, not 0/0.
+- `c35ef40` Me (Team Lead): the unassigned count is labelled "Tasks with nobody assigned, all your active projects", leaves out
+  tasks in review like the alert does, and says under the count that the Alert Centre shows them per project once a task has
+  had no owner for a few days. That is why it can read 71 while one project's alert says 18.
+- `2bf0c01` Team Lead staff list: a person's open tasks are only those on the lead's own active projects, the same scope as
+  the open count (Afsal showed 3 tasks and a count of 0).
+- `5d2ce60` Staff records: no colleague phone numbers in a Team Lead's staff list (Admin and the person still see them), and
+  no internal `sessionVersion` field on any staff record. `9517ffe` adds the test.
+
+## Local checks (done 2026-12-17, no database)
+`tsc` clean. No lint problems on the changed lines. `next build` passes. `test_leave_type_label.ts` (new) all pass,
+`test_cost_rate_admin_only.ts` 22/22 (11 new checks), `test_settings_nav.ts` 55/55, `test_me_tabs.ts` 11/11,
+`test_crm_access.ts`, `test_firm_clock.ts`, `test_sample_data_pages.ts` 21/21, `test_module_routes.ts` 7/7.
+Database test `test_lead_overview.ts` was not run here; its unassigned case has no task in review, so its expected count stays.
+
+## Deploy
+Same Gate C steps: upload the release commit, build, restart archos-staging only, health 200, write RELEASE_COMMIT.
+No migration (migration count stays 47), so no database backup or rehearsal is needed beyond the usual src and `.next` copy.
+Rollback: restore src and `.next`, restart archos-staging.
+
+## Check after deploy
+- Admin: tick and untick a person's "Can use Leads" box; it changes straight away and stays after a reload. Put it back.
+- Admin: Settings has one back link (top bar). Leads and Alert Centre have one level-1 heading each.
+- Admin: Attendance tiles show a dash, then numbers; leave history and pending cards read "Annual" or "Sick".
+- Team Lead: Me shows the new unassigned label and line; `/api/v1/staff` has no `phone` on colleagues, and each person's
+  listed tasks belong to the lead's projects and match the open count.
+- Any user: `/api/v1/staff` and the own profile have no `sessionVersion`.
 
 ## Round 2 retest on staging (2026-12-17, 12:00 to 12:45 UTC)
 Admin (Rashid), Team Lead without the grant (Navas) and Team Lead with the grant (Farhan) all pass the round 1 and round 2 checks
