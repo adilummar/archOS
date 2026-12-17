@@ -757,13 +757,14 @@ export default function AttendancePage() {
       {activeTab === "daily" && isPrivileged && (
           <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
             {/* Top 5 Metric Cards — Obsidian Gradient Tiles */}
+            {/* Tiles show a dash until the team list loads, not 0/0. */}
             <div className="m-cols2" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
               <div className="t">
                 <div className="s" style={{ textTransform: "uppercase", letterSpacing: ".06em", fontSize: 11 }}>
                   Present today
                 </div>
                 <div className="n" style={{ fontSize: 26, marginTop: 8 }}>
-                  {presentCount + lateCount}<span style={{ color: "#8A8580", fontSize: 18, fontWeight: 300 }}>/{totalStaffCount}</span>
+                  {staffLoading ? "—" : <>{presentCount + lateCount}<span style={{ color: "#8A8580", fontSize: 18, fontWeight: 300 }}>/{totalStaffCount}</span></>}
                 </div>
                 <div className="s" style={{ marginTop: 6, fontSize: 12 }}>
                   Checked in
@@ -775,7 +776,7 @@ export default function AttendancePage() {
                   Late
                 </div>
                 <div className="n" style={{ fontSize: 26, marginTop: 8, color: "#FFA64D" }}>
-                  {lateCount}
+                  {staffLoading ? "—" : lateCount}
                 </div>
                 <div className="s" style={{ marginTop: 6, fontSize: 12 }}>
                   After {firmOfficeStartTime}
@@ -787,7 +788,7 @@ export default function AttendancePage() {
                   On leave
                 </div>
                 <div className="n" style={{ fontSize: 26, marginTop: 8 }}>
-                  {onLeaveCount}
+                  {staffLoading ? "—" : onLeaveCount}
                 </div>
                 <div className="s" style={{ marginTop: 6, fontSize: 12 }}>
                   Approved leave
@@ -799,7 +800,7 @@ export default function AttendancePage() {
                   Absent
                 </div>
                 <div className="n" style={{ fontSize: 26, marginTop: 8, color: "#FF6B5E" }}>
-                  {absentCount}
+                  {staffLoading ? "—" : absentCount}
                 </div>
                 <div className="s" style={{ marginTop: 6, fontSize: 12 }}>
                   No check-in
@@ -811,7 +812,7 @@ export default function AttendancePage() {
                   Pending requests
                 </div>
                 <div className="n" style={{ fontSize: 26, marginTop: 8, color: "#FFA64D" }}>
-                  {pendingLeaveRequests.length}
+                  {leaveLoading ? "—" : pendingLeaveRequests.length}
                 </div>
                 <div className="s" style={{ marginTop: 6, fontSize: 12 }}>
                   Need approval
