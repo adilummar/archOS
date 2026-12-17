@@ -66,7 +66,7 @@ lockout (5 failed sign-ins in 15 minutes). Then mark the fixed issues in the Tec
 
 # Round 2 (2026-12-17, later): owner decisions
 
-Same branch, three more commits on top of `e4cc3ac`. Same gates (A to D) and the same staging-only limits as above.
+Same branch, four more fixes on top of `e4cc3ac`. Same gates (A to D) and the same staging-only limits as above.
 
 ## What ships
 - `2504ba9` ROLE-05: Leads (CRM) only for Admins and for people an Admin ticks "Can use Leads" for, in Settings > Team & Roles.
@@ -75,6 +75,8 @@ Same branch, three more commits on top of `e4cc3ac`. Same gates (A to D) and the
 - `3e631bb` DASH-05: dashboard clock, date, greeting and check-in times show in the firm's time zone (default Asia/Kolkata),
   whatever the viewer's device is set to.
 - `0ebcb7f` ROLE-04: the hourly cost rate is sent to Admins only, not even on a person's own record (staff API, profile, /api/auth/me).
+- `808a1e7` ATT-04: completed and cancelled projects no longer appear in the Attendance page's project lists for checking in,
+  switching or picking a replacement. Screen only; the server already refuses tasks on cancelled projects.
 
 What users will notice: team leads, staff and accounts users lose the Leads page until an Admin ticks the box for them.
 Nobody has the box ticked after the deploy (the new column defaults to false).
@@ -97,6 +99,7 @@ Rollback: restore src and `.next` as above and restart archos-staging. The colum
 `test_project_finance_visibility.ts` were updated for the new rules but not run here.
 
 ## Gate D additions
+- Attendance check-in as a Team Lead: Beacon Point Coastal Pavilion (completed) is not in the project list.
 - archdemo Team Lead: no Leads in the menu; typing `/archdemo/firm/crm` lands on the dashboard. As Admin, tick "Can use Leads" for
   that Team Lead; after their next page load Leads appears and works. Untick it again afterwards (record both changes).
 - Dashboard clock matches India time with the browser set to another zone.
