@@ -100,6 +100,10 @@ export function redactDirectoryRow(ctx: AuthContext, s: any) {
   // An hourly cost rate is firm finance data: Admin only, not even the person's own rate (ROLE-04).
   if (ctx.role !== "admin") delete row.costRatePerHour;
   if (ctx.role !== "admin" && row.id !== ctx.userId) delete row.crmAccess;
+  // Internal sign-out counter (SEC-02): no screen uses it.
+  delete row.sessionVersion;
+  // A Team Lead's list has no colleague phone numbers; Admin and the person themself still see them (ROLE-02).
+  if (ctx.role === "team_lead" && row.id !== ctx.userId) delete row.phone;
   if (ctx.role === "admin" || ctx.role === "team_lead" || row.id === ctx.userId) return row;
   if (ctx.role === "accounts") {
     return {
@@ -600,6 +604,7 @@ export async function getStaffProfile(ctx: AuthContext, userId: string) {
     // An hourly cost rate is firm finance data: Admin only, not even the person's own rate (ROLE-04).
     if (ctx.role !== "admin") delete safeUser.costRatePerHour;
     if (ctx.role !== "admin" && safeUser.id !== ctx.userId) delete safeUser.crmAccess;
+    delete safeUser.sessionVersion;
 
     return {
       user: safeUser,
