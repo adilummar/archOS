@@ -119,7 +119,7 @@ export function ProjectWorkspaceHeader({
       >
         {/* Project Name and Meta */}
         <div style={{ paddingBottom: 16 }}>
-          <h1
+          <h2
             style={{
               fontSize: 32,
               fontWeight: 400,
@@ -130,7 +130,7 @@ export function ProjectWorkspaceHeader({
             }}
           >
             {project.name}
-          </h1>
+          </h2>
           <div
             style={{
               fontSize: 13,

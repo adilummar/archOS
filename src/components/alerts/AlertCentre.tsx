@@ -478,7 +478,7 @@ export function AlertCentre({ firmId, firmSlug }: { firmId: string; firmSlug: st
       <style>{RESPONSIVE_CSS}</style>
       <nav aria-label="Breadcrumb" style={{ fontSize: 13, color: C.muted }}>Alerts <span aria-hidden="true">/</span> <span style={{ color: C.text, fontWeight: 600 }}>{current.label}</span></nav>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-        <h1 style={{ fontSize: 28, fontWeight: 700, color: C.text, margin: 0, letterSpacing: "0.02em" }}>ALERT CENTRE</h1>
+        <h2 style={{ fontSize: 28, fontWeight: 700, color: C.text, margin: 0, letterSpacing: "0.02em" }}>ALERT CENTRE</h2>
         <span style={{ ...tag(C.green), textTransform: "none", letterSpacing: 0, fontSize: 11 }}>Live</span>
         <button type="button" style={btn} onClick={() => goTab("settings")}><Pencil size={13} />Alert rules</button>
         <button type="button" style={btn} onClick={markAllRead} disabled={state.isPending || !data} data-testid="mark-all-read">Mark all read</button>

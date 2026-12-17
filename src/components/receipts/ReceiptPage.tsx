@@ -99,7 +99,7 @@ export function ReceiptPage({ firmSlug, receiptId }: { firmSlug: string; receipt
       <header className="print:hidden" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
         <div>
           <div style={{ fontSize: 12 }}><Link href={`/${firmSlug}/finance`} style={{ color: C.muted }}>Finance</Link><span style={{ color: C.muted }}> / </span><Link href={`/${firmSlug}/projects/${r.projectId}?tab=payments`} style={{ color: C.muted }}>{r.projectName}</Link></div>
-          <h1 style={{ margin: "4px 0 0", fontSize: 22, fontWeight: 600, color: C.text }}>Receipt {r.number}</h1>
+          <h2 style={{ margin: "4px 0 0", fontSize: 22, fontWeight: 600, color: C.text }}>Receipt {r.number}</h2>
           <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>
             Recorded {day(r.createdAt)} by {r.createdBy}
             {r.status === "cancelled" && <span style={{ color: C.red }}>{` · Cancelled ${day(r.cancelledAt!)} by ${r.cancelledBy}: ${r.cancelReason}`}</span>}

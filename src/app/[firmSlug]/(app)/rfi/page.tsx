@@ -505,7 +505,7 @@ export default function RFIPage() {
             marginBottom: 20,
           }}
         >
-          <h1
+          <h2
             style={{
               margin: 0,
               fontSize: "var(--text-xl)",
@@ -514,7 +514,7 @@ export default function RFIPage() {
             }}
           >
             RFIs
-          </h1>
+          </h2>
           <span
             style={{
               fontSize: "var(--text-xs)",

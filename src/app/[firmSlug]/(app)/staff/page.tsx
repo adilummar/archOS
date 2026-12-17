@@ -262,9 +262,9 @@ export default function StaffPage() {
         <div className="staff-flex-row m-wrap" style={{ justifyContent: "space-between", marginBottom: 24 }}>
           <div>
             <div className="staff-label-caps" style={{ color: "#8C877D" }}>Arch OS · Team</div>
-            <h1 style={{ margin: "4px 0 0", fontSize: 26, fontWeight: 700, letterSpacing: "-0.03em", color: "#F5F2EB" }}>
+            <h2 style={{ margin: "4px 0 0", fontSize: 26, fontWeight: 700, letterSpacing: "-0.03em", color: "#F5F2EB" }}>
               Team Directory
-            </h1>
+            </h2>
           </div>
           <div className="staff-flex-row" style={{ gap: 12 }}>
             <button className="staff-btn-secondary" onClick={handleExportCSV}>

@@ -94,7 +94,7 @@ export function StatementPage({ firmSlug }: { firmSlug: string }) {
       <header className="print:hidden" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
         <div>
           <Link href={`/${firmSlug}/finance`} style={{ fontSize: 13, color: C.muted, textDecoration: "none" }}>← Finance</Link>
-          <h1 style={{ margin: "4px 0 0", fontSize: 24, fontWeight: 600, color: C.text }}>Statement{s ? `: ${s.client.name}` : ""}</h1>
+          <h2 style={{ margin: "4px 0 0", fontSize: 24, fontWeight: 600, color: C.text }}>Statement{s ? `: ${s.client.name}` : ""}</h2>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
           <div><label htmlFor="st-from" style={label}>From</label><input id="st-from" type="date" style={{ ...input, width: "auto" }} value={s?.from ?? q.from} onChange={(e) => set("from", e.target.value)} /></div>

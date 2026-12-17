@@ -206,7 +206,7 @@ export function InvoicePage({ firmSlug, invoiceId }: { firmSlug: string; invoice
       <header className="print:hidden" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
         <div>
           <div style={{ fontSize: 12 }}><Link href={`/${firmSlug}/finance`} style={{ color: C.muted }}>Finance</Link><span style={{ color: C.muted }}> / </span><Link href={back} style={{ color: C.muted }}>{i.projectName}</Link></div>
-          <h1 style={{ margin: "4px 0 0", fontSize: 22, fontWeight: 600, color: C.text }}>{i.status === "draft" ? "Draft invoice" : `Invoice ${i.number}`}</h1>
+          <h2 style={{ margin: "4px 0 0", fontSize: 22, fontWeight: 600, color: C.text }}>{i.status === "draft" ? "Draft invoice" : `Invoice ${i.number}`}</h2>
           <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>
             {i.status === "draft" ? `Started by ${i.createdBy}` : `Issued ${day(i.issuedAt!)} by ${i.issuedBy}`}
             {i.status === "cancelled" && <span style={{ color: C.red }}>{` · Cancelled ${day(i.cancelledAt!)} by ${i.cancelledBy}: ${i.cancelReason}`}</span>}

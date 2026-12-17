@@ -106,7 +106,7 @@ export function ProposalsPage({ firmSlug }: { firmSlug: string }) {
       <div className="m-wrap" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
         <div>
           {leadsOk && <div style={{ fontSize: 12 }}><Link href={`/${firmSlug}/crm`} style={{ color: C.muted }}>Leads</Link></div>}
-          <h1 style={{ fontSize: 22, fontWeight: 700, color: C.text, margin: "4px 0 0" }}>Proposals</h1>
+          <h2 style={{ fontSize: 22, fontWeight: 700, color: C.text, margin: "4px 0 0" }}>Proposals</h2>
           <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>Fee proposals to leads. Only Admin and Accounts see them.</div>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

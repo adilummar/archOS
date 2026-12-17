@@ -221,7 +221,7 @@ export default function MePage() {
       <div aria-hidden="true" className="obsidian-glow" />
       <div className="m-pad" style={{ position: "relative", zIndex: 1, padding: "24px 32px 48px 32px", maxWidth: 1100, margin: "0 auto", display: "flex", flexDirection: "column", gap: 20 }}>
         <div>
-          <h1 style={{ fontSize: 26, fontWeight: 500, margin: "0 0 4px", letterSpacing: "-0.01em" }}>Me</h1>
+          <h2 style={{ fontSize: 26, fontWeight: 500, margin: "0 0 4px", letterSpacing: "-0.01em" }}>Me</h2>
           <p style={{ margin: 0, color: C.sub, fontSize: 13 }}>
             {isLead ? "Your day · what is waiting on you · your own work · the projects you lead" : "Your day · your own tasks · your projects"}
           </p>

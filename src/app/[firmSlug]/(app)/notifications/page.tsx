@@ -31,7 +31,7 @@ function ComingSoon({ firmSlug }: { firmSlug: string }) {
   return (
     <div style={{ padding: "24px clamp(16px, 3vw, 40px)", maxWidth: 760, margin: "0 auto" }} data-testid="notification-center">
       <div style={{ marginBottom: 20 }}>
-        <h1 style={{ fontSize: 22, fontWeight: 700, color: C.text, margin: 0 }}>Alert Centre</h1>
+        <h2 style={{ fontSize: 22, fontWeight: 700, color: C.text, margin: 0 }}>Alert Centre</h2>
         <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>Approvals, assignments and reminders in one place.</div>
       </div>
 

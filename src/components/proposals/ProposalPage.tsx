@@ -237,7 +237,7 @@ export function ProposalPage({ firmSlug, proposalId }: { firmSlug: string; propo
             <Link href={`/${firmSlug}/crm/proposals`} style={{ color: C.muted }}>Proposals</Link><span style={{ color: C.muted }}> / </span>
             {isAdmin ? <Link href={`/${firmSlug}/crm?lead=${p.leadId}`} style={{ color: C.muted }}>{p.leadName}</Link> : <span style={{ color: C.muted }}>{p.leadName}</span>}
           </div>
-          <h1 style={{ margin: "4px 0 0", fontSize: 22, fontWeight: 600, color: C.text }}>{p.status === "draft" && !p.number ? "Draft proposal" : `Proposal ${p.label}`}</h1>
+          <h2 style={{ margin: "4px 0 0", fontSize: 22, fontWeight: 600, color: C.text }}>{p.status === "draft" && !p.number ? "Draft proposal" : `Proposal ${p.label}`}</h2>
           <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>
             <span style={{ color: STATUS_COLOR[p.shown] }}>{STATUS_LABEL[p.shown]}</span>
             {p.sent && ` · Sent ${day(p.sent.at)} by ${p.sent.by}`}

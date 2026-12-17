@@ -559,7 +559,7 @@ export default function ProjectDetailPage() {
         >
           <div>
             <div className="m-wrap" style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <h1
+              <h2
                 style={{
                   margin: 0,
                   fontSize: 32,
@@ -569,7 +569,7 @@ export default function ProjectDetailPage() {
                 }}
               >
                 {project.name}
-              </h1>
+              </h2>
               {project.status && <StatusBadge status={project.status} size="sm" />}
               {(user?.role === "admin" || (user?.role === "team_lead" && project.teamLeadId === user?.id)) && (
                 <button

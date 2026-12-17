@@ -503,9 +503,9 @@ export default function AttendancePage() {
         <div style={{ marginBottom: 24 }}>
           <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap", gap: 16 }}>
             <div>
-              <h1 style={{ fontSize: 26, fontWeight: 500, color: "#FFFFFF", margin: "0 0 4px", letterSpacing: "-0.01em" }}>
+              <h2 style={{ fontSize: 26, fontWeight: 500, color: "#FFFFFF", margin: "0 0 4px", letterSpacing: "-0.01em" }}>
                 Attendance
-              </h1>
+              </h2>
               <p style={{ margin: 0, color: "#CFCAC4", fontSize: 13, fontWeight: 400 }}>
                 Firm presence · daily timekeeping · leave management · {todayDateFormatted}
               </p>

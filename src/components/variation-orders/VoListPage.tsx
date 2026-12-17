@@ -76,7 +76,7 @@ export function VoListPage({ firmSlug }: { firmSlug: string }) {
     <div style={page}>
       <header className="m-wrap" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600, color: C.text }}>Extra work</h1>
+          <h2 style={{ margin: 0, fontSize: 24, fontWeight: 600, color: C.text }}>Extra work</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13, color: C.muted }}>Variation orders: work outside the agreed scope, with its fee and days. Approved ones add to the fee and the payment schedule.</p>
         </div>
         {d && d.projects.length > 0 && <button type="button" style={btn(true)} onClick={() => setAdding(true)}>New extra work</button>}

@@ -188,7 +188,7 @@ export function VoPage({ firmSlug, voId }: { firmSlug: string; voId: string }) {
             <Link href={`/${firmSlug}/variation-orders`} style={{ color: C.muted }}>Extra work</Link><span style={{ color: C.muted }}> / </span>
             <Link href={`/${firmSlug}/projects/${v.projectId}?tab=payments`} style={{ color: C.muted }}>{v.projectName}</Link>
           </div>
-          <h1 style={{ margin: "4px 0 0", fontSize: 22, fontWeight: 600, color: C.text }}>{v.number ? `Extra work ${v.number}` : "Draft extra work"}</h1>
+          <h2 style={{ margin: "4px 0 0", fontSize: 22, fontWeight: 600, color: C.text }}>{v.number ? `Extra work ${v.number}` : "Draft extra work"}</h2>
           <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>
             <span style={{ color: VO_STATUS_COLOR[v.status] }}>{VO_STATUS_LABEL[v.status]}</span>
             {v.sent && ` · Sent ${day(v.sent.at)} by ${v.sent.by}`}

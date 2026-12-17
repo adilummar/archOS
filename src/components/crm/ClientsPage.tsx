@@ -121,7 +121,7 @@ export function ClientsPage({ firmSlug }: { firmSlug: string }) {
     <div style={page}>
       <div className="m-wrap" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
         <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, color: C.text, margin: 0 }}>Clients</h1>
+          <h2 style={{ fontSize: 22, fontWeight: 700, color: C.text, margin: 0 }}>Clients</h2>
           <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>Contact and tax details of the people and companies you work for.</div>
         </div>
         <button type="button" style={{ ...btn(true), display: "inline-flex", alignItems: "center", gap: 6 }} onClick={() => setForm({ client: null })}><Plus size={15} /> Add client</button>

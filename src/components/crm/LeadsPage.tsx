@@ -105,7 +105,7 @@ export function LeadsPage({ firmSlug }: { firmSlug: string }) {
       <style>{CSS}</style>
       <div className="m-wrap" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
         <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, color: C.text, margin: 0 }}>Leads</h1>
+          <h2 style={{ fontSize: 22, fontWeight: 700, color: C.text, margin: 0 }}>Leads</h2>
           <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>{isAdmin ? "Everybody who may become a client." : "The leads given to you."}</div>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

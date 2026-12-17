@@ -426,7 +426,7 @@ export default function ChangeRequestsPage() {
           }}
         >
           <div>
-            <h1
+            <h2
               style={{
                 margin: 0,
                 fontSize: "var(--text-xl)",
@@ -435,7 +435,7 @@ export default function ChangeRequestsPage() {
               }}
             >
               Change Requests
-            </h1>
+            </h2>
             <p
               style={{
                 margin: "4px 0 0",

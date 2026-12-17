@@ -530,9 +530,9 @@ export default function TasksPage() {
         {/* Header */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 16 }}>
           <div>
-            <h1 style={{ fontSize: 26, fontWeight: 500, color: "#FFFFFF", margin: "0 0 4px", letterSpacing: "-0.01em" }}>
+            <h2 style={{ fontSize: 26, fontWeight: 500, color: "#FFFFFF", margin: "0 0 4px", letterSpacing: "-0.01em" }}>
               {user?.role === "staff" ? "My Tasks" : "Tasks"}
-            </h1>
+            </h2>
             <p style={{ margin: 0, color: "#CFCAC4", fontSize: 13, fontWeight: 400 }}>
               {user?.role === "staff"
                 ? "Personal assignments · active deliverables · time allocation"
