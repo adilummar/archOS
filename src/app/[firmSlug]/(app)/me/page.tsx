@@ -320,7 +320,9 @@ export default function MePage() {
                     )}
                     <AttentionRow testId="me-team-overdue" href={workloadHref} icon={<AlertTriangle size={16} />} label="Overdue tasks in your team" count={a.teamOverdue} tone={C.warn} />
                     <AttentionRow testId="me-team-blocked" href={workloadHref} icon={<AlertTriangle size={16} />} label="Blocked tasks in your team" count={a.teamBlocked} tone={C.warn} />
-                    <AttentionRow testId="me-unassigned" href={`/${firmSlug}/tasks`} icon={<UserX size={16} />} label="Open tasks with nobody assigned" count={a.unassigned} />
+                    <AttentionRow testId="me-unassigned" href={`/${firmSlug}/tasks`} icon={<UserX size={16} />} label="Tasks with nobody assigned, all your active projects" count={a.unassigned}>
+                      <span style={{ fontSize: 12, color: C.sub }}>Includes tasks of later stages. The Alert Centre shows them per project, once a task has had no owner for a few days.</span>
+                    </AttentionRow>
                     {waitingTotal === 0 && a.teamOverdue === 0 && a.teamBlocked === 0 && a.unassigned === 0 && (
                       <div data-testid="me-clear" style={{ fontSize: 13, color: C.green, padding: "12px 0", display: "flex", alignItems: "center", gap: 8 }}><CheckCircle2 size={15} /> Nothing is waiting on you.</div>
                     )}

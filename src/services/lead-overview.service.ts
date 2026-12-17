@@ -15,7 +15,7 @@
 import type { AuthContext } from "./auth.service";
 import { withAuthTx } from "@/lib/db-tx";
 import { leadProjectScope } from "@/lib/lead-scope";
-import { computeTasksOverview, OVERVIEW_COMPLETED_STATUSES } from "@/lib/task-overview";
+import { computeTasksOverview, OVERVIEW_COMPLETED_STATUSES, OVERVIEW_IN_REVIEW_STATUSES } from "@/lib/task-overview";
 import { getTodayInTimezone, getTimeInTimezone } from "@/lib/timezone";
 import { isWorkingDay } from "@/lib/working-days";
 import { isProjectAtRisk } from "@/lib/dashboard-stats";
@@ -87,6 +87,7 @@ export interface LeadOverview {
 }
 
 const COMPLETED = OVERVIEW_COMPLETED_STATUSES as readonly string[];
+const IN_REVIEW = OVERVIEW_IN_REVIEW_STATUSES as readonly string[];
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 const forbidden = () => Object.assign(new Error("My Desk is for Team Leads."), { statusCode: 403 });
 
@@ -164,7 +165,8 @@ export async function getLeadOverview(ctx: AuthContext): Promise<LeadOverview> {
   const projects: LeadProjectRow[] = live.map((p) => {
     const rows = byProject.get(p.id) ?? [];
     const o = computeTasksOverview(rows.map(asInput), tz, today);
-    const unassigned = rows.filter((r) => !r.assigneeId && r.status !== "cancelled" && !COMPLETED.includes(r.status)).length;
+    // Same tasks as the Unassigned task alert counts (open, not in review), without its age limit or per-project split.
+    const unassigned = rows.filter((r) => !r.assigneeId && r.status !== "cancelled" && !COMPLETED.includes(r.status) && !IN_REVIEW.includes(r.status)).length;
     return {
       id: p.id, name: p.name, status: p.status, role: p.teamLeadId === ctx.userId ? "lead" : "member",
       total: o.total, completed: o.completed, open: o.active, overdue: o.overdue, blocked: o.blocked, inReview: o.inReview,
