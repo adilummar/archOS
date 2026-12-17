@@ -112,6 +112,8 @@ export default function AttendancePage() {
   const { data: history = [], isLoading: historyLoading } = useAttendanceHistory(firmId, userId, { enabled: activeTab === "my" });
   const { data: taskBreakdown = [] } = useTaskTimeBreakdown(session?.id || "");
   const { data: projects = [] } = useProjects(firmId);
+  // Time can only be logged on live work: completed and cancelled projects stay out of the check-in and switch lists (ATT-04).
+  const checkInProjects = projects.filter((p: any) => p.status !== "completed" && p.status !== "cancelled");
   const { data: tasks = [] } = useTasks(firmId);
 
   // ── Mutations ──
@@ -1149,7 +1151,7 @@ export default function AttendancePage() {
                         }}
                       >
                         <option value="">— Select project —</option>
-                        {projects.map((p: any) => (
+                        {checkInProjects.map((p: any) => (
                           <option key={p.id} value={p.id}>{p.name}</option>
                         ))}
                       </select>
@@ -1241,7 +1243,7 @@ export default function AttendancePage() {
                       }}
                     >
                       <option value="">— Select project —</option>
-                      {projects.map((p: any) => (
+                      {checkInProjects.map((p: any) => (
                         <option key={p.id} value={p.id}>{p.name}</option>
                       ))}
                     </select>
@@ -1478,7 +1480,7 @@ export default function AttendancePage() {
                         }}
                       >
                         <option value="">— Select new project —</option>
-                        {projects.map((p: any) => (
+                        {checkInProjects.map((p: any) => (
                           <option key={p.id} value={p.id}>{p.name}</option>
                         ))}
                       </select>
@@ -2103,7 +2105,7 @@ export default function AttendancePage() {
                       }}
                     >
                       <option value="">— Select project —</option>
-                      {projects.map((p: any) => (
+                      {checkInProjects.map((p: any) => (
                         <option key={p.id} value={p.id}>{p.name}</option>
                       ))}
                     </select>
@@ -2198,7 +2200,7 @@ export default function AttendancePage() {
                     }}
                   >
                     <option value="">— Select project —</option>
-                    {projects.map((p: any) => (
+                    {checkInProjects.map((p: any) => (
                       <option key={p.id} value={p.id}>{p.name}</option>
                     ))}
                   </select>
@@ -2434,7 +2436,7 @@ export default function AttendancePage() {
                         }}
                       >
                         <option value="">— Select new project —</option>
-                        {projects.map((p: any) => (
+                        {checkInProjects.map((p: any) => (
                           <option key={p.id} value={p.id}>{p.name}</option>
                         ))}
                       </select>
@@ -2880,7 +2882,7 @@ export default function AttendancePage() {
                   }}
                 >
                   <option value="">— Select project —</option>
-                  {projects.map((p: any) => (
+                  {checkInProjects.map((p: any) => (
                     <option key={p.id} value={p.id}>{p.name}</option>
                   ))}
                 </select>
