@@ -51,6 +51,7 @@ import { getTimeInTimezone, getTodayInTimezone } from "@/lib/timezone";
 import { attendanceFlagLabel } from "@/lib/attendance-flags";
 import { describeLate } from "@/hooks/useStaffWorkspace";
 import { formatSeconds } from "@/lib/attendance-timer";
+import { leaveTypeLabel } from "@/lib/leave-type-label";
 import { ElapsedTimer, ActiveWorkTimer } from "@/components/attendance/AttendanceTimers";
 
 type TabKey = "daily" | "weekly" | "leave" | "balances" | "my" | "missed";
@@ -1745,7 +1746,7 @@ export default function AttendancePage() {
                               textTransform: "capitalize",
                             }}
                           >
-                            {req.type}
+                            {leaveTypeLabel(req.type)}
                           </span>
                           <span style={{ fontSize: 12, color: "#8A8580" }}>
                             {req.halfDay ? `Half day (${req.halfDay} half)` : `${req.days} day${req.days !== 1 ? "s" : ""}`}
@@ -1938,7 +1939,7 @@ export default function AttendancePage() {
                           {lr.user?.name || "Team Member"}
                         </td>
                         <td data-label="Type" style={{ padding: "12px 12px", textTransform: "capitalize", color: "#CFCAC4" }}>
-                          {lr.type}
+                          {leaveTypeLabel(lr.type)}
                         </td>
                         <td data-label="Period" style={{ padding: "12px 12px", color: "#CFCAC4" }}>
                           {format(parseISO(lr.startDate), "MMM d")} → {format(parseISO(lr.endDate), "MMM d, yyyy")}
